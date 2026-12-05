@@ -38,6 +38,7 @@ mod project;
 mod promise;
 mod prompt;
 mod receive;
+mod record;
 mod render;
 mod reset;
 mod resolve;

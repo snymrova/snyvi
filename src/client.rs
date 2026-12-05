@@ -949,6 +949,38 @@ pub fn pane_desk(paths: &Paths, pane: &str, sections: &str, query: &str) -> Resu
     )
 }
 
+/// A read of the records of the desk `pane` is on (`api_org_agent`):
+/// `brief`, `find?q=`, `read?key=`, `changed?since=`. A refusal comes back
+/// in its own words, which say what the access table allows.
+pub fn pane_org(paths: &Paths, pane: &str, what: &str) -> Result<Value> {
+    let token = config::read_token(paths).ok_or_else(|| {
+        anyhow!(
+            "no token at {}; is the daemon running as this user?",
+            paths.token_path.display()
+        )
+    })?;
+    let mut resp = agent()
+        .get(&format!(
+            "{}/api/panes/{pane}/org/{what}",
+            config::base_url()
+        ))
+        .header("Authorization", &format!("Bearer {token}"))
+        .config()
+        .timeout_global(Some(Duration::from_secs(5)))
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .context("asking snyvi")?;
+    match resp.status().as_u16() {
+        200 => Ok(resp.body_mut().read_json()?),
+        400 | 409 => bail!("{}", said(&mut resp)),
+        404 => {
+            bail!("snyvi has no running pane by this id (or the daemon is older than this tool)")
+        }
+        s => bail!("snyvi answered {s}"),
+    }
+}
+
 /// A board route of the desk `pane` is on (docs/BOARD.md): `GET` when
 /// `body` is `None`, else `POST`. The status and the JSON, whatever the
 /// status: a board says "no such board" (404) and "not yet" (501) in words

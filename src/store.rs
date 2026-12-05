@@ -597,6 +597,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (40, crate::routine::YOU_COLUMNS_1_66),
     (41, desk::line::COLUMNS_1_67), // 1.67: a desk's goal, its queue, a note's claim
     (42, peer::COLUMNS_1_67), // 1.67: a line's folder, a document asked to be reviewed
+    (43, crate::record::SCHEMA_1_71), // 1.71: an organization's records, their access table and log
 ];
 
 /// 1.23's column, named so the old-database tests can take it away again.
@@ -2074,6 +2075,7 @@ impl Store {
         // the daemon checks their number as it checks the documents'.
         desk::clear(&conn)?;
         peer::clear(&conn)?;
+        crate::record::clear(&conn)?;
         conn.execute_batch("VACUUM;")?;
         drop(conn);
         if let Ok(entries) = fs::read_dir(&self.docs_dir) {

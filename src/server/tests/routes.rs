@@ -447,6 +447,47 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         Gate::Token,
         true,
     ),
+    // 1.71: an organization's records (`api_org`, `api_org_agent`).
+    ("GET", "/api/desks/1/org", None, Gate::Desk, true),
+    ("GET", "/api/desks/1/org/record", None, Gate::Desk, true),
+    (
+        "POST",
+        "/api/desks/1/org/record",
+        Some(r#"{"kind":"nope","title":"x"}"#),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
+        "/api/desks/1/org/proposals/1",
+        Some("{}"),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
+        "/api/desks/1/org/access",
+        Some(r#"{"feature":"nope","level":"read"}"#),
+        Gate::Desk,
+        true,
+    ),
+    ("GET", "/api/panes/nope/org/brief", None, Gate::Token, true),
+    ("GET", "/api/panes/nope/org/find", None, Gate::Token, true),
+    ("GET", "/api/panes/nope/org/read", None, Gate::Token, true),
+    (
+        "GET",
+        "/api/panes/nope/org/changed",
+        None,
+        Gate::Token,
+        true,
+    ),
+    (
+        "POST",
+        "/api/panes/nope/org/propose",
+        Some(r#"{"kind":"page","title":"x","why":"y"}"#),
+        Gate::Token,
+        true,
+    ),
     // 1.67: the line (`api_line`).
     ("GET", "/api/desks/1/line", None, Gate::Desk, true),
     (

@@ -80,6 +80,7 @@ fn strip_ui() {
         ("paths.js", strip::Lang::Js),
         ("sidebars.js", strip::Lang::Js),
         ("gallery.js", strip::Lang::Js),
+        ("org.js", strip::Lang::Js),
         ("player.js", strip::Lang::Js),
         ("music.js", strip::Lang::Js),
         ("plan.js", strip::Lang::Js),

@@ -21,6 +21,7 @@ mod checks;
 mod desk;
 mod line;
 mod merged;
+mod org;
 mod page;
 mod threads;
 mod widgets;
@@ -220,6 +221,12 @@ const TOOLS: &[(&str, Tool)] = &[
     // answer, for a session started before the update, and are not listed.
     ("suggest", Session::suggest),
     ("offer", Session::offer),
+    // 1.71: an organization's records (`org`).
+    ("org_brief", Session::org_brief),
+    ("org_find", Session::org_find),
+    ("org_read", Session::org_read),
+    ("org_changed", Session::org_changed),
+    ("org_propose", Session::org_propose),
 ];
 
 pub fn run(paths: Paths) -> anyhow::Result<()> {
@@ -274,6 +281,12 @@ pub fn run(paths: Paths) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether the organization's tools are listed: `SNYVI_ORG` set to anything
+/// but nothing or 0, in the environment a panel hands its programs.
+pub(crate) fn org_on() -> bool {
+    std::env::var("SNYVI_ORG").is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
 /// What `tools/list` offers: the two any agent has, and in a panel the
 /// desk's. `offer_document` only for a reader with a friend to offer to --
 /// an agent shown a tool it can never use tries it -- and when the daemon
@@ -296,6 +309,10 @@ fn tools(panel: bool, friends: Option<bool>) -> Vec<Value> {
             .filter(|t| !taken(t))
             .filter(|t| !merged::AWAY.iter().any(|n| t["name"] == *n));
         tools.extend(rest);
+        // 1.71: the organization's records, while they are behind a setting.
+        if org_on() {
+            tools.extend(org::specs());
+        }
     }
     tools
 }

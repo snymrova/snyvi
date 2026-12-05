@@ -128,6 +128,10 @@ pub(crate) const DIFF_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/diff.js
 pub(crate) const SIDEBARS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/sidebars.js"));
 pub(crate) const GALLERY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/gallery.js"));
 
+/// 1.71: an organization's records as a plain list, fetched when the
+/// palette's `> Organization records` is picked.
+pub(crate) const ORG_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org.js"));
+
 /// A song's own controls (audit 3c6958c2a8), fetched on the first press of
 /// one: a document with no song in it never pays for them.
 pub(crate) const PLAYER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/player.js"));
@@ -1147,6 +1151,7 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("paths.js", PATHS_JS, JS),
     ("sidebars.js", SIDEBARS_JS, JS),
     ("gallery.js", GALLERY_JS, JS),
+    ("org.js", ORG_JS, JS),
     ("player.js", PLAYER_JS, JS),
     ("music.js", MUSIC_JS, JS),
     ("plan.js", PLAN_JS, JS),

@@ -19,6 +19,13 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/api_peer.rs` | 820 | a friend's snyvi: pairing, the friends list, Send to…, a line, an agent's offer, what is done with a frame (`docs/PEER.md`) |
 | `src/server/api_friend.rs` | 90 | a friend as one place: `/friend/{id}`, `/api/peers/{id}/talk`, and a new version landing with its earlier ones (1.49) |
 | `src/server/peer_link.rs` | 260 | the link: one WebSocket to the relay for as long as there is a friend; frames pushed, acked, swept over HTTP when the socket will not open |
+| `src/record.rs` | 775 | 1.71: an organization's records (`docs/ORG.md`) -- a Markdown file each under `org/` in the desk's folder, the index rebuilt from the files, search, links, the brief an agent starts from |
+| `src/record/access.rs` | 103 | the access table: none, read, propose or do, a row per feature; only the reader sets one |
+| `src/record/log.rs` | 78 | who changed what and why, with what the file said before |
+| `src/record/propose.rs` | 315 | an agent's change: refused, waiting for the reader's yes, or written, as the table says; the answer told once |
+| `src/server/api_org.rs` | 259 | the records for the page: the list, one record, the reader's save, their yes or no to a proposal, a level; behind `refuse_desk` |
+| `src/server/api_org_agent.rs` | 209 | the records for an agent in a panel: brief, find, read, changed, propose (token + running pane, its own desk only) |
+| `src/mcp/org.rs` | 281 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`; listed where `SNYVI_ORG` is set |
 | `src/server/api_browse.rs` | 378 | browse mode over HTTP, ranged file serving |
 | `src/server/api_media.rs` | 262 | Music (#204): the stations, the reader's streams and folder, the relay a station plays through |
 | `src/server/events.rs` | 249 | SSE: the stream, the window/agent mark, `resync`, focus |
