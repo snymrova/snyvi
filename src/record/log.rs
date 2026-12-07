@@ -14,7 +14,8 @@ pub struct Entry<'a> {
     pub who: &'a str,
     /// An agent's name, when `who` is one.
     pub by: &'a str,
-    /// `wrote`, `proposed`, `accepted`, `declined`, `level`.
+    /// `wrote`, `proposed`, `accepted`, `declined`, `level`, `pasted`, and
+    /// since 1.73 `gap`, `refused`, `undid`, `paused`, `resumed`.
     pub act: &'a str,
     pub key: &'a str,
     pub title: &'a str,
@@ -53,26 +54,86 @@ pub struct Line {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub why: String,
     pub changed: bool,
+    /// 1.73: the feature its record is in, for a list that filters by one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub feature: String,
+    /// The reader took it back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub undone: bool,
+    /// It can be taken back: a write or a level, not yet undone.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_undo: bool,
 }
 
 /// The newest lines of a desk's log.
 pub fn recent(conn: &Connection, desk: i64, limit: usize) -> Result<Vec<Line>> {
+    lines(conn, desk, "", limit)
+}
+
+/// What happened to one record, newest first: its history.
+pub fn of(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Line>> {
+    lines(conn, desk, key, limit)
+}
+
+fn lines(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Line>> {
     let mut st = conn.prepare(
-        "SELECT id, at, who, by, act, key, title, why, before IS NOT NULL FROM org_log
-         WHERE desk_id = ?1 ORDER BY id DESC LIMIT ?2",
+        "SELECT id, at, who, by, act, key, title, why, before IS NOT NULL, after IS NOT NULL, undone_at > 0 FROM org_log
+         WHERE desk_id = ?1 AND (?3 = '' OR key = ?3) ORDER BY id DESC LIMIT ?2",
     )?;
-    let rows = st.query_map(params![desk, limit as i64], |r| {
+    let rows = st.query_map(params![desk, limit as i64, key], |r| {
+        let (act, key): (String, String) = (r.get(4)?, r.get(5)?);
+        let (wrote, undone): (bool, bool) = (r.get(9)?, r.get(10)?);
         Ok(Line {
             id: r.get(0)?,
             at: r.get(1)?,
             who: r.get(2)?,
             by: r.get(3)?,
-            act: r.get(4)?,
-            key: r.get(5)?,
             title: r.get(6)?,
             why: r.get(7)?,
             changed: r.get(8)?,
+            feature: parse_key(&key).map_or("", |(k, _)| k.feature).to_string(),
+            undone,
+            can_undo: !undone
+                && (act == "level" || (wrote && (act == "wrote" || act == "accepted"))),
+            act,
+            key,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The last seven days in five figures (screen 12's top row).
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct Week {
+    /// Records an agent's words changed: written at Do, or by a yes.
+    pub by_agents: i64,
+    /// Proposals the reader answered, and how many they used as written.
+    pub answered: i64,
+    pub unchanged: i64,
+    /// Changes the reader took back.
+    pub undone: i64,
+    /// Questions agents could not answer.
+    pub gaps: i64,
+}
+
+pub fn week(conn: &Connection, desk: i64, now: i64) -> Result<Week> {
+    let since = now - 7 * 86_400;
+    let n =
+        |sql: &str| -> Result<i64> { Ok(conn.query_row(sql, params![desk, since], |r| r.get(0))?) };
+    Ok(Week {
+        by_agents: n("SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND at > ?2
+                      AND ((who = 'agent' AND act = 'wrote') OR act = 'accepted')")?,
+        answered: n(
+            "SELECT COUNT(*) FROM org_proposals WHERE desk_id = ?1 AND answered_at > ?2
+                     AND answer IN ('yes', 'no')",
+        )?,
+        unchanged: n(
+            "SELECT COUNT(*) FROM org_proposals WHERE desk_id = ?1 AND answered_at > ?2
+                      AND answer = 'yes' AND changed = 0",
+        )?,
+        undone: n(
+            "SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND undone_at > 0 AND undone_at > ?2",
+        )?,
+        gaps: n("SELECT COUNT(*) FROM org_gaps WHERE desk_id = ?1 AND created_at > ?2")?,
+    })
 }

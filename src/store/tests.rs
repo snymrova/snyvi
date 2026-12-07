@@ -179,7 +179,8 @@ const OLD_1_47: &str =
 /// 1.71's step, taken back (step 43, `record::SCHEMA_1_71`): an
 /// organization's records, links, search, access table, log and proposals.
 const OLD_1_71: &str = "DROP TABLE org_records; DROP TABLE org_links; DROP TABLE org_fts;
-  DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;";
+  DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;
+  DROP TABLE org_state; DROP TABLE org_gaps; DROP TABLE org_reads;";
 
 /// 1.67's steps, taken back (step 41, `desk::line::COLUMNS_1_67`): a desk's
 /// goal, and a note's place in the queue, its done-when, claim and worktree;

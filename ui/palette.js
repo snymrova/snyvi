@@ -171,7 +171,7 @@ const COMMANDS = [
   { cmd: "chime", get t() { return chimeOn() ? "Silence the chime" : "Chime when something waits on you"; }, get s() { return chimeOn() ? "Two soft notes when an agent asks or hands you something, a note comes due, or an offer waits" : "Off: what waits on you rises without a sound"; }, k: "sound mute notification" },
   { cmd: "quiet", get t() { return document.documentElement.dataset.mascot === "quiet" ? "Lively mascot" : "Quiet mascot"; }, s: "snyvi's face at rest, nothing of it moving" },
   { cmd: "voice", t: "Voice…", s: `Hold ${/Mac/.test(navigator.platform) ? "⌃⌥M" : "Ctrl Alt M"} and say a command: turn it on, pick a microphone, try a phrase`, k: "microphone speech speak say talk", window: true, voice: true },
-  { cmd: "org", t: "Organization records", s: "What this desk keeps about the business, what agents proposed, and how far they may go", k: "people knowledge about access proposals log", window: true, org: true },
+  { cmd: "org", t: "Organization", s: "Today, About, People and Knowledge: what this desk keeps about the business, what agents proposed, and how far they may go", k: "today people knowledge about handbook paste setup access proposals gaps pause undo log records business", window: true, org: true },
   { cmd: "keys", t: "Keys", key: "?", s: `Every key, and ${/Mac/.test(navigator.platform) ? "⌃B" : "Ctrl B"} for the letters` },
   { cmd: "updates", t: "Check for updates", s: "Ask now, rather than at the next check" },
   { cmd: "about", t: "About snyvi", s: "The version, where it keeps things, and updates" },
@@ -213,13 +213,10 @@ function commandItems(q) {
  *  microphone has been tried on a Mac and on Windows (src/voice.rs `offered`);
  *  `snyvi.voice` set to 1 offers it anywhere, which is how it is tried there. */
 const voiceHere = () => { try { return /Linux/.test(navigator.userAgent) || localStorage.getItem("snyvi.voice") === "1"; } catch { return false; } };
-/** 1.71: the organization's records are behind a setting until their screens
- *  are (plan 9a256f6332): a daemon started with `SNYVI_ORG` says so in its
- *  health, or `snyvi.org` is set to 1 in this window's storage; and a desk is
- *  open, since the records are a desk's. */
-let orgSaid = false;
-fetch("/api/health").then(r => r.json()).then(h => { orgSaid = !!h.org; }, () => {});
-const orgHere = () => { try { return (orgSaid || localStorage.getItem("snyvi.org") === "1") && onDesk(); } catch { return false; } };
+/** 1.73: the organization is offered on any desk (it was behind a setting
+ *  through 1.72, plan 9a256f6332): the records are a desk's, so a desk has to
+ *  be open. */
+const orgHere = () => onDesk();
 const offered = () => COMMANDS.filter(c => (!c.window || d.capability) && (!c.voice || voiceHere()) && (!c.org || orgHere()));
 
 /** For voice (ui/voice.js): the commands that can be said, and the pick that
@@ -358,7 +355,7 @@ function pick(it) {
   if (it.cmd === "chime") { chimeFlip(d.peerCtx.toast); return; }
   if (it.cmd === "voice") { d.voice(); return; }
   // The list's chunk carries this one's version, so an upgrade fetches both anew.
-  if (it.cmd === "org") { const toast = d.peerCtx.toast; import(`/assets/org.js${new URL(import.meta.url).search}`).then(m => m.show({ capability: d.capability, desk: d.state.deskId, esc: d.esc, toast }), () => toast("Could not open the records")); return; }
+  if (it.cmd === "org") { const toast = d.peerCtx.toast, id = d.state.deskId; import(`/assets/org.js${new URL(import.meta.url).search}`).then(m => m.show({ capability: d.capability, desk: id, esc: d.esc, toast, keys: () => (d.state.desks || []).find(x => x.id === id)?.keys || [] }), () => toast("Could not open the organization")); return; }
   if (it.friend) { d.peerCtx.friend(it.friend); return; }
   if (it.cmd === "pair" || it.cmd === "join") { const p = d.peerCtx, m = it.cmd === "join" ? "join" : ""; p.peer().then(x => x.pair(p, "", m), () => p.toast("Could not open the pairing sheet")); return; }
   if (it.cmd) {

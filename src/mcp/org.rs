@@ -5,8 +5,11 @@
 //! record at a time, and changes nothing except through `org_propose`,
 //! which the access table turns into a wait for the user or a write.
 //!
-//! Listed only when `SNYVI_ORG` is set, until the screens are the default
-//! (release 3): a session without it is offered what it was before.
+//! 1.73: a sixth, `org_gap`, for the question no record answers. The
+//! tools are listed in a panel whose desk has an organization (the daemon
+//! says, `org/on`), or anywhere `SNYVI_ORG` is set. What each prints is
+//! written by the daemon (`record::say`), so the reader's "You · Agent"
+//! switch shows the same text.
 
 use super::{arg, said, Session};
 use crate::browse::urlencode;
@@ -17,12 +20,14 @@ const BRIEF: &str = "Read this desk's organization brief before any work on the 
 in each feature (the access table: read, propose or do), what the user answered to your earlier proposals, and \
 what you are not shown. About 300 words. Everything past it is a call away: org_find, then org_read.";
 
-const FIND: &str = "Search the organization's records (people, knowledge pages, About) by words. Answers one line a record: its \
-key, title, state and the words around the match. Read the ones you need with org_read; do not answer from \
-the line alone. A feature you have no access to is named as not read: say so instead of guessing.";
+const FIND: &str = "Search the organization's records (people, knowledge pages, About) by words, or pass `kind` alone for that \
+kind's index. Answers one line a record: its key, title, state and the words around the match. Read the ones \
+you need with org_read; do not answer from the line alone. A feature you have no access to is named as not \
+read: say so instead of guessing.";
 
-const READ: &str = "Read one record whole by its key (about, people/meera-shah, knowledge/night-routine): its text, the records \
-it links to and the ones that link to it. Name every record you used in `read` when you propose.";
+const READ: &str = "Read one record whole by its key (about, people/meera-shah, knowledge/night-routine): its facts, its text, \
+the records it links to and the ones that link to it. Its words count toward the feature's budget for this \
+run; at the budget, stop and say what you left unread. Name every record you used in `read` when you propose.";
 
 const CHANGED: &str = "List the records that changed in the last hours, newest first, with who changed each: the user, an agent by \
 name, or a file edited outside snyvi. For a job that runs again: start from what moved since the last run.";
@@ -32,6 +37,11 @@ patch) with `why`, one line the user reads before saying yes, and `read`, the ke
 decides: at propose it waits for the user's yes and your next org_brief tells you the answer; at do it is \
 written now and logged. Pass `key` to change a record; without one a new record is named from its title. \
 Link records as [[people/meera-shah]]. Never fill a field by guessing.";
+
+const GAP: &str = "File a question you could not answer from the records, in place of guessing. Say the question as the user \
+would ask it, and where you looked. It waits for the user on Today; they answer once and your next org_brief \
+says how. Until then tell whoever asked that the answer waits on the user. The same question asked again is \
+counted on the gap that is open.";
 
 pub(super) fn specs() -> Vec<Value> {
     let read_only = json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
@@ -44,8 +54,10 @@ pub(super) fn specs() -> Vec<Value> {
         json!({
             "name": "org_find", "title": "Search the organization's records", "description": FIND,
             "inputSchema": { "type": "object", "properties": {
-                "query": { "type": "string", "description": "A few words: a name, a topic. All must match." }
-            }, "required": ["query"], "additionalProperties": false },
+                "query": { "type": "string", "description": "A few words: a name, a topic. All must match." },
+                "kind": { "type": "string", "enum": ["person", "page", "paste"],
+                    "description": "With no query: this kind's index, a line a record, newest change first." }
+            }, "additionalProperties": false },
             "annotations": read_only
         }),
         json!({
@@ -66,15 +78,25 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_propose", "title": "Propose a record or a change", "description": PROPOSE,
             "inputSchema": { "type": "object", "properties": {
                 "key": { "type": "string", "description": "The record to change. Leave out for a new one." },
-                "kind": { "type": "string", "enum": ["about", "person", "page"],
-                    "description": "For a new record: about (the one page about the business), person, or page (knowledge)." },
+                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook"],
+                    "description": "For a new record: about (the one page about the business), person, page (knowledge), or handbook (the one list of how things are done here, a line each)." },
                 "title": { "type": "string", "description": "One line, at most 160 characters." },
                 "state": { "type": "string", "description": "Optional word or two: member, lead, quiet, draft." },
-                "body": { "type": "string", "description": "The record's text in Markdown, whole, at most 64 KB." },
+                "body": { "type": "string", "description": "The record's text in Markdown, whole, at most 64 KB. End a line you guessed with [guess]; the user confirms it." },
+                "facts": { "type": "object", "additionalProperties": { "type": "string" },
+                    "description": "The few short facts shown on top of the record, whole: {\"Plan\": \"Group, since March\"}. Leave out to keep them as they are." },
                 "why": { "type": "string", "description": "One line for the user: what this changes and on what ground." },
                 "read": { "type": "array", "maxItems": 30, "items": { "type": "string" },
                     "description": "The keys of the records you read to write this." }
             }, "required": ["title", "body", "why"], "additionalProperties": false },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
+        }),
+        json!({
+            "name": "org_gap", "title": "File a question no record answers", "description": GAP,
+            "inputSchema": { "type": "object", "properties": {
+                "question": { "type": "string", "description": "One line, as the user would ask it: What do we do with a refund after 7 days?" },
+                "looked": { "type": "string", "description": "Where you looked, in a line: About's prices, no page on refunds." }
+            }, "required": ["question"], "additionalProperties": false },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
         }),
     ]
@@ -93,22 +115,6 @@ fn line(r: &Value) -> String {
     format!("{} · {}{state}", s("key"), s("title"))
 }
 
-/// The features left out of an answer, said so.
-fn not_read(v: &Value) -> String {
-    let hidden: Vec<&str> = v["not_read"]
-        .as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    if hidden.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "\nNot read: {} (no access). Say so if the answer needed it.",
-            hidden.join(", ")
-        )
-    }
-}
-
 impl Session {
     pub(super) fn org_brief(&self, _args: &Value) -> Value {
         let Some(p) = self.pane.as_deref() else {
@@ -124,29 +130,17 @@ impl Session {
         let Some(p) = self.pane.as_deref() else {
             return said(NO_DESK, true);
         };
-        let q = arg(args, "query");
-        if q.is_empty() {
-            return said("org_find needs `query`: a few words to look for.", true);
+        let (q, kind) = (arg(args, "query"), arg(args, "kind"));
+        if q.is_empty() && kind.is_empty() {
+            return said(
+                "org_find needs `query`, a few words to look for, or `kind` for that kind's index.",
+                true,
+            );
         }
-        match client::pane_org(&self.paths, p, &format!("find?q={}", urlencode(&q))) {
-            Ok(v) => {
-                let hits = v["hits"].as_array().cloned().unwrap_or_default();
-                if hits.is_empty() {
-                    return said(
-                        format!(
-                            "No record matches \"{q}\". That is a gap, not an answer: say you did not find it.{}",
-                            not_read(&v)
-                        ),
-                        false,
-                    );
-                }
-                let lines: Vec<String> = hits
-                    .iter()
-                    .map(|h| format!("{}\n    {}", line(h), h["line"].as_str().unwrap_or("")))
-                    .collect();
-                said(format!("{}{}", lines.join("\n"), not_read(&v)), false)
-            }
-            Err(e) => said(format!("snyvi did not search: {e}"), true),
+        let what = format!("find?q={}&kind={}", urlencode(&q), urlencode(&kind));
+        match client::pane_org(&self.paths, p, &what) {
+            Ok(v) => said(v["text"].as_str().unwrap_or_default(), false),
+            Err(e) => said(format!("{e}"), true),
         }
     }
 
@@ -159,41 +153,7 @@ impl Session {
             return said("org_read needs `key`, from org_find.", true);
         }
         match client::pane_org(&self.paths, p, &format!("read?key={}", urlencode(&key))) {
-            Ok(v) => {
-                let r = &v["record"];
-                let keys = |k: &str| {
-                    r[k].as_array()
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(Value::as_str)
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        })
-                        .filter(|s| !s.is_empty())
-                };
-                let mut out = line(r);
-                let by = r["updated_by"].as_str().unwrap_or("");
-                let at = r["updated_at"].as_i64().unwrap_or(0);
-                if at > 0 {
-                    out.push_str(&format!(
-                        "\nchanged {}{}",
-                        crate::text::ago(crate::store::now() - at),
-                        if by.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" by {by}")
-                        }
-                    ));
-                }
-                if let Some(l) = keys("links") {
-                    out.push_str(&format!("\nlinks to: {l}"));
-                }
-                if let Some(l) = keys("linked_from") {
-                    out.push_str(&format!("\nlinked from: {l}"));
-                }
-                out.push_str(&format!("\n\n{}", r["body"].as_str().unwrap_or("")));
-                said(out, false)
-            }
+            Ok(v) => said(v["text"].as_str().unwrap_or_default(), false),
             Err(e) => said(format!("{e}"), true),
         }
     }
@@ -207,36 +167,35 @@ impl Session {
             .and_then(Value::as_i64)
             .unwrap_or(24)
             .clamp(1, 720);
-        let since = crate::store::now() - hours * 3600;
-        match client::pane_org(&self.paths, p, &format!("changed?since={since}")) {
-            Ok(v) => {
-                let rows = v["changed"].as_array().cloned().unwrap_or_default();
-                if rows.is_empty() {
-                    return said(
-                        format!("Nothing changed in the last {hours} hours.{}", not_read(&v)),
-                        false,
-                    );
-                }
-                let lines: Vec<String> = rows
-                    .iter()
-                    .map(|r| {
-                        let by = r["updated_by"].as_str().unwrap_or("");
-                        let at = r["updated_at"].as_i64().unwrap_or(0);
-                        format!(
-                            "{} · {}{}",
-                            line(r),
-                            crate::text::ago(crate::store::now() - at),
-                            if by.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" by {by}")
-                            }
-                        )
-                    })
-                    .collect();
-                said(format!("{}{}", lines.join("\n"), not_read(&v)), false)
-            }
+        match client::pane_org(&self.paths, p, &format!("changed?hours={hours}")) {
+            Ok(v) => said(v["text"].as_str().unwrap_or_default(), false),
             Err(e) => said(format!("snyvi did not list the changes: {e}"), true),
+        }
+    }
+
+    pub(super) fn org_gap(&self, args: &Value) -> Value {
+        let Some(p) = self.pane.as_deref() else {
+            return said(NO_DESK, true);
+        };
+        let body = json!({
+            "question": arg(args, "question"), "looked": arg(args, "looked"), "by": self.by(),
+        });
+        match client::pane_thread(&self.paths, p, "org/gap", body) {
+            Ok(r) => {
+                let asked = r["asked"].as_i64().unwrap_or(1);
+                let again = if asked > 1 {
+                    format!(" It has now been asked {asked} times.")
+                } else {
+                    String::new()
+                };
+                said(
+                    format!(
+                        "Filed as a gap. It waits for the user on Today.{again} Do not guess at it: say the answer waits on them. Your next org_brief says how they answered."
+                    ),
+                    false,
+                )
+            }
+            Err(e) => said(format!("Not filed: {e}"), true),
         }
     }
 
@@ -261,11 +220,11 @@ impl Session {
         };
         if kind.is_empty() {
             return said(
-                "org_propose needs `kind` for a new record (about, person or page), or `key` to change one.",
+                "org_propose needs `kind` for a new record (about, person, page or handbook), or `key` to change one.",
                 true,
             );
         }
-        let body = json!({
+        let mut body = json!({
             "kind": kind, "slug": slug,
             "title": arg(args, "title"), "state": arg(args, "state"),
             "body": args.get("body").and_then(Value::as_str).unwrap_or(""),
@@ -273,6 +232,9 @@ impl Session {
             "read": args.get("read").cloned().unwrap_or_else(|| json!([])),
             "by": self.by(),
         });
+        if let Some(facts) = args.get("facts").filter(|f| f.is_object()) {
+            body["facts"] = facts.clone();
+        }
         match client::pane_thread(&self.paths, p, "org/propose", body) {
             Ok(r) => match (r.get("waiting").and_then(Value::as_i64), r.get("written")) {
                 (Some(n), _) => said(

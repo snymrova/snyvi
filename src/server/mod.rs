@@ -702,13 +702,21 @@ fn org_routes() -> Router<Arc<App>> {
             "/api/desks/{id}/org/record",
             get(org_record).post(org_write),
         )
+        .route("/api/desks/{id}/org/paste", post(org_paste))
         .route("/api/desks/{id}/org/proposals/{proposal}", post(org_answer))
         .route("/api/desks/{id}/org/access", post(org_access))
+        .route("/api/desks/{id}/org/pause", post(org_pause))
+        .route("/api/desks/{id}/org/gaps/{gap}", post(org_gap))
+        .route("/api/desks/{id}/org/log/{line}/undo", post(org_undo))
+        .route("/api/desks/{id}/org/seen", get(org_seen))
+        .route("/api/desks/{id}/org/find", get(org_find))
         .route("/api/panes/{id}/org/brief", get(pane_org_brief))
         .route("/api/panes/{id}/org/find", get(pane_org_find))
         .route("/api/panes/{id}/org/read", get(pane_org_read))
         .route("/api/panes/{id}/org/changed", get(pane_org_changed))
         .route("/api/panes/{id}/org/propose", post(pane_org_propose))
+        .route("/api/panes/{id}/org/gap", post(pane_org_gap))
+        .route("/api/panes/{id}/org/on", get(pane_org_on))
 }
 
 /// Claude accounts (`api_accounts`): the list, adding one with its token,

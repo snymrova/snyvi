@@ -227,6 +227,7 @@ const TOOLS: &[(&str, Tool)] = &[
     ("org_read", Session::org_read),
     ("org_changed", Session::org_changed),
     ("org_propose", Session::org_propose),
+    ("org_gap", Session::org_gap),
 ];
 
 pub fn run(paths: Paths) -> anyhow::Result<()> {
@@ -281,8 +282,10 @@ pub fn run(paths: Paths) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether the organization's tools are listed: `SNYVI_ORG` set to anything
-/// but nothing or 0, in the environment a panel hands its programs.
+/// Whether the organization's tools are listed whatever the desk:
+/// `SNYVI_ORG` set to anything but nothing or 0, in the environment a panel
+/// hands its programs. Without it they are listed where the desk has an
+/// organization (1.73, `tools/list`).
 pub(crate) fn org_on() -> bool {
     std::env::var("SNYVI_ORG").is_ok_and(|v| !v.is_empty() && v != "0")
 }
@@ -309,7 +312,8 @@ fn tools(panel: bool, friends: Option<bool>) -> Vec<Value> {
             .filter(|t| !taken(t))
             .filter(|t| !merged::AWAY.iter().any(|n| t["name"] == *n));
         tools.extend(rest);
-        // 1.71: the organization's records, while they are behind a setting.
+        // 1.71: the organization's records, by the setting; 1.73 lists
+        // them by the desk too, where the list is answered.
         if org_on() {
             tools.extend(org::specs());
         }
@@ -458,7 +462,16 @@ impl Session {
                 // The friends are asked for only in a panel, where the
                 // tool would be listed.
                 let friends = self.pane.as_ref().and_then(|_| client::has_friends());
-                Ok(json!({ "tools": tools(self.pane.is_some(), friends) }))
+                let mut listed = tools(self.pane.is_some(), friends);
+                // 1.73: the organization's tools, in a panel whose desk has
+                // one. The daemon says; a setting lists them anywhere.
+                let has_org = self.pane.as_deref().is_some_and(|p| {
+                    client::pane_org(&self.paths, p, "on").is_ok_and(|v| v["on"] == true)
+                });
+                if !org_on() && has_org {
+                    listed.extend(org::specs());
+                }
+                Ok(json!({ "tools": listed }))
             }
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");

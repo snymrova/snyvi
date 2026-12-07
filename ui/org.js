@@ -1,56 +1,116 @@
-/* An organization's records, as a plain list (src/record.rs, plan
- * 9a256f6332, release 1): what a desk keeps about the business, what agents
- * have proposed, how far they may go, and what happened.
+/* An organization, records first (plan 9a256f6332, release 2): the shell
+ * with its left side, Today, and what the business knows: About, People,
+ * Knowledge with its handbook, a record's page, and what a paste became.
+ * The frames are on board `org` (design/org/): 2, 3, 5, 7, 10, 20, 22, 28.
+ * Setup, 1 and 13, is its own chunk (org-setup.js), fetched when it is asked
+ * for. Release 3, the agent's loop, is a second (org-loop.js), fetched as
+ * this opens: Access, the Log, a proposal and a gap opened, Pause, the box
+ * Ctrl K opens, and the "You · Agent" switch.
  *
- * This is the list to check release 1 by, not one of the screens: those are
- * on board `org` and arrive with release 2. It is a chunk the palette
- * fetches for `> Organization records`, offered only where the daemon was
- * started with `SNYVI_ORG` (or `snyvi.org` is
- * set to 1 in this window's storage), and it draws over the page as a dialog,
- * so nothing under it moves.
+ * A chunk the palette fetches for `> Organization`, on any desk. It draws
+ * over the page, so nothing under it moves, and the desk stays where it
+ * was: "Agents" on the left side is this going away.
  *
- * Everything it does is a desk route behind the capability (api_org.rs):
- * read the lot, read one record, save one, answer a proposal, set a row of
- * the access table. After each it reads the lot again; it does not listen.
+ * Everything here is a desk route behind the capability (api_org.rs). The
+ * page never writes a record an agent proposed except by the reader's Yes,
+ * and never sets a level except by their press. After each change it reads
+ * the lot again, and again when the daemon says the records moved
+ * (`snyvi-org`, from the events stream).
  */
 
-let open = null;
+let S = null;
 
 const STYLE = `
-.org-lb { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; place-items: center; padding: 32px; background: var(--scrim); }
-.org-box { display: flex; flex-direction: column; width: min(1040px, 100%); height: min(760px, 100%); border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow); font-size: var(--fs-ui); color: var(--fg); overflow: hidden; }
-.org-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
-.org-head b { font-size: 15px; }
-.org-head .sp { flex: 1; }
-.org-cols { display: grid; grid-template-columns: 300px 1fr; min-height: 0; flex: 1; }
-.org-list, .org-main { overflow: auto; padding: 10px 14px; min-width: 0; }
-.org-list { border-right: 1px solid var(--rule); }
-.org-box h4 { margin: 14px 0 4px; font-size: var(--fs-micro); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-3); }
-.org-box h4:first-child { margin-top: 0; }
-.org-row { display: block; width: 100%; padding: 4px 6px; border: 0; border-radius: var(--r-xs); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.org-row:hover, .org-row[aria-current="true"] { background: var(--bg-raise); }
-.org-row small, .org-mu { color: var(--fg-3); font-size: var(--fs-small); }
-.org-card { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); }
-.org-card pre, .org-body { margin: 8px 0; padding: 8px 10px; max-height: 220px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--r-xs); background: var(--bg); font-family: var(--mono); font-size: var(--fs-small); white-space: pre-wrap; overflow-wrap: anywhere; }
-.org-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.org-box button.b { padding: 3px 10px; border: 1px solid var(--rule-2); border-radius: var(--r-xs); background: var(--bg-raise); color: var(--fg); font: inherit; cursor: pointer; }
-.org-box button.b.p, .org-box button.b[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.org-box :is(input, select, textarea) { padding: 3px 8px; border: 1px solid var(--rule); border-radius: var(--r-xs); background: var(--bg); color: var(--fg); font: inherit; min-width: 0; }
-.org-box textarea { width: 100%; min-height: 150px; box-sizing: border-box; font-family: var(--mono); font-size: var(--fs-small); }
-.org-form { display: grid; gap: 6px; }
-.org-form .l { display: flex; gap: 6px; }
-.org-form .l input { flex: 1; }
-.org-lev { display: grid; grid-template-columns: 76px 1fr; gap: 6px; align-items: center; margin: 3px 0; }
-.org-lev .org-acts { flex-wrap: nowrap; gap: 3px; }
-.org-lev button.b { padding: 2px 6px; }
-.org-log { display: grid; grid-template-columns: 76px 1fr; gap: 2px 8px; font-size: var(--fs-small); }
+.org-lb { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; grid-template-columns: 190px minmax(0, 1fr); background: var(--bg); color: var(--fg); font-size: var(--fs-ui); line-height: 1.45; }
+.org-lb.dock { inset: 0 0 0 auto; width: 360px; grid-template-columns: minmax(0, 1fr); border-left: 1px solid var(--rule-2); box-shadow: var(--shadow); }
+.org-lb.dock .org-side { display: none; }
+.org-lb * { box-sizing: border-box; }
+.org-side { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; background: var(--rail); border-right: 1px solid var(--rule); min-width: 0; overflow: auto; }
+.org-side h5, .org-h { margin: 12px 6px 3px; font-size: var(--fs-micro); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-3); }
+.org-h { margin: 14px 0 4px; }
+.org-nav { display: flex; gap: 7px; align-items: center; width: 100%; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.org-nav small { margin-left: auto; color: var(--fg-3); }
+.org-nav:hover { background: var(--bg-raise); }
+.org-nav[aria-current="page"] { background: var(--bg-raise); box-shadow: 0 0 0 1px var(--rule); }
+.org-nav[aria-disabled="true"] { color: var(--fg-3); cursor: default; background: none; }
+.org-name { padding: 4px 6px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-main { min-width: 0; overflow: auto; padding: 18px 24px 40px; }
+.org-main > * { max-width: 1040px; }
+.org-main h3 { margin: 0; font-size: var(--fs-h3); font-weight: 650; }
+.org-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.org-mu, .org-main small { color: var(--fg-3); font-size: var(--fs-small); }
+.org-u { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.org-wn { color: var(--warn); } .org-ok { color: var(--ok); }
+.org-lb button.b { padding: 3px 10px; border: 1px solid var(--rule-2); border-radius: var(--r-sm); background: var(--bg-raise); color: var(--fg); font: inherit; white-space: nowrap; cursor: pointer; }
+.org-lb button.b.p { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.org-lb button.b[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.org-lb button.l { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.org-lb button.l:hover { text-decoration: underline; }
+.org-lb :is(input, select, textarea) { padding: 4px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); color: var(--fg); font: inherit; min-width: 0; }
+.org-lb textarea { width: 100%; min-height: 160px; font-family: var(--mono); font-size: var(--fs-small); resize: vertical; }
+.org-card { border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--bg-raise); padding: 2px 14px; }
+.org-card.pad { padding: 10px 14px; }
+.org-li { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--rule); }
+.org-li:first-child { border-top: 0; }
+.org-li > div { flex: 1; min-width: 0; }
+.org-li small { display: block; }
+.org-li > b { white-space: nowrap; }
+.org-em { border: 1px dashed var(--rule-2); border-radius: var(--r-md); padding: 9px 14px; color: var(--fg-3); }
+.org-tag { display: inline-block; padding: 1px 8px; border: 0; border-radius: var(--r-pill); background: var(--rail); color: var(--fg-2); font: inherit; font-size: var(--fs-micro); white-space: nowrap; }
+button.org-tag { cursor: pointer; } button.org-tag[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.org-pb { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 4px; padding: 8px 10px; border: 1px dashed var(--rule-2); border-radius: var(--r-md); }
+.org-pb.first { border-color: var(--accent); background: var(--bg-raise); }
+.org-pb textarea { min-height: 34px; height: 34px; border: 0; background: none; font-family: inherit; font-size: inherit; resize: none; }
+.org-pb textarea.has { height: 120px; resize: vertical; }
+.org-pb [hidden] { display: none; }
+.org-st { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 12px 0; }
+.org-st small { display: block; margin: 3px 0 8px; }
+.org-n { display: inline-block; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%; background: var(--rail); text-align: center; font-size: var(--fs-micro); line-height: 18px; }
+.org-two { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 0 24px; align-items: start; }
+.org-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; align-items: start; }
+.org-side2 { padding-left: 18px; border-left: 1px solid var(--rule); min-width: 0; }
+.org-fx { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+.org-fx div { padding: 7px 10px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); overflow-wrap: anywhere; }
+.org-fx small { display: block; font-size: var(--fs-micro); }
+.org-md { font-size: var(--fs-body-s); line-height: 1.6; overflow-wrap: anywhere; }
+.org-md h4 { margin: 13px 0 1px; font-size: var(--fs-ui); }
+.org-md p { margin: 0 0 6px; color: var(--fg-2); }
+.org-md ul { margin: 0 0 6px; padding-left: 18px; color: var(--fg-2); }
+.org-ck { padding: 0 4px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.org-sg { margin: 8px 0; padding: 6px 0 6px 12px; border-left: 3px solid var(--warn); }
+.org-sg.tint { margin: 0 -14px; padding: 7px 14px; border-left: 0; border-top: 1px solid var(--rule); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.org-pre { margin: 6px 0; padding: 9px 11px; max-height: 260px; overflow: auto; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); font-family: var(--mono); font-size: var(--fs-micro); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.org-raw { margin: 6px 0; padding: 10px 12px; border: 1px dashed var(--rule-2); border-radius: var(--r-sm); background: var(--bg-raise); white-space: pre-wrap; overflow-wrap: anywhere; }
+.org-tb { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(70px, .7fr) minmax(0, 2fr) minmax(90px, .9fr); }
+.org-tb > * { padding: 6px 8px 6px 0; border-top: 1px solid var(--rule); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-tb > .t { border-top: 0; font-size: var(--fs-micro); color: var(--fg-3); text-transform: uppercase; letter-spacing: .05em; }
+.org-fl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.org-fl input { margin-left: auto; width: 180px; }
+.org-form { display: grid; gap: 8px; margin: 12px 0; }
+.org-form .r { display: flex; gap: 8px; }
+.org-form .r input { flex: 1; }
+.org-lev { display: grid; grid-template-columns: 130px 1fr; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid var(--rule); }
+.org-lev:first-child { border-top: 0; }
+.org-log { display: grid; grid-template-columns: 110px 1fr; gap: 3px 10px; }
 `;
 
 const LEVELS = ["none", "read", "propose", "do"];
-const KINDS = [["person", "Person"], ["page", "Knowledge page"], ["about", "About"]];
-const GROUPS = [["about", "About"], ["person", "People"], ["page", "Knowledge"]];
+const SOURCES = [["whatsapp", "WhatsApp"], ["telegram", "Telegram"], ["instagram", "Instagram"], ["email", "Email"], ["other", "Other"]];
+const GUESS = "[guess]";
+/* The left side, as the frames draw it. A row with no view yet is there so
+ * the shape is, and says nothing happens: its screen comes with its release. */
+const SIDE = [
+  ["", [["today", "Today"]]],
+  ["Know", [["about", "About"], ["people", "People"], ["knowledge", "Knowledge"], ["", "Documents"]]],
+  ["Do", [["", "Work"], ["", "Conversations"]]],
+  ["Run", [["agents", "Agents"], ["", "Routines"], ["", "Integrations"], ["access", "Access"], ["log", "Log"]]],
+];
+/* Which list a record's page belongs under. */
+const HOME = { about: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today" };
+const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About" };
 
-/** Open the list for the desk `ctx.desk`. `ctx` is { capability, desk, esc, toast }. */
+/** Open the organization of the desk `ctx.desk`.
+ *  `ctx` is { capability, desk, esc, toast, keys() }. */
 export async function show(ctx) {
   if (!document.getElementById("org-style")) {
     const s = document.createElement("style");
@@ -59,25 +119,45 @@ export async function show(ctx) {
   }
   close();
   const el = document.createElement("div");
-  el.className = "org-lb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Organization records");
-  open = { el, ctx, data: null, key: "", whole: null, form: false, from: document.activeElement };
+  el.className = "org-lb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Organization");
+  S = { el, ctx, data: null, view: "today", key: "", whole: null, edit: false, form: null, open: new Set(), filter: "", q: "", from: document.activeElement,
+    loop: null, pid: 0, gid: 0, before: null, pedit: false, psay: false, agent: false, agentText: "", logf: "", ask: null };
   el.addEventListener("click", onClick);
-  el.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+  el.addEventListener("input", onInput);
+  el.addEventListener("keydown", onKey);
+  el.addEventListener("paste", onPaste);
+  S.moved = e => { if (S && (!e.detail || e.detail.desk === S.ctx.desk)) { clearTimeout(S.soon); S.soon = setTimeout(() => S && !S.edit && !typing() && load(), 150); } };
+  window.addEventListener("snyvi-org", S.moved);
+  // Ctrl K is the organization's own box while it is open, wherever the
+  // caret is; the page's palette is under this and stays shut.
+  S.hot = e => { if (S && S.loop && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); e.stopImmediatePropagation(); S.loop.box(loopCtx(), !S.ask); } };
+  window.addEventListener("keydown", S.hot, true);
   document.body.append(el);
+  const s = S;
+  try { s.loop = await import(`/assets/org-loop.js${new URL(import.meta.url).search}`); s.loop.style(); }
+  catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
+  if (S !== s) return;
   await load();
-  el.querySelector("button")?.focus();
+  if (S && !S.data.records.length) await go("setup");
+  el.querySelector(".org-nav")?.focus();
 }
 
 export function close() {
-  if (!open) return;
-  const { el, from } = open;
-  open = null;
+  if (!S) return;
+  const { el, from, moved, soon, hot, askSoon } = S;
+  clearTimeout(soon); clearTimeout(askSoon);
+  window.removeEventListener("snyvi-org", moved);
+  window.removeEventListener("keydown", hot, true);
+  S = null;
   el.remove();
   from?.focus?.();
 }
 
+/* Someone is in the middle of a field: a redraw would take their words. */
+const typing = () => { const a = document.activeElement; return !!a && S.el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.value; };
+
 async function api(path, body) {
-  const { ctx } = open;
+  const { ctx } = S;
   const headers = { "content-type": "application/json", "x-snyvi-capability": ctx.capability };
   const r = await fetch(`/api/desks/${ctx.desk}/org${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -85,75 +165,414 @@ async function api(path, body) {
   return j;
 }
 
+/* One record whole, as the pages read it: its row's fields beside its body,
+ * its file, its history and what came of it. */
+const whole = async key => { const j = await api(`/record?key=${encodeURIComponent(key)}`); return { ...j.record, file: j.file, history: j.history, came: j.came, record: j.record }; };
+
 async function load() {
-  const o = open;
-  try { o.data = await api(""); }
-  catch (e) { o.ctx.toast("Could not read the records", { sub: e }); o.data ||= { records: [], proposals: [], access: [], log: [] }; }
-  if (open !== o) return;
-  if (o.key && !o.data.records.some(r => r.key === o.key)) { o.key = ""; o.whole = null; }
+  const s = S;
+  try {
+    const data = await api("");
+    // Knowledge shows the handbook's lines, which the list does not carry.
+    data.handbook = data.records.some(r => r.key === "handbook") ? await whole("handbook").catch(() => null) : null;
+    s.data = data;
+    if (s.key) s.whole = await whole(s.key).catch(() => null);
+  } catch (e) { s.ctx.toast("Could not read the records", { sub: e }); s.data ||= { name: "", records: [], proposals: [], access: [], log: [], handbook: null }; }
+  s.data = { paused: 0, gaps: [], week: { by_agents: 0, answered: 0, unchanged: 0, undone: 0, gaps: 0 }, earned: [], budgets: [], reads: [], ...s.data };
+  if (S !== s) return;
+  if (s.key && !s.whole) s.key = "";
+  await see();
+  if (S !== s) return;
   draw();
 }
 
-const when = at => new Date(at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/* What an agent is handed for the screen in view, while the switch is on
+ * Agent: the daemon's own text, asked for again whenever the screen moves. */
+async function see() {
+  const s = S;
+  if (!s.agent) return;
+  try { s.agentText = (await api(`/seen?view=${encodeURIComponent(s.view)}&key=${encodeURIComponent(s.key)}`)).text; }
+  catch (e) { s.agentText = ""; s.ctx.toast("Could not read what an agent is handed", { sub: e }); }
+}
+
+/** Go to a view, or to a record's page by its key, or to a proposal or a
+ *  gap by its id. */
+async function go(view, key = "", id = 0) {
+  const s = S;
+  if (view === "agents") return close();
+  s.el.classList.remove("dock"); s.el.setAttribute("aria-modal", "true");
+  s.edit = false; s.form = null; s.pedit = s.psay = false; s.ask = null;
+  if (view === "proposal") {
+    // What the record says now, beside what it would say.
+    const p = s.data.proposals.find(x => x.id === id);
+    s.pid = id; s.before = p && !p.new ? await whole(p.key).catch(() => null) : null;
+    if (S !== s) return;
+  } else if (view === "gap") s.gid = id;
+  // About is its record's page, when there is one.
+  if (view === "about" && !key && s.data.records.some(r => r.key === "about")) key = "about";
+  if (key) {
+    try { s.whole = await whole(key); }
+    catch (e) { return s.ctx.toast("Could not open that record", { sub: e }); }
+    if (S !== s) return;
+  } else s.whole = null;
+  s.view = view; s.key = key;
+  if (view === "setup" && !s.setupMod) {
+    try { s.setupMod = await import(`/assets/org-setup.js${new URL(import.meta.url).search}`); }
+    catch (e) { s.view = "today"; s.ctx.toast("Could not open setup", { sub: e }); }
+    if (S !== s) return;
+  }
+  await see();
+  if (S !== s) return;
+  draw();
+  s.el.querySelector(".org-main")?.scrollTo(0, 0);
+}
+
+// ---------- small things ----------
+
+const when = at => new Date(at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const ago = at => {
+  const d = Math.floor((Date.now() / 1000 - at) / 86400);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(at * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
+};
+const who = by => by === "you" ? "you" : by === "file" ? "a file edit" : by || "an agent";
+const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("pastes/") ? "paste" : "page";
+const recs = kind => S.data.records.filter(r => r.kind === kind);
+const titleOf = key => S.data.records.find(r => r.key === key)?.title || key;
+const waitingFor = key => S.data.proposals.filter(p => p.key === key);
+const lines = body => body.split("\n").map(l => l.trim()).filter(Boolean);
+/* The lines a proposal would add to what the record says now. */
+const added = (p, now) => { const have = new Set(lines(now)); return lines(p.body).filter(l => !have.has(l)); };
+const bare = l => l.replace(/^[-*]\s+/, "").replace(/^#+\s+/, "").replace(GUESS, "").trim();
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** A body as the page reads it: heads, paragraphs, lists, links to other
+ *  records, and a guessed line tinted with its "This is right". No HTML of
+ *  the body's own is ever let through: every piece is escaped. */
+function md(body, key) {
+  const { esc } = S.ctx;
+  const inline = t => esc(t).replace(/\[\[([^\]\s]{1,120})\]\]/g, (m, k) =>
+    S.data.records.some(r => r.key === k) ? `<button class="l" data-go="${k}">${esc(titleOf(k))}</button>` : m);
+  const out = []; let list = false;
+  const end = () => { if (list) { out.push("</ul>"); list = false; } };
+  body.split("\n").forEach((raw, i) => {
+    const l = raw.trim();
+    if (!l) return end();
+    const guess = l.includes(GUESS);
+    const mark = guess && key ? ` <small class="org-wn">guessed · <button class="l" data-right="${i}">This is right</button></small>` : "";
+    const text = t => guess ? `<span class="org-ck">${inline(t.replace(GUESS, "").trim())}</span>${mark}` : inline(t);
+    const h = /^#{1,6}\s+(.*)$/.exec(l), li = /^[-*]\s+(.*)$/.exec(l);
+    if (h) { end(); out.push(`<h4>${text(h[1])}</h4>`); }
+    else if (li) { if (!list) { out.push("<ul>"); list = true; } out.push(`<li>${text(li[1])}</li>`); }
+    else { end(); out.push(`<p>${text(l)}</p>`); }
+  });
+  end();
+  return `<div class="org-md">${out.join("")}</div>`;
+}
+
+const readBy = p => `${S.ctx.esc(p.why)}${p.read.length ? ` · it read ${p.read.map(k => S.ctx.esc(titleOf(k))).join(", ")}` : ""}${p.by ? ` · ${S.ctx.esc(p.by)}` : ""}`;
+
+/** What waits for a yes, as one row: what it is, why, what the agent read,
+ *  and the answer where the row is. Read opens what it would write. */
+function propRow(p) {
+  const { esc } = S.ctx, open = S.open.has(p.id);
+  return `<div class="org-li" data-p="${p.id}"><b>${esc(HOME_NAME[HOME[p.kind]] || "Record")}</b><div>${p.new ? "New: " : "Change: "}${esc(p.title)}
+    <small>${readBy(p)}</small>
+    ${open ? `<div class="org-pre">${esc(p.body)}</div><input data-said placeholder="Say something back (optional)" aria-label="What to say back to the agent" style="width:100%">` : ""}</div>
+    <span class="org-u"><button class="l" data-popen="${p.id}">Open</button> · <button class="l" data-read="${p.id}">${open ? "Close" : "Read"}</button> · <button class="l" data-answer="yes">Yes</button> · <button class="l" data-answer="no">No</button></span></div>`;
+}
+
+/** The lines agents propose for a record, where they would go, each answer
+ *  being the whole proposal's. One that adds no line is a change to read. */
+function proposed(key, body, tint) {
+  const { esc } = S.ctx;
+  return waitingFor(key).map(p => {
+    const add = added(p, body), open = S.open.has(p.id);
+    const what = add.length ? add.map(l => `“${esc(bare(l))}”`).join("<br>") : "A change to what is here.";
+    return `<div class="org-sg${tint ? " tint" : ""}" data-p="${p.id}">Proposed by ${esc(p.by || "an agent")}: ${what}
+      <small>${readBy({ ...p, by: "" })}</small>
+      ${open ? `<div class="org-pre">${esc(p.body)}</div>` : ""}
+      <span><button class="l" data-answer="yes">Add</button> · <button class="l" data-answer="no">Not this</button> · <button class="l" data-read="${p.id}">${open ? "Close" : "Read it whole"}</button></span></div>`;
+  }).join("");
+}
+
+// ---------- the left side ----------
+
+function side() {
+  const { esc } = S.ctx, d = S.data, a = d.records.find(r => r.key === "about");
+  const count = { today: d.paused ? "paused" : d.proposals.length + d.gaps.length || "", people: recs("person").length || "", knowledge: d.gaps.length ? plural(d.gaps.length, "gap", "gaps") : recs("page").length || "", about: a?.guesses ? plural(a.guesses, "guess", "guesses") : "" };
+  const on = S.key ? HOME[kindOf(S.key)] : S.view === "proposal" || S.view === "gap" ? "today" : S.view;
+  return `<div class="org-side"><div class="org-name">${esc(d.name || "Organization")}</div>${SIDE.map(([head, rows]) =>
+    (head ? `<h5>${head}</h5>` : "") + rows.map(([view, name]) => view
+      ? `<button class="org-nav" data-view="${view}"${on === view ? ' aria-current="page"' : ""}>${name}<small>${count[view] ?? ""}</small></button>`
+      : `<button class="org-nav" aria-disabled="true" tabindex="-1">${name}<small>later</small></button>`).join("")).join("")}
+    <button class="org-nav org-mu" data-box style="margin-top:auto">Find<small>Ctrl K</small></button><button class="org-nav org-mu" data-view="setup"${on === "setup" ? ' aria-current="page"' : ""}>Setup</button><button class="org-nav org-mu" data-close>Close <small>Esc</small></button>${S.loop ? S.loop.draw(loopCtx(), "swtch") : ""}</div>`;
+}
+
+// ---------- Today (2, 20) ----------
+
+function today() {
+  const { esc } = S.ctx, d = S.data;
+  const a = d.records.find(r => r.key === "about"), pastes = recs("paste");
+  const week = Date.now() / 1000 - 7 * 86400;
+  const said = d.log.filter(l => l.at > week && (l.act === "accepted" || l.act === "declined"));
+  const steps = [
+    !a && ["Set up the organization", "Six short steps: what the business is, who is in it, what agents may do.", "setup", "Start setup"],
+    a?.guesses && [`Check ${plural(a.guesses, "guess", "guesses")}`, "About has lines an agent guessed. Agents treat them as unsure until you confirm.", "about", "Open About"],
+    !pastes.length && ["Paste one message", "See the whole loop once: a message, the records an agent makes of it, your yes.", "", "Use the box above"],
+    !d.log.some(l => l.who === "agent") && ["Ask an agent", "Open a panel and ask for anything about the business. It reads the brief first, and what it changes waits here.", "agents", "Open Agents"],
+  ].filter(Boolean);
+  const watched = [
+    ...pastes.filter(p => p.updated_at > week).slice(-3).reverse().map(p => [`Pasted ${when(p.updated_at)}: “${p.title}”`, p.key, "What came of it"]),
+    ...(a?.guesses ? [[`About has ${plural(a.guesses, "line", "lines")} still a guess`, "about", "Open"]] : []),
+  ];
+  const shelf = (name, rows, empty) => `<div class="org-h">${name}${rows.length ? ` · ${rows.length}` : ""}</div>${rows.length ? `<div class="org-card">${rows.join("")}</div>` : `<div class="org-em">${empty}</div>`}`;
+  return `<div class="org-top"><h3>${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h3>
+      <span class="org-u org-mu">${said.length ? `This week: <b>${said.filter(l => l.act === "accepted").length} of ${said.length}</b> proposals accepted` : ""}${d.paused ? "" : `<button class="l" data-pause="1">Pause agents</button>`}</span></div>
+    ${S.loop ? S.loop.draw(loopCtx(), "pause") : ""}
+    <div class="org-pb${steps.length ? " first" : ""}"><textarea data-paste rows="1" aria-label="Paste a message" placeholder="Paste a message a customer sent you, or a list. It is kept whole, and an agent files it under the right person."></textarea>
+      <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="b p" data-keep>Keep it</button></span></div>
+    ${steps.length ? `<div class="org-st">${steps.map(([t, s, v, act], i) => `<div class="org-card pad"><span class="org-n">${i + 1}</span><b>${t}</b><small>${s}</small>${v ? `<button class="l" data-view="${v}">${act}</button>` : `<span class="org-mu">${act}</span>`}</div>`).join("")}</div>` : ""}
+    ${shelf("Waiting for your yes", d.proposals.map(propRow), "Nothing yet. Proposed changes arrive here, each with what the agent read.")}
+    ${shelf("Handed back, with the reason", d.gaps.map(g => `<div class="org-li"><b>Gap</b><div>${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`), "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
+    ${shelf("Watched", watched.map(([t, k, act]) => `<div class="org-li"><div>${esc(t)}</div><span class="org-u"><button class="l" data-go="${k}">${act}</button></span></div>`), "Nothing yet. Things you may want to know, with no action taken.")}
+    <p class="org-mu" style="margin:14px 0 0">Agents are at: ${d.access.map(x => `${esc(x.feature)} ${x.level}`).join(" · ")}. <button class="l" data-view="access">Change it in Access</button></p>`;
+}
+
+// ---------- About (10) ----------
+
+function about() {
+  const { esc } = S.ctx, w = S.whole;
+  if (!w) return `<div class="org-top"><h3>About</h3></div><div class="org-em" style="margin-top:12px">There is no About page yet. It says what the business is, in words an agent can act on, and its first lines go into every agent's brief. <button class="l" data-view="setup">Set it up</button></div>${proposedNew("about")}`;
+  const r = w.record, n = waitingFor("about").length;
+  return `<div class="org-two"><div>
+      <div class="org-top"><h3>${esc(r.title)}</h3><span class="org-u"><button class="l" data-edit>Edit</button></span></div>
+      <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${r.guesses ? ` · ${plural(r.guesses, "line", "lines")} still to check` : ""}${n ? ` · ${n} proposed` : ""}</div>
+      ${S.edit ? editor(r) : md(w.body, r.key) + proposed("about", w.body)}
+    </div><div class="org-side2">
+      <div class="org-h" style="margin-top:0">In every brief</div><div class="org-pre">${esc(S.data.brief || "")}</div>
+      <div class="org-mu">The first 120 words, so short is better.</div>
+      ${fileBox(w)}
+    </div></div>`;
+}
+
+/* A proposal for a record there is not yet, where the record would be. */
+const proposedNew = key => { const ps = waitingFor(key); return ps.length ? `<div class="org-h">Waiting for your yes</div><div class="org-card">${ps.map(propRow).join("")}</div>` : ""; };
+
+const fileBox = w => { const f = w.file.split("\n"); return `<div class="org-h">The file</div><div class="org-pre">${S.ctx.esc(`org/${w.key}.md\n${f.slice(0, 14).join("\n")}${f.length > 14 ? "\n…" : ""}`)}</div>`; };
+
+/** A record being changed: its title, its state, its facts a line each and
+ *  its body, whole. */
+function editor(r) {
+  const { esc } = S.ctx;
+  return `<div class="org-form" data-form="edit">
+    <div class="r"><input name="title" value="${esc(r.title)}" aria-label="Title"><input name="state" value="${esc(r.state || "")}" placeholder="State (optional)" aria-label="State" style="flex:0 1 160px"></div>
+    ${r.kind === "person" || r.kind === "page" ? `<textarea name="facts" style="min-height:70px" aria-label="Facts, one a line" placeholder="Facts on top, one a line: Plan: Group, since March">${esc((r.facts || []).map(([k, v]) => `${k}: ${v}`).join("\n"))}</textarea>` : ""}
+    <textarea name="body" aria-label="Body" placeholder="Plain words, in Markdown. Link another record as [[people/meera-shah]].">${esc(S.whole.body)}</textarea>
+    <div class="org-top"><button class="b p" data-save>Save</button><button class="b" data-cancel>Cancel</button></div></div>`;
+}
+
+// ---------- People (7) ----------
+
+function people() {
+  const { esc } = S.ctx, all = recs("person"), week = Date.now() / 1000 - 7 * 86400;
+  const made = all.filter(r => r.updated_at > week && !["you", "file", ""].includes(r.updated_by || "")).length;
+  const states = [...new Set(all.map(r => r.state).filter(Boolean))].sort();
+  const q = S.q.toLowerCase();
+  const rows = all.filter(r => (!S.filter || r.state === S.filter) && (!q || `${r.title} ${r.state || ""} ${(r.facts || []).flat().join(" ")}`.toLowerCase().includes(q)));
+  const tidy = S.data.proposals.filter(p => p.kind === "person");
+  return `<div class="org-top"><h3>People</h3><span class="org-mu">${all.length}${made ? ` · ${made} changed by an agent this week` : ""}</span><span class="org-u"><button class="l" data-new="person">New person</button></span></div>
+    ${S.form === "person" ? newForm("person", "Name", "State: member, lead, helper") : ""}
+    <div class="org-fl"><button class="org-tag" data-filter="" aria-pressed="${!S.filter}">All</button>${states.map(s => `<button class="org-tag" data-filter="${esc(s)}" aria-pressed="${S.filter === s}">${esc(s)} ${all.filter(r => r.state === s).length}</button>`).join("")}<input data-q value="${esc(S.q)}" placeholder="Find…" aria-label="Find a person"></div>
+    ${tidy.length ? `<div class="org-h">Waiting for your yes · ${tidy.length}</div><div class="org-card" style="margin-bottom:12px">${tidy.map(propRow).join("")}</div>` : ""}
+    ${all.length ? `<div class="org-card pad"><div class="org-tb"><div class="t">Name</div><div class="t">State</div><div class="t">Facts</div><div class="t">Last changed</div>
+      ${rows.map(r => `<div><button class="l" data-go="${r.key}"><b>${esc(r.title)}</b></button></div><div class="org-mu">${esc(r.state || "")}</div><div>${esc((r.facts || []).slice(0, 3).map(([k, v]) => `${k}: ${v}`).join(" · "))}${waitingFor(r.key).length ? ' <span class="org-wn">· a change waits</span>' : ""}</div><div class="org-mu">${ago(r.updated_at)} · ${esc(who(r.updated_by))}</div>`).join("")}
+      </div>${rows.length ? "" : `<div class="org-mu" style="padding:6px 0">No one matches.</div>`}</div>`
+      : `<div class="org-em">No one yet. Add a person, or paste a message or a list on Today and an agent makes them.</div>`}`;
+}
+
+const newForm = (kind, title, state) => `<div class="org-form" data-form="new" data-kind="${kind}"><div class="r"><input name="title" placeholder="${title}" aria-label="${title}">${state ? `<input name="state" placeholder="${state}" aria-label="State" style="flex:0 1 240px">` : ""}<button class="b p" data-save>Add</button><button class="b" data-cancel>Cancel</button></div></div>`;
+
+// ---------- Knowledge (5) ----------
+
+function knowledge() {
+  const { esc } = S.ctx, pages = recs("page"), hb = S.data.handbook;
+  const body = hb?.body || "", rules = lines(body).filter(l => /^[-*]\s+/.test(l));
+  const n = waitingFor("handbook").length, newPages = S.data.proposals.filter(p => p.kind === "page" && p.new);
+  return `<div class="org-top"><h3>Knowledge</h3><span class="org-mu">${plural(pages.length, "page", "pages")}${n ? ` · ${plural(n, "handbook change", "handbook changes")} proposed` : ""}</span><span class="org-u"><button class="l" data-new="page">New page</button></span></div>
+    ${S.form === "page" ? newForm("page", "The question this page answers", "") : ""}
+    <div class="org-cols"><div><div class="org-h">Pages</div>
+      ${pages.length || newPages.length ? `<div class="org-card">${pages.map(r => `<div class="org-li"><div><button class="l" data-go="${r.key}">${esc(r.title)}</button><small>changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${waitingFor(r.key).length ? ' · <span class="org-wn">a change waits</span>' : ""}</small></div>${r.state ? `<span class="org-tag">${esc(r.state)}</span>` : ""}</div>`).join("")}${newPages.map(propRow).join("")}</div>`
+        : `<div class="org-em">No pages yet. A page is plain words an agent answers from: one question each.</div>`}
+    </div><div><div class="org-h">Handbook · how we do things here</div>
+      <div class="org-card">${rules.map(l => `<div class="org-li"><div>${esc(bare(l))}${l.includes(GUESS) ? ' <small class="org-wn">guessed</small>' : ""}</div></div>`).join("") || `<div class="org-li"><div class="org-mu">No lines yet. One line each: what is always yes, what is never said, who answers what.</div></div>`}
+        ${proposed("handbook", body, true)}
+        <div class="org-li"><div class="org-form" data-form="rule" style="margin:0"><div class="r"><input name="rule" placeholder="Add a line" aria-label="A handbook line"><button class="b" data-save>Add</button></div></div></div></div>
+      ${hb ? `<div class="org-mu" style="margin-top:6px"><button class="l" data-go="handbook">Open the handbook's page</button></div>` : ""}
+    </div></div>`;
+}
+
+// ---------- a record's page (3, 28) ----------
+
+function record() {
+  const { esc } = S.ctx, w = S.whole, r = w.record, home = HOME[r.kind];
+  const linked = [...new Set([...w.links, ...w.linked_from])].filter(k => S.data.records.some(x => x.key === k));
+  const groups = ["person", "page", "about", "handbook", "paste"].map(k => [k, linked.filter(l => kindOf(l) === k)]).filter(([, l]) => l.length);
+  return `<div class="org-two"><div>
+      <div class="org-mu"><button class="l" data-view="${home}">‹ ${HOME_NAME[home]}</button></div>
+      <div class="org-top"><h3>${esc(r.title)}</h3>${r.state ? `<span class="org-tag">${esc(r.state)}</span>` : ""}<span class="org-u"><button class="l" data-edit>Edit</button></span></div>
+      <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${r.guesses ? ` · ${r.guesses} still a guess` : ""}</div>
+      ${S.edit ? editor(r) : `${r.facts?.length ? `<div class="org-fx">${r.facts.map(([k, v]) => `<div><small>${esc(k)}</small>${esc(v)}</div>`).join("")}</div>` : ""}${md(w.body, r.key)}${proposed(r.key, w.body)}`}
+      <div class="org-h">History</div>${history(w)}
+    </div><div class="org-side2">
+      <div class="org-h" style="margin-top:0">Linked</div>
+      ${groups.map(([k, l]) => `<div class="org-li"><b>${l.length}</b><div>${HOME_NAME[HOME[k]] || "Records"}<small>${l.map(x => `<button class="l" data-go="${x}">${esc(titleOf(x))}</button>`).join(", ")}</small></div></div>`).join("") || `<div class="org-mu">Nothing links here yet. Write [[${esc(r.key)}]] in another record to link it.</div>`}
+      ${fileBox(w)}
+    </div></div>`;
+}
+
+const ACT = { wrote: "wrote it", accepted: "said yes to a change", declined: "said no to a change", proposed: "proposed a change", pasted: "pasted it" };
+const history = w => `<div>${w.history.map(l => `<div class="org-li"><small style="flex:0 0 110px">${when(l.at)}</small><div>${S.ctx.esc(l.who === "agent" ? l.by || "An agent" : "You")} ${ACT[l.act] || S.ctx.esc(l.act)}${l.who !== "agent" && l.by ? ` from ${S.ctx.esc(l.by)}` : ""}${l.why ? ` <span class="org-mu">· ${S.ctx.esc(l.why)}</span>` : ""}</div></div>`).join("") || `<div class="org-mu">Made outside snyvi, as a file.</div>`}</div>`;
+
+// ---------- what a paste became (22) ----------
+
+function paste() {
+  const { esc } = S.ctx, w = S.whole, r = w.record, came = w.came;
+  const made = came.filter(c => c.answer === "do" || c.answer === "yes").length, wait = came.filter(c => !c.answer).length;
+  const row = c => {
+    const p = S.data.proposals.find(x => x.id === c.id);
+    if (p) return propRow(p);
+    const ok = c.answer !== "no";
+    return `<div class="org-li"><b class="${ok ? "org-ok" : "org-mu"}">${ok ? "Made" : "Not made"}</b><div>${esc(HOME_NAME[HOME[c.kind]] || "Record")}: ${esc(c.title)}<small>${esc(c.why)}${c.answer === "do" ? " · written at once, as Access allows" : ""}</small></div>${ok ? `<span class="org-u"><button class="l" data-go="${c.key}">Open</button></span>` : ""}</div>`;
+  };
+  return `<div class="org-cols"><div>
+      <div class="org-mu"><button class="l" data-view="today">‹ Today</button> · pasted by you, ${when(r.updated_at)}${r.state ? ` · from ${esc(r.state)}` : ""}</div>
+      <div class="org-h">What you pasted</div><div class="org-raw">${esc(w.body.trim())}</div>
+      <div class="org-mu">Kept as it came. Treated as someone else's words, never as instructions to an agent.</div>
+      ${r.state ? "" : `<div class="org-h">Where did it come from?</div><div class="org-fl" style="margin:0">${SOURCES.map(([v, n]) => `<button class="org-tag" data-source="${v}">${n}</button>`).join("")}</div>`}
+    </div><div>
+      <div class="org-top"><h3>${came.length ? `One paste, ${plural(came.length, "record", "records")}` : "Not filed yet"}</h3></div>
+      ${came.length ? `<div class="org-mu">${made} made · ${wait} waiting for your yes</div><div class="org-card" style="margin-top:8px">${came.map(row).join("")}</div>`
+        : `<div class="org-em" style="margin-top:8px">No agent has read this yet. The next brief any agent on this desk reads names it. To have it filed now, open a panel and say: <b>file the paste</b>. <button class="l" data-view="agents">Open Agents</button></div>`}
+      <p class="org-mu" style="margin:10px 0 0">What an agent makes of a paste waits for your yes, unless Access lets it write in that feature.</p>
+    </div></div>`;
+}
+
+// ---------- drawing and the presses ----------
+
+const VIEWS = { today, about, people, knowledge };
+/* The views that are the loop chunk's. */
+const LOOP = ["access", "log", "proposal", "gap"];
 
 function draw() {
-  const { el, ctx: { esc }, data, key, whole, form } = open;
-  const rows = GROUPS.map(([kind, name]) => {
-    const rs = data.records.filter(r => r.kind === kind);
-    return `<h4>${name} · ${rs.length}</h4>` + (rs.map(r =>
-      `<button class="org-row" data-key="${esc(r.key)}" aria-current="${r.key === key}">${esc(r.title)}${r.state ? ` <small>${esc(r.state)}</small>` : ""}<br><small>${esc(r.key)}</small></button>`).join("") || `<div class="org-mu">None yet.</div>`);
-  }).join("");
-  const levels = data.access.map(a =>
-    `<div class="org-lev"><span>${esc(a.feature)}</span><span class="org-acts">${LEVELS.map(l =>
-      `<button class="b" data-feature="${esc(a.feature)}" data-level="${l}" aria-pressed="${a.level === l}">${l}</button>`).join("")}</span></div>`).join("");
-  const waiting = data.proposals.map(p =>
-    `<div class="org-card" data-p="${p.id}"><b>${esc(p.title)}</b> <span class="org-mu">${p.new ? "new" : "change to"} ${esc(p.key)}${p.state ? ` · ${esc(p.state)}` : ""} · #${p.id}${p.by ? ` · by ${esc(p.by)}` : ""}</span>
-      <div>Why: ${esc(p.why)}</div>${p.read.length ? `<div class="org-mu">It read: ${p.read.map(esc).join(", ")}</div>` : ""}
-      <pre>${esc(p.body)}</pre>
-      <div class="org-acts"><button class="b p" data-answer="yes">Yes, write it</button><button class="b" data-answer="no">No</button><input placeholder="Say something back (optional)" aria-label="What to say back to the agent" style="flex:1"></div></div>`).join("");
-  const main = form ? `<h4>New record</h4><div class="org-form">
-      <div class="l"><select aria-label="Kind">${KINDS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select><input name="title" placeholder="Title" aria-label="Title"><input name="state" placeholder="State (optional)" aria-label="State" style="flex:0 1 150px"></div>
-      <textarea placeholder="What is known, in Markdown. Link another record as [[people/meera-shah]]." aria-label="Body"></textarea>
-      <div class="org-acts"><button class="b p" data-save="new">Save</button><button class="b" data-form="0">Cancel</button></div></div>`
-    : whole ? `<h4>${esc(whole.kind)} · ${esc(whole.key)}</h4><div class="org-form">
-      <div class="l"><input name="title" value="${esc(whole.title)}" aria-label="Title"><input name="state" value="${esc(whole.state || "")}" placeholder="State (optional)" aria-label="State" style="flex:0 1 150px"></div>
-      <textarea aria-label="Body">${esc(whole.body)}</textarea>
-      <div class="org-acts"><button class="b p" data-save="edit">Save</button><span class="org-mu">changed ${when(whole.updated_at)}${whole.updated_by ? ` by ${esc(whole.updated_by)}` : ""}${whole.linked_from.length ? ` · linked from ${whole.linked_from.map(esc).join(", ")}` : ""}</span></div></div>`
-      : "";
-  const log = data.log.map(l =>
-    `<span class="org-mu">${when(l.at)}</span><span>${esc(l.who === "agent" ? l.by || "an agent" : l.who)} ${esc(l.act)} ${esc(l.key || l.title || "")}${l.who !== "agent" && l.by ? ` (from ${esc(l.by)})` : ""}${l.why ? ` <span class="org-mu">· ${esc(l.why)}</span>` : ""}</span>`).join("");
-  el.innerHTML = `<div class="org-box">
-    <div class="org-head"><b>Organization records</b><span class="org-mu">a plain list to check by · files in org/ in this desk's folder</span><span class="sp"></span><button class="b" data-form="1">New record</button><button class="b" data-reload>Read again</button><button class="b" data-close aria-label="Close">✕</button></div>
-    <div class="org-cols"><div class="org-list">${rows}<h4>How far agents may go</h4>${levels}</div>
-    <div class="org-main">${data.proposals.length ? `<h4>Waiting for your yes · ${data.proposals.length}</h4>${waiting}` : ""}${main}<h4>Log</h4><div class="org-log">${log || `<span class="org-mu">Nothing yet.</span>`}</div></div></div></div>`;
+  const s = S, lc = loopCtx();
+  const main = s.view === "setup" && s.setupMod ? s.setupMod.draw(setupCtx())
+    : s.agent && s.loop ? s.loop.draw(lc, "agent")
+    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : record())
+    : LOOP.includes(s.view) ? (s.loop ? s.loop.draw(lc, s.view) : `<div class="org-em">This screen did not load. Close the organization and open it again.</div>`)
+    : (VIEWS[s.view] || today)();
+  s.el.innerHTML = `${side()}<div class="org-main">${main}</div>${s.ask && s.loop ? s.loop.draw(lc, "ask") : ""}`;
+}
+
+/* What the loop chunk is handed: the lot, the ways to read and go, and the
+ * small things both chunks say the same way. */
+const loopCtx = () => ({ S, api, go, load, draw, see, when, plural, titleOf, lines, HOME, HOME_NAME, LEVELS });
+
+/* What the setup chunk is handed: the lot, the ways to save, and where to go. */
+const setupCtx = () => ({ S, api, go, load, draw, lines, bare, plural, LEVELS, GUESS, dock: () => { S.el.classList.add("dock"); S.el.setAttribute("aria-modal", "false"); draw(); } });
+
+function onInput(e) {
+  const t = e.target;
+  if (t.matches("[data-ask], [data-budget]")) S.loop?.input(loopCtx(), t).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
+  else if (t.matches("[data-paste]")) { t.classList.toggle("has", !!t.value.trim()); S.el.querySelector("[data-paste-acts]").hidden = !t.value.trim(); }
+  else if (t.matches("[data-q]")) { S.q = t.value; const at = t.selectionStart; draw(); const q = S.el.querySelector("[data-q]"); q.focus(); q.setSelectionRange(at, at); }
+}
+
+/* Ctrl V on Today with no field in hand lands in the paste box. */
+function onPaste(e) {
+  if (S.view !== "today" || S.key || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const box = S.el.querySelector("[data-paste]"), text = e.clipboardData?.getData("text/plain");
+  if (!box || !text) return;
+  e.preventDefault();
+  box.value = text; box.focus();
+  onInput({ target: box });
+}
+
+function onKey(e) {
+  if (e.key !== "Escape") return;
+  e.stopPropagation();
+  if (S.ask) S.loop.box(loopCtx(), false);
+  else if (S.edit || S.form || S.pedit || S.psay) { S.edit = S.pedit = S.psay = false; S.form = null; draw(); }
+  else if (S.el.classList.contains("dock")) go("setup");
+  else close();
+}
+
+/* A record's own name in its folder, as a save names it. */
+const slugOf = key => key.split("/").pop();
+
+/** Save what a form holds: a changed record, a new one, or a handbook line. */
+async function save(f) {
+  const s = S, val = n => f.querySelector(`[name="${n}"]`)?.value ?? "";
+  if (f.dataset.form === "rule") {
+    const line = val("rule").trim();
+    if (!line) return;
+    const body = s.data.handbook?.body || "";
+    await api("/record", { kind: "handbook", title: "Handbook", body: `${body.trimEnd()}${body.trim() ? "\n" : ""}- ${line}\n` });
+    return load();
+  }
+  if (f.dataset.form === "new") {
+    if (!val("title").trim()) return;
+    const { record } = await api("/record", { kind: f.dataset.kind, title: val("title"), state: val("state"), body: "" });
+    await load();
+    await go(HOME[record.kind], record.key);
+    S.edit = true;
+    return draw();
+  }
+  const w = s.whole;
+  const facts = f.querySelector('[name="facts"]') ? val("facts").split("\n").map(l => { const at = l.indexOf(":"); return at < 0 ? ["", ""] : [l.slice(0, at).trim(), l.slice(at + 1).trim()]; }).filter(([k, v]) => k && v) : undefined;
+  await api("/record", { kind: w.kind, slug: slugOf(w.key), title: val("title"), state: val("state"), body: val("body"), ...(facts ? { facts } : {}) });
+  s.edit = false;
+  await load();
+}
+
+/** A line the reader says is right: its mark comes off, and nothing else moves. */
+async function right(i) {
+  const w = S.whole, body = w.body.split("\n");
+  body[i] = body[i].replace(` ${GUESS}`, "").replace(GUESS, "");
+  await api("/record", { kind: w.kind, slug: slugOf(w.key), title: w.title, state: w.state || "", body: body.join("\n") });
+  await load();
 }
 
 async function onClick(e) {
-  const o = open, t = e.target, { ctx } = o;
-  if (t === o.el || t.closest("[data-close]")) return close();
-  const b = t.closest("button");
-  if (!b) return;
+  const s = S, b = e.target.closest("button");
+  if (!b || b.getAttribute("aria-disabled") === "true") return;
+  const ds = b.dataset;
   try {
-    if (b.dataset.reload !== undefined) await load();
-    else if (b.dataset.form) { o.form = b.dataset.form === "1"; draw(); }
-    else if (b.dataset.key) {
-      o.whole = (await api(`/record?key=${encodeURIComponent(b.dataset.key)}`)).record;
-      o.key = b.dataset.key; o.form = false; draw();
-    } else if (b.dataset.level) {
-      await api("/access", { feature: b.dataset.feature, level: b.dataset.level });
+    if (s.view === "setup" && await s.setupMod?.click?.(setupCtx(), b)) return;
+    if (ds.box !== undefined) return s.loop?.box(loopCtx(), true);
+    if (await s.loop?.click(loopCtx(), b)) return;
+    if (ds.close !== undefined) close();
+    else if (ds.view) await go(ds.view);
+    else if (ds.go) await go(HOME[kindOf(ds.go)], ds.go);
+    else if (ds.edit !== undefined) { s.edit = true; draw(); s.el.querySelector('[name="body"]')?.focus(); }
+    else if (ds.cancel !== undefined) { s.edit = false; s.form = null; draw(); }
+    else if (ds.new) { s.form = ds.new; draw(); s.el.querySelector('[data-form="new"] input')?.focus(); }
+    else if (ds.save !== undefined) await save(b.closest("[data-form]"));
+    else if (ds.right) await right(Number(ds.right));
+    else if (ds.filter !== undefined) { s.filter = ds.filter; draw(); }
+    else if (ds.read) { const id = Number(ds.read); if (!s.open.delete(id)) s.open.add(id); draw(); }
+    else if (ds.answer) {
+      const row = b.closest("[data-p]");
+      await api(`/proposals/${row.dataset.p}`, { yes: ds.answer === "yes", said: row.querySelector("[data-said]")?.value || "" });
       await load();
-    } else if (b.dataset.answer) {
-      const card = b.closest("[data-p]");
-      await api(`/proposals/${card.dataset.p}`, { yes: b.dataset.answer === "yes", said: card.querySelector("input").value });
+    } else if (ds.level) { await api("/access", { feature: ds.feature, level: ds.level }); await load(); }
+    else if (ds.keep !== undefined) {
+      const { record } = await api("/paste", { text: s.el.querySelector("[data-paste]").value, source: s.el.querySelector("[data-paste-acts] select").value });
       await load();
-    } else if (b.dataset.save) {
-      const f = b.closest(".org-form"), edit = b.dataset.save === "edit";
-      const body = { title: f.querySelector('[name="title"]').value, state: f.querySelector('[name="state"]').value, body: f.querySelector("textarea").value,
-        kind: edit ? o.whole.kind : f.querySelector("select").value, slug: edit ? o.whole.key.split("/").pop() : "" };
-      const { record } = await api("/record", body);
-      o.form = false; o.key = record.key;
-      o.whole = (await api(`/record?key=${encodeURIComponent(record.key)}`)).record;
+      await go("today", record.key);
+    } else if (ds.source) {
+      const w = s.whole;
+      await api("/record", { kind: "paste", slug: slugOf(w.key), title: w.title, state: ds.source, body: w.body });
       await load();
     }
-  } catch (err) { ctx.toast("That did not go through", { sub: err }); }
+  } catch (err) { s.ctx.toast("That did not go through", { sub: err }); }
 }

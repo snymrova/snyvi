@@ -1,18 +1,24 @@
 //! 1.71: an organization's records, the agent's side (`crate::record`).
 //!
-//! Five routes behind the token and a running pane (`agent_pane`), each
-//! about the pane's own desk and no other: the brief, a search, one record,
-//! what changed, and a proposal. Every one asks the access table first. A
+//! Seven routes behind the token and a running pane (`agent_pane`), each
+//! about the pane's own desk and no other: the brief, a search or an index,
+//! one record, what changed, a proposal, and since 1.73 a gap and whether
+//! the desk has an organization at all. Every one asks the access table first. A
 //! feature below Read is left out of what an agent is shown, and said to be
 //! left out, so a draft written without it can say so.
 //!
 //! The one write here is `propose`, and it is the table, not this file,
 //! that decides whether it waits or lands (`record::propose`). Nothing here
-//! answers a proposal, sets a level, or takes a path: a key is checked
-//! against the kinds before it is a file name.
+//! answers a proposal or a gap, sets a level or a budget, pauses, resumes,
+//! undoes, or takes a path: a key is checked against the kinds before it is
+//! a file name.
+//!
+//! 1.73: each answer carries `text`, written by `record::say`, which is what
+//! the tool prints. The reader's "You · Agent" switch asks for the same text
+//! (`org_seen_text`), so what they check is what an agent gets.
 
 use super::*;
-use crate::record::{self, access, propose};
+use crate::record::{self, access, gap, propose, run, say};
 
 #[derive(Deserialize, Default)]
 pub(crate) struct OrgQ {
@@ -23,6 +29,23 @@ pub(crate) struct OrgQ {
     /// Seconds since the epoch.
     #[serde(default)]
     pub(crate) since: i64,
+    /// 1.73: how far back, in hours, in place of `since`.
+    #[serde(default)]
+    pub(crate) hours: i64,
+    /// 1.73: a kind, for its index when no words are given.
+    #[serde(default)]
+    pub(crate) kind: String,
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct GapBody {
+    #[serde(default)]
+    pub(crate) question: String,
+    /// Where the agent looked, in a line.
+    #[serde(default)]
+    pub(crate) looked: String,
+    #[serde(default)]
+    pub(crate) by: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -67,6 +90,8 @@ pub(crate) async fn pane_org_brief(
     };
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &placed.root, placed.desk_id, now)?;
+        // A run starts with its brief: what was read before is not counted.
+        run::start(c, placed.desk_id, &id)?;
         record::brief(c, &placed.root, placed.desk_id, &placed.desk_name, now)
     });
     match r {
@@ -75,7 +100,32 @@ pub(crate) async fn pane_org_brief(
     }
 }
 
-/// A search of the records an agent may read.
+/// How many lines an index shows.
+const INDEX: usize = 40;
+
+/// One kind's index as an agent reads it, or the refusal when it may not.
+fn index_text(c: &rusqlite::Connection, desk: i64, kind: &str, now: i64) -> anyhow::Result<String> {
+    let Some(k) = record::kind(kind).filter(|k| !k.dir.is_empty()) else {
+        return record::refuse(format!(
+            "there is no index of \"{kind}\"; the kinds with one are person, page and paste"
+        ));
+    };
+    if access::level(c, desk, k.feature)? < access::Level::Read {
+        return record::refuse(format!(
+            "the access table gives agents no access to {}; say so in your answer rather than guess",
+            k.feature
+        ));
+    }
+    let total = record::counts(c, desk)?
+        .into_iter()
+        .find(|(x, _)| x.name == k.name)
+        .map_or(0, |(_, n)| n);
+    let rows = record::newest(c, desk, k.name, INDEX)?;
+    Ok(say::index(k, total, &rows, now))
+}
+
+/// A search of the records an agent may read; with no words and a kind,
+/// that kind's index.
 pub(crate) async fn pane_org_find(
     State(app): S,
     headers: HeaderMap,
@@ -89,13 +139,16 @@ pub(crate) async fn pane_org_find(
     let desk = placed.desk_id;
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &placed.root, desk, now)?;
+        if q.q.trim().is_empty() && !q.kind.trim().is_empty() {
+            return Ok(json!({ "text": index_text(c, desk, q.kind.trim(), now)? }));
+        }
         let (kinds, hidden) = shown(c, desk)?;
         let hits: Vec<_> = record::find(c, desk, &q.q, 40)?
             .into_iter()
             .filter(|h| kinds.contains(&h.record.kind.as_str()))
             .take(20)
             .collect();
-        Ok(json!({ "hits": hits, "not_read": hidden }))
+        Ok(json!({ "text": say::hits(q.q.trim(), &hits, &hidden), "hits": hits, "not_read": hidden }))
     });
     match r {
         Ok(v) => Json(v).into_response(),
@@ -130,11 +183,24 @@ pub(crate) async fn pane_org_read(
                 kind.feature
             ));
         }
+        // At the budget the run stops reading, and is told what to do next.
+        run::room(c, desk, &id, kind.feature)?;
         record::reindex(c, &placed.root, desk, now)?;
-        record::read(c, &placed.root, desk, &key)
+        let Some(w) = record::read(c, &placed.root, desk, &key)? else {
+            return Ok(None);
+        };
+        let mut text = say::whole(&w, now);
+        let (read, most) = run::charge(c, desk, &id, kind.feature, say::words(&text), now)?;
+        if most > 0 {
+            text.push_str(&format!(
+                "\n\n({}: {read} of {most} words read this run)",
+                kind.feature
+            ));
+        }
+        Ok(Some((w, text)))
     });
     match r {
-        Ok(Some(w)) => Json(json!({ "record": w })).into_response(),
+        Ok(Some((w, text))) => Json(json!({ "text": text, "record": w })).into_response(),
         Ok(None) => (
             StatusCode::CONFLICT,
             Json(json!({ "error": format!("there is no record {key}") })),
@@ -159,12 +225,18 @@ pub(crate) async fn pane_org_changed(
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &placed.root, desk, now)?;
         let (kinds, hidden) = shown(c, desk)?;
-        let changed: Vec<_> = record::changed_since(c, desk, q.since, 100)?
+        let hours = if q.hours > 0 {
+            q.hours.min(720)
+        } else {
+            ((now - q.since).max(0) / 3600).max(1)
+        };
+        let since = if q.hours > 0 { now - hours * 3600 } else { q.since };
+        let changed: Vec<_> = record::changed_since(c, desk, since, 100)?
             .into_iter()
             .filter(|r| kinds.contains(&r.kind.as_str()))
             .take(50)
             .collect();
-        Ok(json!({ "changed": changed, "not_read": hidden }))
+        Ok(json!({ "text": say::changed(&changed, hours, &hidden, now), "changed": changed, "not_read": hidden }))
     });
     match r {
         Ok(v) => Json(v).into_response(),
@@ -192,9 +264,10 @@ pub(crate) async fn pane_org_propose(
         by: &b.by,
         pane: &id,
     };
-    let r = app
-        .store
-        .clocked(|c, now| propose::propose(c, &placed.root, desk, &d, &from, now));
+    let r = app.store.clocked(|c, now| {
+        opened(c, desk)?;
+        propose::propose(c, &placed.root, desk, &d, &from, now)
+    });
     match r {
         Ok(propose::Outcome::Waiting(n)) => {
             org_moved(&app, desk);
@@ -206,4 +279,124 @@ pub(crate) async fn pane_org_propose(
         }
         Err(e) => org_err(e),
     }
+}
+
+/// 1.73: an agent writes nothing to a desk that has no organization. Its
+/// tools are not listed there, and a call made anyway is refused in words:
+/// what it filed would wait where the reader never looks.
+fn opened(c: &rusqlite::Connection, desk: i64) -> anyhow::Result<()> {
+    if run::on(c, desk)? {
+        return Ok(());
+    }
+    crate::record::refuse(
+        "this desk has no organization yet, so nothing was filed. The user opens Organization on the desk first; tell them what you would have written",
+    )
+}
+
+/// 1.73: an agent files a question no record answered (`record::gap`). It
+/// waits for the reader on Today; the same question again is counted, not
+/// filed twice.
+pub(crate) async fn pane_org_gap(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<GapBody>,
+) -> Response {
+    let placed = match agent_pane(&app, &headers, &id) {
+        Ok(p) => p,
+        Err(no) => return *no,
+    };
+    let desk = placed.desk_id;
+    let r = app.store.clocked(|c, now| {
+        opened(c, desk)?;
+        gap::report(c, desk, &b.question, &b.looked, &b.by, &id, now)
+    });
+    match r {
+        Ok((gap, asked)) => {
+            org_moved(&app, desk);
+            (
+                StatusCode::CREATED,
+                Json(json!({ "gap": gap, "asked": asked })),
+            )
+                .into_response()
+        }
+        Err(e) => org_err(e),
+    }
+}
+
+/// 1.73: whether this pane's desk has an organization, which is whether its
+/// agents are offered the tools: the reader opened it, or it holds a record.
+pub(crate) async fn pane_org_on(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let placed = match agent_pane(&app, &headers, &id) {
+        Ok(p) => p,
+        Err(no) => return *no,
+    };
+    match app.store.clocked(|c, _| run::on(c, placed.desk_id)) {
+        Ok(on) => Json(json!({ "on": on })).into_response(),
+        Err(e) => org_err(e),
+    }
+}
+
+/// 1.73, the "You · Agent" switch (screen 30): the text an agent is handed
+/// for the screen the reader is on, by the functions that hand it over, and
+/// ending in what it may do there. Nothing is marked told and no run is
+/// charged: the reader looking uses up nothing an agent is owed.
+pub(crate) fn org_seen_text(
+    c: &rusqlite::Connection,
+    root: &str,
+    desk: i64,
+    name: &str,
+    view: &str,
+    key: &str,
+    now: i64,
+) -> anyhow::Result<String> {
+    let paused = run::paused(c, desk)? > 0;
+    let tail = |feature: &str| -> anyhow::Result<String> {
+        Ok(say::may(
+            feature,
+            access::level(c, desk, feature)?,
+            run::budget(c, desk, feature)?,
+            paused,
+        ))
+    };
+    let hidden = |feature: &str| {
+        format!("{feature} is not shown to agents: the access table has it at none. An agent that needed it says so.\n")
+    };
+    if let Some((k, _)) = record::parse_key(key) {
+        if access::level(c, desk, k.feature)? < access::Level::Read {
+            return Ok(hidden(k.feature));
+        }
+        let Some(w) = record::read(c, root, desk, key)? else {
+            return Ok(format!("there is no record {key}\n"));
+        };
+        return Ok(format!("{}\n{}", say::whole(&w, now), tail(k.feature)?));
+    }
+    let of = |kind: &str| -> anyhow::Result<String> {
+        match index_text(c, desk, kind, now) {
+            Ok(t) => Ok(t),
+            Err(e) if e.downcast_ref::<record::Refused>().is_some() => Ok(format!("{e}\n")),
+            Err(e) => Err(e),
+        }
+    };
+    Ok(match view {
+        "people" => format!("{}{}", of("person")?, tail("people")?),
+        "knowledge" => format!(
+            "{}\nhandbook · how things are done here (org_read handbook)\n{}",
+            of("page")?,
+            tail("knowledge")?
+        ),
+        "about" => format!(
+            "There is no About page yet. An agent is told to ask what the business is and propose one.\n{}",
+            tail("about")?
+        ),
+        "access" | "log" | "setup" | "gap" | "proposal" => format!(
+            "An agent is not handed this screen. It reads its levels in the brief, and only you set them, answer, pause or undo.\n\n{}",
+            record::brief_as(c, root, desk, name, None)?
+        ),
+        _ => record::brief_as(c, root, desk, name, None)?,
+    })
 }

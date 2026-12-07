@@ -598,6 +598,8 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (41, desk::line::COLUMNS_1_67), // 1.67: a desk's goal, its queue, a note's claim
     (42, peer::COLUMNS_1_67), // 1.67: a line's folder, a document asked to be reviewed
     (43, crate::record::SCHEMA_1_71), // 1.71: an organization's records, their access table and log
+    (44, crate::record::SCHEMA_1_72), // 1.72: a record's facts and guesses, a proposal's facts
+    (45, crate::record::SCHEMA_1_73), // 1.73: pause, gaps, a run's words, undo, a proposal changed
 ];
 
 /// 1.23's column, named so the old-database tests can take it away again.
