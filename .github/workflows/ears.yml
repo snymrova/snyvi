@@ -82,7 +82,10 @@ jobs:
           # No apt-get update, as release.yml's own Nehalem check: the image's
           # index has qemu, and an update fails the job whenever any one of
           # the runner's mirrors does (packages.microsoft.com, a 403).
-          sudo apt-get install -y -qq qemu-user-static
+          # When the image's index is older than the archive, the .deb it
+          # names is gone (1.76.0: a 404): then one update, whose mirror
+          # errors are let pass, and the install again.
+          sudo apt-get install -y -qq qemu-user-static || { sudo apt-get update -qq || true; sudo apt-get install -y -qq qemu-user-static; }
           qemu-x86_64-static -cpu Nehalem ears/target/release/snyvi-ears \
             --model "$SNYVI_EARS_MODEL" --wav "$SNYVI_EARS_MODEL/test_wavs/0.wav" | tee "$RUNNER_TEMP/heard"
           grep -qi "ask not what your country can do for you" "$RUNNER_TEMP/heard"
