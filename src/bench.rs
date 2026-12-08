@@ -734,8 +734,12 @@ fn wav_f32(b: &[u8]) -> Result<(u32, Vec<u8>)> {
 /// helper fetched by the signed manifest, kept warm, its takes and its
 /// near misses), the quiet first desk and Codex connected from the window
 /// took the musl build from 23.8 to 24.0 MB, with no crate added to it
-/// (webkit2gtk, for the microphone, is the window's).
-const BINARY_MB: f64 = 24.5;
+/// (webkit2gtk, for the microphone, is the window's). 24.5 until 1.76.0:
+/// the Organization (src/record.rs and src/record/, its three api_org
+/// files and their routes, eleven org tools, migrations 43 to 47, six
+/// lazy org chunks and the org skill compiled in) took the musl build to
+/// 25.0 MB and the installer's to 25.1, with no crate added.
+const BINARY_MB: f64 = 25.5;
 
 /// Returns whether any row was over budget.
 ///
