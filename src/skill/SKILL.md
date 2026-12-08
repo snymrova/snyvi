@@ -257,7 +257,9 @@ and what you were not shown. Then `org_find` for the records a task needs
 when a job runs again. The one way to change a record is `org_propose`,
 whole, with why and what you read; whether it waits for the user's yes or
 is written is theirs to set, never yours. A question no record answers is
-an `org_gap`, never a guess. When the brief says the user paused, read
-only. **Read
-[org.md](org.md) before a setup interview, filing a paste or answering a
-customer's question.**
+an `org_gap`, never a guess. Work is goals and tasks: take a task with
+`org_task` before you start, show proof for each line of what done means,
+and hand it back with why if you cannot finish; done is the user's word.
+When the brief says the user paused, read only. **Read
+[org.md](org.md) before a setup interview, filing a paste, taking a task
+or answering a customer's question.**

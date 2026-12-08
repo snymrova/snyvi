@@ -39,6 +39,7 @@ pub mod log;
 pub mod propose;
 pub mod run;
 pub mod say;
+pub mod task;
 pub mod undo;
 
 #[cfg(test)]
@@ -240,6 +241,22 @@ pub const KINDS: &[Kind] = &[
         dir: "pastes",
         plural: "pastes",
         agent: false,
+    },
+    // 1.74: Work. A goal, and under it the tasks (`record::task`): who
+    // holds each and what done means.
+    Kind {
+        name: "goal",
+        feature: "work",
+        dir: "goals",
+        plural: "goals",
+        agent: true,
+    },
+    Kind {
+        name: "task",
+        feature: "work",
+        dir: "work",
+        plural: "tasks",
+        agent: true,
     },
 ];
 
@@ -1150,6 +1167,12 @@ pub fn brief_as(
             );
         }
     }
+    if may("work") >= access::Level::Read {
+        if let Some(work) = task::brief(conn, desk)? {
+            out.push_str("\nWORK\n");
+            out.push_str(&work);
+        }
+    }
     let waiting = propose::waiting(conn, desk)?.len();
     let asked = gap::open(conn, desk)?.len();
     if waiting + asked > 0 {
@@ -1177,6 +1200,6 @@ pub fn brief_as(
             hidden.join(", ")
         ));
     }
-    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_propose · org_gap\n");
+    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_propose · org_gap · org_task\n");
     Ok(out)
 }

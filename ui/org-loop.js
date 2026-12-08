@@ -43,7 +43,7 @@ export function style() {
   document.head.append(s);
 }
 
-const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations" };
+const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations", work: "Work" };
 const LEVEL = { none: "None", read: "Read", propose: "Propose", do: "Do" };
 const BUDGETS = [2000, 6000, 12000, 30000, 0];
 const words = t => (t.trim().match(/\S+/g) || []).length;
@@ -79,8 +79,8 @@ function access(c) {
 
 // ---------- Log (12) ----------
 
-const ACT = { wrote: "Wrote", accepted: "Said yes to", declined: "Said no to", proposed: "Proposed", pasted: "Pasted", gap: "Filed a gap:", refused: "Turned away while paused:", undid: "Undid", level: "Level of", budget: "Budget of", paused: "Paused", resumed: "Resumed" };
-const FILTERS = [["", "All"], ["agents", "By agents"], ["you", "By you"], ["undone", "Undone"], ["people", "People"], ["knowledge", "Knowledge"], ["about", "About"], ["conversations", "Conversations"]];
+const ACT = { wrote: "Wrote", accepted: "Said yes to", declined: "Said no to", proposed: "Proposed", pasted: "Pasted", gap: "Filed a gap:", refused: "Turned away while paused:", undid: "Undid", level: "Level of", budget: "Budget of", paused: "Paused", resumed: "Resumed", took: "Took", checked: "Showed proof on", finished: "Finished", "handed back": "Handed back", freed: "Gave up", "sent back": "Sent back", closed: "Accepted as done" };
+const FILTERS = [["", "All"], ["agents", "By agents"], ["you", "By you"], ["undone", "Undone"], ["people", "People"], ["knowledge", "Knowledge"], ["about", "About"], ["conversations", "Conversations"], ["work", "Work"]];
 const passes = (l, f) => !f || (f === "agents" ? l.who === "agent" : f === "you" ? l.who === "you" : f === "undone" ? l.undone || l.act === "undid" : l.feature === f);
 
 function log(c) {
@@ -185,7 +185,7 @@ function found(c) {
 /** The switch at the foot of the left side. */
 const swtch = c => `<div class="org-sw" role="group" aria-label="See this screen as you or as an agent"><button data-agent="0" aria-pressed="${!c.S.agent}">You</button><button data-agent="1" aria-pressed="${!!c.S.agent}">Agent</button></div>`;
 
-const SCREEN = { today: "The brief", about: "About", people: "People", knowledge: "Knowledge" };
+const SCREEN = { today: "The brief", about: "About", people: "People", knowledge: "Knowledge", work: "Work" };
 /* The brief's parts, each with its words: a part opens with a line in capitals. */
 function parts(text) {
   const out = []; let cur = null;

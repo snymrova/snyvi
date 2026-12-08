@@ -43,6 +43,11 @@ would ask it, and where you looked. It waits for the user on Today; they answer 
 says how. Until then tell whoever asked that the answer waits on the user. The same question asked again is \
 counted on the gap that is open.";
 
+const TASK: &str = "Work on a task of the organization (org_find with kind task lists them; a free one has no holder). `take` it \
+before you start: two agents never hold the same one. Its done-means lines were written first: `check` each \
+with proof the user can look at, then `done`, which sends it to the user to check. If you cannot finish, \
+`hand_back` with why and how far you got. Done is the user's word, never yours.";
+
 pub(super) fn specs() -> Vec<Value> {
     let read_only = json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
     vec![
@@ -55,7 +60,7 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_find", "title": "Search the organization's records", "description": FIND,
             "inputSchema": { "type": "object", "properties": {
                 "query": { "type": "string", "description": "A few words: a name, a topic. All must match." },
-                "kind": { "type": "string", "enum": ["person", "page", "paste"],
+                "kind": { "type": "string", "enum": ["person", "page", "paste", "goal", "task"],
                     "description": "With no query: this kind's index, a line a record, newest change first." }
             }, "additionalProperties": false },
             "annotations": read_only
@@ -78,8 +83,8 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_propose", "title": "Propose a record or a change", "description": PROPOSE,
             "inputSchema": { "type": "object", "properties": {
                 "key": { "type": "string", "description": "The record to change. Leave out for a new one." },
-                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook"],
-                    "description": "For a new record: about (the one page about the business), person, page (knowledge), or handbook (the one list of how things are done here, a line each)." },
+                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook", "goal", "task"],
+                    "description": "For a new record: about (the one page about the business), person, page (knowledge), handbook (the one list of how things are done here, a line each), goal, or task (its body holds done-means lines, `- [ ] ` each; fact Goal names its goal's key)." },
                 "title": { "type": "string", "description": "One line, at most 160 characters." },
                 "state": { "type": "string", "description": "Optional word or two: member, lead, quiet, draft." },
                 "body": { "type": "string", "description": "The record's text in Markdown, whole, at most 64 KB. End a line you guessed with [guess]; the user confirms it." },
@@ -97,6 +102,18 @@ pub(super) fn specs() -> Vec<Value> {
                 "question": { "type": "string", "description": "One line, as the user would ask it: What do we do with a refund after 7 days?" },
                 "looked": { "type": "string", "description": "Where you looked, in a line: About's prices, no page on refunds." }
             }, "required": ["question"], "additionalProperties": false },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
+        }),
+        json!({
+            "name": "org_task", "title": "Take, prove, finish or hand back a task", "description": TASK,
+            "inputSchema": { "type": "object", "properties": {
+                "key": { "type": "string", "description": "The task's key, from org_find: work/call-meera." },
+                "act": { "type": "string", "enum": ["take", "check", "done", "hand_back"] },
+                "line": { "type": "integer", "minimum": 1, "description": "With check: which done-means line, from 1." },
+                "met": { "type": "boolean", "description": "With check: whether the line is met. Default true." },
+                "proof": { "type": "string", "description": "With check: what the user can look at, or why the line is not met. One line." },
+                "why": { "type": "string", "description": "With hand_back: what stopped you and how far you got. One line." }
+            }, "required": ["key", "act"], "additionalProperties": false },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
         }),
     ]
@@ -199,6 +216,22 @@ impl Session {
         }
     }
 
+    pub(super) fn org_task(&self, args: &Value) -> Value {
+        let Some(p) = self.pane.as_deref() else {
+            return said(NO_DESK, true);
+        };
+        let body = json!({
+            "key": arg(args, "key"), "act": arg(args, "act"),
+            "line": args.get("line").and_then(Value::as_u64).unwrap_or(0),
+            "met": args.get("met").and_then(Value::as_bool).unwrap_or(true),
+            "proof": arg(args, "proof"), "why": arg(args, "why"), "by": self.by(),
+        });
+        match client::pane_thread(&self.paths, p, "org/task", body) {
+            Ok(r) => said(r["text"].as_str().unwrap_or_default(), false),
+            Err(e) => said(format!("The task is as it was: {e}"), true),
+        }
+    }
+
     pub(super) fn org_propose(&self, args: &Value) -> Value {
         let Some(p) = self.pane.as_deref() else {
             return said(NO_DESK, true);
@@ -220,7 +253,7 @@ impl Session {
         };
         if kind.is_empty() {
             return said(
-                "org_propose needs `kind` for a new record (about, person, page or handbook), or `key` to change one.",
+                "org_propose needs `kind` for a new record (about, person, page, handbook, goal or task), or `key` to change one.",
                 true,
             );
         }

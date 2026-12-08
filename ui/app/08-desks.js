@@ -597,7 +597,7 @@
     // Something came, from an agent or a friend, and is kept in Lately; or
     // a reader looked at the corner somewhere (src/lately.rs).
     es.addEventListener("lately", ev => { const j = parse(ev); if (j) corner(m => m.event(j)); });
-    es.addEventListener("doc", ev => { const j = parse(ev); if (j) docEvent(j); });
+    es.addEventListener("doc", ev => { const j = parse(ev); if (j) { docEvent(j); window.dispatchEvent(new CustomEvent("snyvi-doc", { detail: j })); } });
     // A document was opened somewhere -- this tab, another, the window -- and
     // is off the queue everywhere.
     es.addEventListener("read", ev => {

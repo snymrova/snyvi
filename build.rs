@@ -83,6 +83,7 @@ fn strip_ui() {
         ("org.js", strip::Lang::Js),
         ("org-setup.js", strip::Lang::Js),
         ("org-loop.js", strip::Lang::Js),
+        ("org-do.js", strip::Lang::Js),
         ("player.js", strip::Lang::Js),
         ("music.js", strip::Lang::Js),
         ("plan.js", strip::Lang::Js),

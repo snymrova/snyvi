@@ -95,7 +95,7 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
         return refuse("that line was already undone");
     }
     let done = match (act.as_str(), after) {
-        ("wrote" | "accepted", Some(after)) => {
+        ("wrote" | "accepted" | "closed", Some(after)) => {
             let now_says = fs::read_to_string(key_path(root, &key)).ok();
             if now_says.as_deref() != Some(after.as_str()) {
                 return refuse(format!(

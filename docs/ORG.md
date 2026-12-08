@@ -3,7 +3,8 @@
 Plan 9a256f6332. Release 1 (1.71.0) is the records and the door; release 2
 (1.72.0) is the shell, setup and Know; release 3 (1.73.0) is the agent's
 loop: proposals and gaps opened, Access, Pause, the Log with Undo, the
-brief by itself and its budget. The screens are on board `org`
+brief by itself and its budget; release 4 (1.74.0) is Do: Work, Notes,
+Documents and Agents. The screens are on board `org`
 (`design/org/`); this file is what the code holds to.
 
 ## What it is
@@ -18,6 +19,8 @@ org/
   people/meera-shah.md          kind: person    feature: people
   knowledge/night-routine.md    kind: page      feature: knowledge
   pastes/20261205-110233.md     kind: paste     feature: conversations
+  goals/ten-new-shops.md        kind: goal      feature: work
+  work/call-the-warm-leads.md   kind: task      feature: work
 ```
 
 A file opens with a short head and is otherwise plain Markdown:
@@ -98,6 +101,16 @@ body is a link, read both ways.
   for 30 days, proposals used unchanged of those answered, changes written
   at Do, and how many of those were undone.
 
+- **A task has one holder, and done is the reader's.** A task's facts say
+  who holds it (`Holder`, and for an agent the `Panel` it works in); its
+  body says what done means, a checkbox a line, with proof after ` :: `.
+  `task::act` is an agent's: take (refused while another panel that is
+  still there holds it), check a line, done (every line met, and it goes
+  to the reader as `to check`), hand back with why. `task::mine` is the
+  reader's: accept (logged with the lines not met), take over, give up,
+  send back with a word. Work at propose or above, and not while paused.
+  Each is a write through the door, with its line in the log.
+
 ## Where an organization is on
 
 The palette offers `> Organization` on any desk. The first time the reader
@@ -108,7 +121,6 @@ handed the organization's brief after the desk's at SessionStart. A desk
 whose organization was never opened is told nothing of any of it.
 `SNYVI_ORG` in a panel's environment still lists the tools anywhere.
 
-## The screens (release 2)
 ## The screens (release 2)
 
 `ui/org.js`, a lazy chunk the palette fetches for `> Organization`, drawn
@@ -141,10 +153,30 @@ each panel has read in its run.
 Open gaps are Today's "Handed back" shelf: a gap is an agent stopping and
 saying why.
 
-## An agent's six tools
+## The screens (release 4)
 
-`org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`
-(`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
+`ui/org-do.js`, fetched as the shell opens. Work (8): goals, and under
+each its tasks with who holds them and the first done-means line; a task
+an agent proposed waits there for a yes. A task opened (23): its lines
+with proof, what was handed back, and the reader's four presses. Notes
+(41) is a tab inside Work: the desk's own notes, by the desk's routes, with
+Task to file one as a task. Documents (40): the desk's documents, read in
+place, and Approve where one is a plan.
+
+Agents (29, 38) is the desk itself. The shell shrinks to its left side
+over the page's sidebar, and the page's right rail folds to a 38px edge
+(`enter` sets `--side-c` and `--rail-w` on the root; `leave` puts back
+what was there). Notes and Documents peek from the edge over the panels
+(42 to 44), and a document a panel sends rises as a card for a few
+seconds. Nothing that comes and goes there moves a panel.
+
+Today's shelves carry Work too: a task an agent says is finished waits
+for the reader's check, and one handed back sits with the gaps.
+
+## An agent's seven tools
+
+`org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`,
+`org_task` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
 first lines, the levels, counts, what the reader answered since the agent
 last asked (told once), what waits on them, and what it was not shown.
 `org_find` with a `kind` and no words is that kind's index.
@@ -155,5 +187,8 @@ The outward rows of Access (sending, spending) and Replay, a merge of two
 people as one proposal, "what you said before" on a gap and the drafts
 that wait on one, cost in the Log, an agent lowering its own level, and an
 answer in words from the box without a panel: snyvi starts no agent.
-Opening on Today in place of the desk. Work, Documents, Conversations and
-sending (4, 5). Routines as records, skills and learned rules (6).
+Opening on Today in place of the desk. From release 4: "this agent" beside
+a panel (what it holds, read and cost), an answer to a document by the
+line, a document's versions side by side, and Undo of everything a task
+changed. Conversations and sending (5). Routines as records, skills and
+learned rules (6).

@@ -49,12 +49,34 @@ one record from another as `[[people/meera-shah]]`.
 
 1. The brief, which arrived when the panel started. `org_brief` reads it
    again and starts a new run.
-2. An index: `org_find` with `kind` (person, page, paste) and no query is
+2. An index: `org_find` with `kind` (person, page, paste, goal, task) and no query is
    one line a record, newest change first. With `query` it is a search.
 3. A record: `org_read`, only for the ones the task needs.
 4. What moved: `org_changed`, for a job that runs again.
 
 Answer from what you read, and say what you did not read.
+
+## Work: a task is held, shown done, and closed by the user
+
+A task (`work/<name>`) says who holds it and what done means: a line each,
+written before the work starts.
+
+1. Find one: `org_find` with `kind` task. A task with no Holder is free.
+2. `org_task` with `act` take, before you start. A task another panel
+   holds is refused: pick another. A task whose Holder is `you` is the
+   user's own.
+3. Do the work. For each done-means line, `org_task` check with its `line`
+   and `proof`: what the user can look at, a record's key or a count. A
+   line you cannot meet is `met: false` with why.
+4. Every line met: `org_task` done. It goes to the user to check. Never
+   say a task is done before they do.
+5. Stuck: `org_task` hand_back with `why`, what stopped you and how far
+   you got. Then leave it.
+
+To break a goal into tasks, propose each with `org_propose`, kind task:
+fact `Goal` is the goal's key, and the body is its done-means lines, each
+`- [ ] ` and something a person can check. A task with no such line is
+not ready to take: ask what done means.
 
 ## The setup interview
 

@@ -14,7 +14,7 @@
 //! store from within it would wait on itself.
 
 use super::*;
-use crate::record::{self, access, gap, log, propose, run, undo, Draft, Refused};
+use crate::record::{self, access, gap, log, propose, run, task, undo, Draft, Refused};
 
 #[derive(Deserialize, Default)]
 pub(crate) struct RecordBody {
@@ -178,6 +178,8 @@ pub(crate) async fn org_get(
             // 1.72: the first words of About, as every brief carries them.
             "brief": record::brief_about(c, &root, id)?,
             "records": record::list(c, id)?,
+            // 1.74: what done means, a line a task, for Work's rows.
+            "means": task::means(c, &root, id)?,
             "proposals": propose::waiting(c, id)?,
             "access": access::table(c, id)?,
             "log": log::recent(c, id, 200)?,
@@ -452,6 +454,54 @@ pub(crate) async fn org_pause(
         Ok(at) => {
             org_moved(&app, id);
             Json(json!({ "ok": true, "paused": at })).into_response()
+        }
+        Err(e) => org_err(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct MineBody {
+    #[serde(default)]
+    pub(crate) key: String,
+    /// "accept", "take", "free" or "back".
+    #[serde(default)]
+    pub(crate) act: String,
+    /// With back: what is still wrong.
+    #[serde(default)]
+    pub(crate) say: String,
+}
+
+/// 1.74: the reader's own presses on a task (screen 23): accept it as
+/// done, take it over, give it up, or send it back with a word.
+pub(crate) async fn org_task(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<MineBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let root = match root_of(&app, id) {
+        Ok(r) => r,
+        Err(no) => return *no,
+    };
+    let act = match b.act.as_str() {
+        "accept" => task::Mine::Accept,
+        "take" => task::Mine::Take,
+        "free" => task::Mine::Free,
+        "back" => task::Mine::Back { say: &b.say },
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let r = app.store.clocked(|c, now| {
+        record::reindex(c, &root, id, now)?;
+        task::mine(c, &root, id, b.key.trim(), &act, now)
+    });
+    match r {
+        Ok(rec) => {
+            org_moved(&app, id);
+            Json(json!({ "record": rec })).into_response()
         }
         Err(e) => org_err(e),
     }

@@ -26,12 +26,14 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/gap.rs` | 270 | 1.73: a question no record answered, filed by an agent, answered once by the reader as a page or a handbook line |
 | `src/record/run.rs` | 205 | 1.73: whether a desk has an organization, Pause, and the words a panel has read of a feature against its budget |
 | `src/record/undo.rs` | 150 | 1.73: a log line's change taken back: the file put back, or a record a line made put away |
+| `src/record/task.rs` | 440 | 1.74: Work. A task's holder, its done-means lines and their proof; an agent takes, checks, finishes or hands back, and only the reader closes |
 | `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
 | `src/server/api_org.rs` | 590 | the records for the page: the list, one record, the reader's save, their yes or no to a proposal, a level and a budget, Pause, a gap answered, Undo, the agent's view, a search; behind `refuse_desk` |
 | `src/server/api_org_agent.rs` | 400 | the records for an agent in a panel: brief, find or index, read, changed, propose, gap, and whether there is an organization (token + running pane, its own desk only) |
-| `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`; listed in a panel whose desk has an organization |
+| `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
 | `ui/org.js`, `ui/org-setup.js`, `ui/org-loop.js` | 580, 200, 290 | the organization's shell, Today, About, People, Knowledge, a record's page, a paste; Setup as a form or an interview; and 1.73's loop: Access, the Log, a proposal and a gap opened, Pause, the box, "You · Agent". Lazy chunks |
-| `src/skill/org.md` | 75 | what an agent reads before a setup interview or filing a paste |
+| `ui/org-do.js` | 330 | 1.74's Do: Work with goals and tasks, a task opened, the desk's notes as a tab, Documents, and Agents: the shell as a left side over the desk, with an edge notes and documents peek from |
+| `src/skill/org.md` | 95 | what an agent reads before a setup interview or filing a paste |
 | `src/server/api_browse.rs` | 378 | browse mode over HTTP, ranged file serving |
 | `src/server/api_media.rs` | 262 | Music (#204): the stations, the reader's streams and folder, the relay a station plays through |
 | `src/server/events.rs` | 249 | SSE: the stream, the window/agent mark, `resync`, focus |

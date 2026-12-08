@@ -94,7 +94,8 @@ fn lines(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Li
             feature: parse_key(&key).map_or("", |(k, _)| k.feature).to_string(),
             undone,
             can_undo: !undone
-                && (act == "level" || (wrote && (act == "wrote" || act == "accepted"))),
+                && (act == "level"
+                    || (wrote && (act == "wrote" || act == "accepted" || act == "closed"))),
             act,
             key,
         })

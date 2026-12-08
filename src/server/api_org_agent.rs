@@ -18,7 +18,7 @@
 //! (`org_seen_text`), so what they check is what an agent gets.
 
 use super::*;
-use crate::record::{self, access, gap, propose, run, say};
+use crate::record::{self, access, gap, propose, run, say, task};
 
 #[derive(Deserialize, Default)]
 pub(crate) struct OrgQ {
@@ -107,7 +107,7 @@ const INDEX: usize = 40;
 fn index_text(c: &rusqlite::Connection, desk: i64, kind: &str, now: i64) -> anyhow::Result<String> {
     let Some(k) = record::kind(kind).filter(|k| !k.dir.is_empty()) else {
         return record::refuse(format!(
-            "there is no index of \"{kind}\"; the kinds with one are person, page and paste"
+            "there is no index of \"{kind}\"; the kinds with one are person, page, paste, goal and task"
         ));
     };
     if access::level(c, desk, k.feature)? < access::Level::Read {
@@ -324,6 +324,82 @@ pub(crate) async fn pane_org_gap(
     }
 }
 
+#[derive(Deserialize, Default)]
+pub(crate) struct TaskBody {
+    #[serde(default)]
+    pub(crate) key: String,
+    /// "take", "check", "done" or "hand_back".
+    #[serde(default)]
+    pub(crate) act: String,
+    /// With check: which done-means line, from 1.
+    #[serde(default)]
+    pub(crate) line: usize,
+    /// With check: whether the line is met.
+    #[serde(default)]
+    pub(crate) met: bool,
+    /// With check: what the reader can look at, or why it is not met.
+    #[serde(default)]
+    pub(crate) proof: String,
+    /// With hand_back: what stopped the agent, and how far it got.
+    #[serde(default)]
+    pub(crate) why: String,
+    #[serde(default)]
+    pub(crate) by: String,
+}
+
+/// 1.74: an agent takes a task, shows proof for a done-means line, says it
+/// is finished, or hands it back (`record::task`). It never closes one.
+pub(crate) async fn pane_org_task(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<TaskBody>,
+) -> Response {
+    let placed = match agent_pane(&app, &headers, &id) {
+        Ok(p) => p,
+        Err(no) => return *no,
+    };
+    let desk = placed.desk_id;
+    let key = b.key.trim().to_string();
+    let act = match b.act.as_str() {
+        "take" => task::Act::Take,
+        "check" => task::Act::Check {
+            line: b.line,
+            met: b.met,
+            proof: &b.proof,
+        },
+        "done" => task::Act::Done,
+        "hand_back" => task::Act::HandBack { why: &b.why },
+        other => {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({ "error": format!("there is no act \"{other}\"; a task is taken, checked a line at a time, done, or handed back (take, check, done, hand_back)") })),
+            )
+                .into_response()
+        }
+    };
+    let r = app.store.clocked(|c, now| {
+        opened(c, desk)?;
+        record::reindex(c, &placed.root, desk, now)?;
+        // A panel that is gone holds nothing: its task can be taken.
+        let holder = task::panel(c, desk, &key)?;
+        let gone = !holder.is_empty() && holder != id && crate::desk::pane(c, &holder)?.is_none();
+        let from = task::Agent {
+            by: &b.by,
+            pane: &id,
+            gone,
+        };
+        task::act(c, &placed.root, desk, &key, &act, &from, now)
+    });
+    match r {
+        Ok(text) => {
+            org_moved(&app, desk);
+            Json(json!({ "text": text })).into_response()
+        }
+        Err(e) => org_err(e),
+    }
+}
+
 /// 1.73: whether this pane's desk has an organization, which is whether its
 /// agents are offered the tools: the reader opened it, or it holds a record.
 pub(crate) async fn pane_org_on(
@@ -389,11 +465,12 @@ pub(crate) fn org_seen_text(
             of("page")?,
             tail("knowledge")?
         ),
+        "work" => format!("{}\n{}{}", of("goal")?, of("task")?, tail("work")?),
         "about" => format!(
             "There is no About page yet. An agent is told to ask what the business is and propose one.\n{}",
             tail("about")?
         ),
-        "access" | "log" | "setup" | "gap" | "proposal" => format!(
+        "access" | "log" | "setup" | "gap" | "proposal" | "documents" | "notes" => format!(
             "An agent is not handed this screen. It reads its levels in the brief, and only you set them, answer, pause or undo.\n\n{}",
             record::brief_as(c, root, desk, name, None)?
         ),

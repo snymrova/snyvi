@@ -355,7 +355,7 @@ function pick(it) {
   if (it.cmd === "chime") { chimeFlip(d.peerCtx.toast); return; }
   if (it.cmd === "voice") { d.voice(); return; }
   // The list's chunk carries this one's version, so an upgrade fetches both anew.
-  if (it.cmd === "org") { const toast = d.peerCtx.toast, id = d.state.deskId; import(`/assets/org.js${new URL(import.meta.url).search}`).then(m => m.show({ capability: d.capability, desk: id, esc: d.esc, toast, keys: () => (d.state.desks || []).find(x => x.id === id)?.keys || [] }), () => toast("Could not open the organization")); return; }
+  if (it.cmd === "org") { const toast = d.peerCtx.toast, id = d.state.deskId; import(`/assets/org.js${new URL(import.meta.url).search}`).then(m => m.show({ capability: d.capability, desk: id, esc: d.esc, toast, openDoc: doc => d.showDoc(doc, true), keys: () => (d.state.desks || []).find(x => x.id === id)?.keys || [] }), () => toast("Could not open the organization")); return; }
   if (it.friend) { d.peerCtx.friend(it.friend); return; }
   if (it.cmd === "pair" || it.cmd === "join") { const p = d.peerCtx, m = it.cmd === "join" ? "join" : ""; p.peer().then(x => x.pair(p, "", m), () => p.toast("Could not open the pairing sheet")); return; }
   if (it.cmd) {

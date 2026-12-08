@@ -266,7 +266,7 @@ fn the_table_starts_at_propose_and_only_set_moves_it() {
     let t = access::table(&c, 1).unwrap();
     assert_eq!(
         t.iter().map(|r| r.feature.as_str()).collect::<Vec<_>>(),
-        ["about", "people", "knowledge", "conversations"]
+        ["about", "people", "knowledge", "conversations", "work"]
     );
     assert!(t.iter().all(|r| r.level == Level::Propose));
     assert_eq!(
@@ -1106,4 +1106,274 @@ fn an_agent_is_handed_an_index_a_record_and_what_it_may_do_as_text() {
     assert!(!brief(&c, &root, 1, "OhMyDog", 331)
         .unwrap()
         .contains("ANSWERED"));
+}
+
+fn a_task(root: &str, c: &Connection, title: &str, body: &str) -> String {
+    let d = Draft {
+        kind: "task".into(),
+        title: title.into(),
+        state: task::OPEN.into(),
+        body: body.into(),
+        ..Default::default()
+    };
+    write(c, root, 1, &d, "you", 100).unwrap().record.key
+}
+
+#[test]
+fn a_task_is_held_by_one_agent_shown_done_a_line_at_a_time_and_closed_by_the_reader() {
+    let (_d, root, c) = desk("snyvi-rec-task");
+    let key = a_task(
+        &root,
+        &c,
+        "Tag the new members",
+        "- [ ] Every member has a module fact\n- [ ] Nobody is tagged who left\n",
+    );
+    assert_eq!(key, "work/tag-the-new-members");
+    let one = task::Agent {
+        by: "claude-code",
+        pane: "p1",
+        gone: false,
+    };
+    let two = task::Agent {
+        by: "codex",
+        pane: "p2",
+        gone: false,
+    };
+    // Nothing before a take, and one holder at a time.
+    assert!(
+        refused(task::act(&c, &root, 1, &key, &task::Act::Done, &one, 110)).contains("do not hold")
+    );
+    let said = task::act(&c, &root, 1, &key, &task::Act::Take, &one, 120).unwrap();
+    assert!(
+        said.contains("1. Every member has a module fact (to show)"),
+        "{said}"
+    );
+    assert!(
+        refused(task::act(&c, &root, 1, &key, &task::Act::Take, &two, 130))
+            .contains("held by claude-code")
+    );
+    assert_eq!(task::panel(&c, 1, &key).unwrap(), "p1");
+    // Finished needs every line met, and a met line needs proof.
+    assert!(
+        refused(task::act(&c, &root, 1, &key, &task::Act::Done, &one, 140))
+            .contains("line 1 is not shown as met")
+    );
+    let check = |line, met, proof| task::Act::Check { line, met, proof };
+    assert!(refused(task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &check(1, true, ""),
+        &one,
+        150
+    ))
+    .contains("needs `proof`"));
+    assert!(refused(task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &check(3, true, "x"),
+        &one,
+        150
+    ))
+    .contains("2 done-means lines"));
+    task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &check(1, true, "40 of 40 have one"),
+        &one,
+        160,
+    )
+    .unwrap();
+    task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &check(2, false, "3 look gone"),
+        &one,
+        170,
+    )
+    .unwrap();
+    let w = read(&c, &root, 1, &key).unwrap().unwrap();
+    assert_eq!(
+        task::lines(&w.body),
+        vec![
+            task::Line {
+                mark: task::Mark::Met,
+                text: "Every member has a module fact".into(),
+                proof: "40 of 40 have one".into()
+            },
+            task::Line {
+                mark: task::Mark::Unmet,
+                text: "Nobody is tagged who left".into(),
+                proof: "3 look gone".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_task_handed_back_is_the_readers_to_accept_and_the_log_says_which_line_was_unmet() {
+    let (_d, root, c) = desk("snyvi-rec-task-back");
+    let key = a_task(
+        &root,
+        &c,
+        "Tag the new members",
+        "- [x] Every member has a module fact :: 40 of 40\n- [!] Nobody is tagged who left :: 3 look gone\n",
+    );
+    let one = task::Agent {
+        by: "claude-code",
+        pane: "p1",
+        gone: false,
+    };
+    let two = task::Agent {
+        by: "codex",
+        pane: "p2",
+        gone: false,
+    };
+    task::act(&c, &root, 1, &key, &task::Act::Take, &one, 120).unwrap();
+    assert!(refused(task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &task::Act::HandBack { why: " " },
+        &one,
+        180
+    ))
+    .contains("needs `why`"));
+    task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &task::Act::HandBack {
+            why: "I cannot see the member list",
+        },
+        &one,
+        190,
+    )
+    .unwrap();
+    let w = read(&c, &root, 1, &key).unwrap().unwrap();
+    assert_eq!(w.record.state, task::BACK);
+    assert!(brief(&c, &root, 1, "OhMyDog", 195)
+        .unwrap()
+        .contains("1 open tasks: 0 free, 1 handed back"));
+    let r = task::mine(&c, &root, 1, &key, &task::Mine::Accept, 200).unwrap();
+    assert_eq!(r.state, task::DONE);
+    assert!(!r.facts.iter().any(|(k, _)| k == "Handed back"));
+    let log = log::of(&c, 1, &key, 10).unwrap();
+    assert_eq!(log[0].act, "closed");
+    assert!(
+        log[0].why.contains("Nobody is tagged who left"),
+        "{}",
+        log[0].why
+    );
+    assert!(
+        refused(task::act(&c, &root, 1, &key, &task::Act::Take, &two, 210)).contains("is done")
+    );
+}
+
+#[test]
+fn a_task_passes_the_table_and_pause_and_a_gone_panel_holds_nothing() {
+    let (_d, root, c) = desk("snyvi-rec-task-gate");
+    let key = a_task(&root, &c, "Call Meera", "- [ ] A note on her page\n");
+    let one = task::Agent {
+        by: "claude-code",
+        pane: "p1",
+        gone: false,
+    };
+    access::set(&c, 1, "work", Level::Read, 100).unwrap();
+    assert!(
+        refused(task::act(&c, &root, 1, &key, &task::Act::Take, &one, 110))
+            .contains("below propose")
+    );
+    access::set(&c, 1, "work", Level::Propose, 111).unwrap();
+    run::pause(&c, 1, true, 112).unwrap();
+    assert!(
+        refused(task::act(&c, &root, 1, &key, &task::Act::Take, &one, 113)).contains(run::PAUSED)
+    );
+    run::pause(&c, 1, false, 114).unwrap();
+    assert!(refused(task::act(
+        &c,
+        &root,
+        1,
+        "people/x",
+        &task::Act::Take,
+        &one,
+        115
+    ))
+    .contains("not a task's key"));
+    task::act(&c, &root, 1, &key, &task::Act::Take, &one, 120).unwrap();
+    // Another panel takes it only once the first is gone.
+    let later = task::Agent {
+        by: "claude-code",
+        pane: "p9",
+        gone: true,
+    };
+    task::act(&c, &root, 1, &key, &task::Act::Take, &later, 130).unwrap();
+    assert_eq!(task::panel(&c, 1, &key).unwrap(), "p9");
+    // The reader's own: taken over, it is not an agent's to take; given up, it is.
+    task::mine(&c, &root, 1, &key, &task::Mine::Take, 140).unwrap();
+    assert!(
+        refused(task::act(&c, &root, 1, &key, &task::Act::Take, &one, 150))
+            .contains("the user's own")
+    );
+    let r = task::mine(&c, &root, 1, &key, &task::Mine::Free, 160).unwrap();
+    assert_eq!(r.state, task::OPEN);
+    assert!(r.facts.is_empty());
+    task::act(&c, &root, 1, &key, &task::Act::Take, &one, 170).unwrap();
+    task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &task::Act::Check {
+            line: 1,
+            met: true,
+            proof: "see people/meera-shah",
+        },
+        &one,
+        180,
+    )
+    .unwrap();
+    task::act(&c, &root, 1, &key, &task::Act::Done, &one, 190).unwrap();
+    assert_eq!(
+        read(&c, &root, 1, &key).unwrap().unwrap().record.state,
+        task::CHECK
+    );
+    // Not right: back to its holder with the reader's word.
+    assert!(refused(task::mine(
+        &c,
+        &root,
+        1,
+        &key,
+        &task::Mine::Back { say: "" },
+        200
+    ))
+    .contains("say what is still wrong"));
+    let r = task::mine(
+        &c,
+        &root,
+        1,
+        &key,
+        &task::Mine::Back {
+            say: "the note is on the wrong Meera",
+        },
+        210,
+    )
+    .unwrap();
+    assert_eq!(r.state, task::HELD);
+    assert!(r
+        .facts
+        .contains(&("You said".into(), "the note is on the wrong Meera".into())));
+    assert_eq!(
+        task::means(&c, &root, 1).unwrap()[0].1,
+        "A note on her page"
+    );
 }
