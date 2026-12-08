@@ -1,0 +1,296 @@
+# The organization: records first
+
+Plan 9a256f6332. Release 1 (1.71.0) is the records and the door; release 2
+(1.72.0) is the shell, setup and Know; release 3 (1.73.0) is the agent's
+loop: proposals and gaps opened, Access, Pause, the Log with Undo, the
+brief by itself and its budget; release 4 (1.74.0) is Do: Work, Notes,
+Documents and Agents. The screens are on board `org`
+(`design/org/`); this file is what the code holds to.
+
+## What it is
+
+An organization is a desk. What it knows is kept as **records**: one
+Markdown file each, under `org/` in the desk's folder.
+
+```
+org/
+  about.md                      kind: about     feature: about
+  handbook.md                   kind: handbook  feature: knowledge
+  people/meera-shah.md          kind: person    feature: people
+  knowledge/night-routine.md    kind: page      feature: knowledge
+  pastes/20261205-110233.md     kind: paste     feature: conversations
+  goals/ten-new-shops.md        kind: goal      feature: work
+  work/call-the-warm-leads.md   kind: task      feature: work
+```
+
+A file opens with a short head and is otherwise plain Markdown:
+
+```
+---
+kind: person
+title: Meera Shah
+state: member
+Plan: Group, since March
+Dog: Kulfi, indie, 2 years
+---
+Joined in March. See [[knowledge/night-routine]].
+Asked twice about Pro. [guess]
+```
+
+What the head says besides `kind`, `title` and `state` is the record's
+**facts**, shown on top of its page. A write that names no facts keeps the
+ones there; a write that names some sets them whole. A line that ends in
+`[guess]` is one an agent worked out and was not told: the page tints it
+until the reader says it is right, which takes the mark off.
+
+A record's **key** is its path under `org/` without `.md`. `[[key]]` in a
+body is a link, read both ways.
+
+## The rules
+
+- **The files are the truth.** SQLite holds an index (`org_records`), search
+  text (`org_fts`) and links (`org_links`). `record::reindex` rebuilds a row
+  from its file, never the other way. A file edited by hand is the record; a
+  file taken away is off the list and back when the file is.
+- **One door.** Every write is `record::write`, called from the reader's own
+  save and from `record::propose`. Nothing else writes under `org/`.
+- **The access table decides.** A row per feature: `none`, `read`, `propose`
+  or `do`. Unset is `propose`. An agent's read is refused below `read`; its
+  change is refused below `propose`, waits for the reader's yes at `propose`,
+  and is written at `do`, up to 20 an hour on a desk. Only the reader sets a
+  row: no route behind the token reaches `access::set`.
+- **A record changes; its history does not.** Every write adds a line to
+  `org_log` with what the file said before and after.
+- **A key is never a caller's path.** `parse_key` takes a kind's folder and
+  a slug this code could have cut; anything else is not a key.
+- **A feature not shown is said to be not shown.** An agent's answer lists
+  the features left out, so a draft written without one can say so.
+
+- **A paste is the reader's.** What they paste on Today is kept whole under
+  when it came (`record::paste`), and no agent's proposal writes one. A
+  brief names the pastes no proposal has read; what came of one is found by
+  what proposals said they read (`propose::came_of`). A change written at
+  once, at `do`, leaves a row beside the proposals that waited, so what an
+  agent read stays findable either way.
+
+- **No record, no answer.** An agent that finds no record files the
+  question as a gap (`gap::report`) and stops. The same question again is
+  counted on the open gap. The reader answers once: their words become a
+  Knowledge page (never over a page that is there), or a handbook line that
+  keeps these theirs. The next brief tells the agent, once.
+- **Pause is the reader's one stop.** While `org_state.paused_at` is set,
+  `propose` and `gap::report` refuse with "Paused by the owner. Read only."
+  and the brief opens with it. Reads go on. What was turned away is a line
+  of the log. No route behind the token pauses or resumes.
+- **Undo is a new line, never a line removed.** `undo::undo` writes the
+  file back to what a line's `before` holds and marks the line undone. A
+  record the line made is put away under `org/.away/`, off the list and
+  kept. Only while the file still says what the line wrote; after that the
+  reader edits. A level the reader set is put back the same way.
+- **A run has a budget.** A row of the access table also holds how many
+  words of the feature one panel reads in one run (6000 unless set; 0 is no
+  limit). A run starts with the brief. `org_read` counts, says where the
+  run stands, and at the budget refuses in words: stop, say what was left
+  unread, ask. Only the reader sets a budget.
+- **One place words an agent's answer.** `record::say` writes what every
+  tool prints. The reader's "You · Agent" switch asks for the same text by
+  the same functions (`api_org_agent::org_seen_text`), marks nothing told
+  and charges no run.
+- **What a row earned is counted, not judged.** A yes the reader changed
+  first ("Change it") is a changed proposal. Access shows, per feature and
+  for 30 days, proposals used unchanged of those answered, changes written
+  at Do, and how many of those were undone.
+
+- **A task has one holder, and done is the reader's.** A task's facts say
+  who holds it (`Holder`, and for an agent the `Panel` it works in); its
+  body says what done means, a checkbox a line, with proof after ` :: `.
+  `task::act` is an agent's: take (refused while another panel that is
+  still there holds it), check a line, done (every line met, and it goes
+  to the reader as `to check`), hand back with why. `task::mine` is the
+  reader's: accept (logged with the lines not met), take over, give up,
+  send back with a word. Work at propose or above, and not while paused.
+  Each is a write through the door, with its line in the log.
+
+## Where an organization is on
+
+The palette offers `> Organization` on any desk. The first time the reader
+opens it there, the desk has an organization (`run::open`), and so does a
+desk that holds a record. From then a panel started on that desk is
+offered the `org_` tools (`tools/list` asks the daemon, `org/on`) and is
+handed the organization's brief after the desk's at SessionStart. A desk
+whose organization was never opened is told nothing of any of it.
+`SNYVI_ORG` in a panel's environment still lists the tools anywhere.
+
+## The screens (release 2)
+
+`ui/org.js`, a lazy chunk the palette fetches for `> Organization`, drawn
+over the page: a left side (Know, Do, Run), Today with its paste box and
+three shelves, About, People, Knowledge with the handbook, a record's page
+and what a paste became. `ui/org-setup.js` is Setup: the six steps as a
+form, or as an interview. Rows of the left side whose screens are later
+releases say so and do nothing; "Agents" closes the organization and the
+desk is there.
+
+snyvi starts no agent and types into no panel. The interview and the
+filing of a paste are an agent's, in a panel the reader opened: the page
+gives the sentence to say and shows what was written (the skill's `org.md`
+is the recipe). The page hears `org` on the events stream and reads again.
+
+## The screens (release 3)
+
+`ui/org-loop.js`, fetched as the shell opens. A proposal opened (16):
+before and after side by side, why, what it read, what a yes does; Yes,
+Change it, Say what is wrong, No. A gap being answered (17). Access (4): a
+level and a budget per feature, beside what the row earned. The Log (12):
+the week in four figures, filters, Undo on a line. Pause (19): a quiet
+control in Today's head, and while paused a banner with what was turned
+away. The box (24): Ctrl K finds records by their words; for an answer in
+words it gives the sentence to say in a panel. "You · Agent" (30, 46): the
+switch at the foot of the left side turns the screen into the text an
+agent is handed for it, with the brief's words counted by part and what
+each panel has read in its run.
+
+Open gaps are Today's "Handed back" shelf: a gap is an agent stopping and
+saying why.
+
+## The screens (release 4)
+
+`ui/org-do.js`, fetched as the shell opens. Work (8): goals, and under
+each its tasks with who holds them and the first done-means line; a task
+an agent proposed waits there for a yes. A task opened (23): its lines
+with proof, what was handed back, and the reader's four presses. Notes
+(41) is a tab inside Work: the desk's own notes, by the desk's routes, with
+Task to file one as a task. Documents (40): the desk's documents, read in
+place, and Approve where one is a plan.
+
+Agents (29, 38) is the desk itself. The shell shrinks to its left side
+over the page's sidebar, and the page's right rail folds to a 38px edge
+(`enter` sets `--side-c` and `--rail-w` on the root; `leave` puts back
+what was there). Notes and Documents peek from the edge over the panels
+(42 to 44), and a document a panel sends rises as a card for a few
+seconds. Nothing that comes and goes there moves a panel.
+
+Today's shelves carry Work too: a task an agent says is finished waits
+for the reader's check, and one handed back sits with the gaps.
+
+## Conversations and sending (release 5)
+
+snyvi sends nothing and calls nothing outside. Both stay true: what goes
+out is sent by an agent in a panel, with its own tool, and only the words
+the reader pressed Send on.
+
+A **conversation** is a record (`conversations/<when>-<who>.md`, kind
+`message`, `src/record/talk.rs`): the message quoted as it came, the reply
+under `## Reply`, and what the draft was written from under `## It read`.
+The reader pastes one in, or an agent brings it in. Its state is where the
+reply stands:
+
+| State | Means | Who moves it on |
+|---|---|---|
+| new | no draft yet, or sent back with a line | an agent drafts |
+| drafted | a reply waits for the reader | the reader presses Send, changes it, or sends it back |
+| gap | drafted on a question no record answers; cannot be sent | the reader answers the gap or changes the reply |
+| handed back | the agent left it to the reader, with why | the reader |
+| waiting | Send was pressed; no agent has picked it up | an agent (`org_send next`); the reader may take it back |
+| sending | an agent has it | that agent: sent, or failed with why |
+| sent / send failed | it went, with a receipt, or it did not, with the reason | a failure is the reader's to press again |
+| answered / no reply | the reader sent it by hand, or it needs none | the reader may open it again |
+
+A draft is locked from the press until it has gone or is taken back, so
+what goes out is what was read. A press nobody picked up within a day is
+not sent: the conversation goes back to drafted and Today asks again.
+While paused, what waits is held.
+
+A **service** is a record too (`services/telegram.md`, kind `service`,
+feature `integrations`, `src/record/out.rs`): what an agent brings in
+through it, what it may send, the *name* of its key, and when it last
+worked. An agent may propose one ("asked for"); the reader types the key's
+value on the service's sheet, which goes to the desk's key store by the
+desk's own route and into no record. An agent then tests it with its own
+tool and reports (`org_send test`); a service that is asked for or not
+working brings in and sends nothing.
+
+A service that sends has a row in `org_out` (migration 46), set only by
+the reader: **nothing**, **when I ask** (the default: the press on Send),
+or **on its own** with limits (a day's count, hours, a week's trial, and
+how many "this should not have gone" send it back to asking). On its own,
+a draft goes out without a press only when the daemon can see all of it:
+the sender is in People, a Knowledge page was read, no gap, no guess,
+inside the hours and the count. Everything else waits as before.
+
+`ui/org-talk.js`, fetched as the shell opens. Conversations (9, 21): the
+list with a paste box and ticks to send several, and beside it the open
+one with where its reply stands. Integrations (11) and a service's sheet
+(25). In Access, "What leaves the organization" with the sheet for "on its
+own" (26), and Replay (27): the last ten answered proposals of a feature
+beside what Do would have written. Replay only reads.
+
+## Routines, skills and rules (release 6)
+
+A routine and a skill are records (`routines/…`, `skills/…`, feature
+`routines`, `src/record/routine.rs`). A routine is a job with a time: its
+steps, how far it goes, what done means and what it tells the reader are
+the file's words, and its `When` is one of `every N min` (5 to 720),
+`daily HH:MM`, `weekdays HH:MM`, `weekly <day> HH:MM`, `monthly <1-28>
+HH:MM`, `on message`, or nothing for by hand. Its state is `off`, `on` or
+`paused`.
+
+snyvi starts no agent. A routine that is due is named in every panel's
+brief (DUE NOW); the first agent to call `org_routine start` is handed
+the steps and holds the run until `org_routine done` with one line, which
+the reader sees on Today under Watched and on the routine's sheet. A time
+missed runs once, late, and nothing queues. Paused agents start nothing.
+An agent cannot start one that is not due; the reader's "Run now" makes
+it due. An agent may pause a routine with why.
+
+Only the reader switches one on. An agent's proposal of a routine or a
+skill waits for a yes at any level, Do included; a new one is written
+`off`, and a change keeps the state it had.
+
+A skill is one page of steps and checks with the sentence that says when
+it loads (`Loads when`). That sentence is all the brief carries; the page
+is read with `org_read`, and each read is counted (`org_used`).
+
+A rule comes from corrections (`src/record/review.rs`). A correction is a
+reply the reader changed before it went out, in the last 30 days, that no
+rule has named. `org_review rule` with two or more of them proposes one
+handbook line; it always waits, and the replies it named are never
+offered again, which is how "Not a rule" is remembered. The reader may
+reword the line on the way in; Undo takes it out of the handbook.
+
+The weekly review is a record of kind `review` that only the daemon's
+door writes: `org_review week` hands an agent the week's figures, counted
+by snyvi, and `org_review write` keeps what went well and wrong beside
+them. A review changes nothing: what should follow is a proposal that
+names the review in `read`.
+
+`ui/org-run.js`: Routines and Skills (39, 45), a correction becomes a rule
+(47), the weekly review (18), Settings (31) with "Remove from view" (the
+folder stays, opening Organization on the desk brings it back), Features
+(14, the five later ones drawn as later), and All organizations (15).
+
+## An agent's eleven tools
+
+`org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`,
+`org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
+first lines, the levels, counts, what the reader answered since the agent
+last asked (told once), what waits on them, and what it was not shown.
+`org_find` with a `kind` and no words is that kind's index.
+
+## What is not here yet
+
+A merge of two people as one proposal, "what you said before" on a gap and the drafts
+that wait on one, cost in the Log, an agent lowering its own level, and an
+answer in words from the box without a panel: snyvi starts no agent.
+Opening on Today in place of the desk. From release 4: "this agent" beside
+a panel (what it holds, read and cost), an answer to a document by the
+line, a document's versions side by side, and Undo of everything a task
+changed. From release 5: a thread of several messages as one conversation, a
+post as something to send, and Replay of replies as a table. From release
+6: a timer that starts an agent for a due routine when no panel is open
+(a routine waits for the next agent that reads its brief), a skill as a
+folder with files beside it, a routine's first run after a change coming
+as proposals, "this rule would have changed 3 of 21" and how often a rule
+was followed, an agent asking for a higher level or for a feature to be
+switched on, the five later features (Offers, Content, Calendar, Money,
+Numbers), and labels, language, money and a spending cap in Settings.

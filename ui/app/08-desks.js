@@ -561,6 +561,10 @@
   
   }
 
+  /* 1.72: an organization's records moved. Its screens are a chunk of their
+   * own (org.js) and hear it from the window, when they are open. */
+  const orgMoved = ev => window.dispatchEvent(new CustomEvent("snyvi-org", { detail: parse(ev) }));
+
   function connect() {
     // The page's own name rides the stream (05-notes.js `pageMark`): when
     // the stream ends, its focus word goes with it.
@@ -593,7 +597,7 @@
     // Something came, from an agent or a friend, and is kept in Lately; or
     // a reader looked at the corner somewhere (src/lately.rs).
     es.addEventListener("lately", ev => { const j = parse(ev); if (j) corner(m => m.event(j)); });
-    es.addEventListener("doc", ev => { const j = parse(ev); if (j) docEvent(j); });
+    es.addEventListener("doc", ev => { const j = parse(ev); if (j) { docEvent(j); window.dispatchEvent(new CustomEvent("snyvi-doc", { detail: j })); } });
     // A document was opened somewhere -- this tab, another, the window -- and
     // is off the queue everywhere.
     es.addEventListener("read", ev => {
@@ -647,7 +651,7 @@
     es.addEventListener("deskdocs", deskDocs);
     // A desk was made, renamed, closed, or a pane opened or closed. The event
     // is empty on purpose -- it reaches tabs too -- so a window asks again.
-    es.addEventListener("desks", () => loadDesks());
+    es.addEventListener("desks", () => loadDesks()); es.addEventListener("org", orgMoved);
     // A widget changed: a global one here, a desk's in its rail.
     es.addEventListener("widget", ev => { const j = parse(ev); if (!j) return; if (j.desk_id === 0) widgetSaid(j); else desk?.widgetSaid?.(j); });
     // The reader arranged the sidebars, here or in another window.

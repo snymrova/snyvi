@@ -348,7 +348,7 @@ fn claude_md_path() -> Result<PathBuf> {
 /// Claude reads when the work calls for it -- a document to send, a desk
 /// note, a widget. In the binary, so an update keeps it in step with the
 /// tools it describes.
-const SKILL: [(&str, &str); 7] = [
+const SKILL: [(&str, &str); 8] = [
     ("SKILL.md", include_str!("skill/SKILL.md")),
     ("widgets.md", include_str!("skill/widgets.md")),
     ("board.md", include_str!("skill/board.md")),
@@ -359,6 +359,8 @@ const SKILL: [(&str, &str); 7] = [
     ("routine.md", include_str!("skill/routine.md")),
     // 1.64: a note's bookkeeping, out of SKILL.md, which is ordered by the loop.
     ("notes.md", include_str!("skill/notes.md")),
+    // 1.72: an organization's records, the setup interview and a paste.
+    ("org.md", include_str!("skill/org.md")),
 ];
 
 /// The same files for the MCP server to serve as resources (1.64), so an

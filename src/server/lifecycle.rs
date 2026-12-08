@@ -598,6 +598,10 @@ pub(crate) async fn health(State(app): S) -> Json<serde_json::Value> {
         // upgrade can tell it is running another one's and reload.
         "v": app.asset_v(),
         "languages": app.renderer.languages().len(),
+        // 1.71: whether this daemon was started with `SNYVI_ORG`, so the
+        // page offers the organization's records where its agents have the
+        // tools, by the one switch (ui/palette.js `orgHere`).
+        "org": crate::mcp::org_on(),
         "uptime_s": app.started.elapsed().as_secs(),
         // When this process started, so a restart can be seen to have
         // happened even when the version did not change.

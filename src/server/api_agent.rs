@@ -1023,6 +1023,25 @@ pub(crate) async fn pane_brief(
         last,
         now,
     );
+    // 1.73: on a desk with an organization the panel is handed its brief
+    // too (screen 46), and its run starts here: what the reader answered is
+    // told once, and the words it reads are counted from now.
+    let org = app
+        .store
+        .clocked(|c, now| {
+            if !crate::record::run::on(c, desk.id)? {
+                return Ok(None);
+            }
+            crate::record::reindex(c, &desk.root, desk.id, now)?;
+            crate::record::run::start(c, desk.id, &id)?;
+            crate::record::brief(c, &desk.root, desk.id, &desk.name, now).map(Some)
+        })
+        .ok()
+        .flatten();
+    let context = match org {
+        Some(org) => format!("{context}\n\n{org}"),
+        None => context,
+    };
     // The name as it is after `agent_said`, not as `placed` read it before:
     // a new conversation has just dropped the old one's (#176).
     let name = desk

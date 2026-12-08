@@ -19,6 +19,28 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/api_peer.rs` | 820 | a friend's snyvi: pairing, the friends list, Send to…, a line, an agent's offer, what is done with a frame (`docs/PEER.md`) |
 | `src/server/api_friend.rs` | 90 | a friend as one place: `/friend/{id}`, `/api/peers/{id}/talk`, and a new version landing with its earlier ones (1.49) |
 | `src/server/peer_link.rs` | 260 | the link: one WebSocket to the relay for as long as there is a friend; frames pushed, acked, swept over HTTP when the socket will not open |
+| `src/record.rs` | 1240 | 1.71: an organization's records (`docs/ORG.md`) -- a Markdown file each under `org/` in the desk's folder, the index rebuilt from the files, search, links, the brief an agent starts from |
+| `src/record/access.rs` | 109 | the access table: none, read, propose or do, a row per feature; only the reader sets one |
+| `src/record/log.rs` | 135 | who changed what and why, with what the file said before; the week in figures |
+| `src/record/propose.rs` | 520 | an agent's change: refused, waiting for the reader's yes, or written, as the table says; the answer told once; what a feature's agents earned |
+| `src/record/gap.rs` | 270 | 1.73: a question no record answered, filed by an agent, answered once by the reader as a page or a handbook line |
+| `src/record/run.rs` | 205 | 1.73: whether a desk has an organization, Pause, and the words a panel has read of a feature against its budget |
+| `src/record/undo.rs` | 150 | 1.73: a log line's change taken back: the file put back, or a record a line made put away |
+| `src/record/task.rs` | 440 | 1.74: Work. A task's holder, its done-means lines and their proof; an agent takes, checks, finishes or hands back, and only the reader closes |
+| `src/record/talk.rs` | 940 | 1.75: Conversations. A message kept as it came, its reply drafted by an agent, and the states of sending: the reader's press is a request an agent picks up and reports on |
+| `src/record/out.rs` | 545 | 1.75: the services a business reaches and how far a reply may go through each: nothing, when I ask, or on its own inside the reader's limits; a service's test |
+| `src/record/routine.rs` | 800 | 1.76: routines and skills as records. A routine's `When`, when it is next due, a run an agent starts and ends with one line, the reader's switch, Run now and Pause; skills counted as they are read; the starting ones |
+| `src/record/review.rs` | 530 | 1.76: the week counted by the daemon and its review, corrections, a rule proposed from two of them, and one organization's card among all |
+| `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
+| `src/server/api_org.rs` | 590 | the records for the page: the list, one record, the reader's save, their yes or no to a proposal, a level and a budget, Pause, a gap answered, Undo, the agent's view, a search; behind `refuse_desk` |
+| `src/server/api_org_agent.rs` | 400 | the records for an agent in a panel: brief, find or index, read, changed, propose, gap, and whether there is an organization (token + running pane, its own desk only) |
+| `src/server/api_org_run.rs` | 315 | 1.76: routines, skills, rules, the week, Settings and all organizations for the page; a routine's run and the review for an agent |
+| `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
+| `ui/org.js`, `ui/org-setup.js`, `ui/org-loop.js` | 580, 200, 290 | the organization's shell, Today, About, People, Knowledge, a record's page, a paste; Setup as a form or an interview; and 1.73's loop: Access, the Log, a proposal and a gap opened, Pause, the box, "You · Agent". Lazy chunks |
+| `ui/org-talk.js` | 385 | 1.75: Conversations with a reply in every state of being sent, Integrations and a service's sheet, "on its own", and Replay |
+| `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features, All organizations |
+| `ui/org-do.js` | 330 | 1.74's Do: Work with goals and tasks, a task opened, the desk's notes as a tab, Documents, and Agents: the shell as a left side over the desk, with an edge notes and documents peek from |
+| `src/skill/org.md` | 205 | what an agent reads before a setup interview, filing a paste, a task, a reply, a send, a routine or the week |
 | `src/server/api_browse.rs` | 378 | browse mode over HTTP, ranged file serving |
 | `src/server/api_media.rs` | 262 | Music (#204): the stations, the reader's streams and folder, the relay a station plays through |
 | `src/server/events.rs` | 249 | SSE: the stream, the window/agent mark, `resync`, focus |
@@ -97,7 +119,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/thread/facts.rs` | 60 | A thread's stage read from what happened (1.67): `stage` moves it forward on a first commit (building) or an open PR (review), `not_yours` refuses those and shipped from an agent once git or a PR was seen on it |
 | `src/onyou/prompt.rs` | 62 | Claude's own prompt open in a panel (1.67): one Waiting row per panel that says `needs_you`, "Go to panel", counted as an agent stuck; nothing stored |
 | `src/waiting.rs` | 198 | what waits on the reader (1.47): `needs` on a left-off, Approve on a plan and on a left-off, Home's Waiting on you rows |
-| `src/mcp.rs` | 1040 | the stdio MCP server, nine tools |
+| `src/mcp.rs` | 1040 | the stdio MCP server |
 | `src/agents.rs` | 1157 | the registry: claude, codex, cursor, gemini; what each has |
 | `src/client.rs` | 1153 | CLI/MCP → daemon over HTTP with the token; starts the daemon if needed |
 | `src/setup.rs` | 1,049 | `init-claude`, undo, PATH, the skill in `src/skill/` (SKILL.md, widgets.md, board.md, launch.md, grow.md, routine.md, notes.md), which `mcp.rs` also serves as resources (`snyvi://skill/<file>`); `sync_skill` writes it only from the binary Claude Code runs |

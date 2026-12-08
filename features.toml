@@ -25,6 +25,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "org"
+since = "1.76.0"
+title = "Organization"
+line = "A desk can keep an organization: About, People, Knowledge, its work, conversations, routines and skills, each a Markdown file in the desk's org folder. Agents read it and propose changes, which wait in Today for your yes; you choose per feature whether they may read, propose or do, and the Log keeps every change with its undo. Nothing leaves until you say it may. Open it with Ctrl K, Organization."
+
+[[feature]]
 id = "path"
 since = "1.70.0"
 title = "One pill says where you are"

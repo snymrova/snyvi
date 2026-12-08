@@ -128,6 +128,22 @@ pub(crate) const DIFF_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/diff.js
 pub(crate) const SIDEBARS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/sidebars.js"));
 pub(crate) const GALLERY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/gallery.js"));
 
+/// 1.72: an organization's shell and what it knows (Today, About, People,
+/// Knowledge), fetched when the palette's `> Organization` is picked; and
+/// its setup, fetched by that chunk when Setup is opened.
+pub(crate) const ORG_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org.js"));
+pub(crate) const ORG_SETUP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-setup.js"));
+/// 1.73: the agent's loop in an organization (Access, the Log, a proposal
+/// and a gap opened, Pause, the box, "You · Agent"), fetched with `org.js`.
+pub(crate) const ORG_LOOP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-loop.js"));
+/// 1.74: Do (Work, a task, Notes, Documents, Agents and the peek), fetched
+/// with `org.js`.
+pub(crate) const ORG_DO_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-do.js"));
+/// 1.75: Conversations, a reply in every state of being sent, Integrations,
+/// "on its own" and Replay, fetched with `org.js`.
+pub(crate) const ORG_TALK_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-talk.js"));
+pub(crate) const ORG_RUN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-run.js"));
+
 /// A song's own controls (audit 3c6958c2a8), fetched on the first press of
 /// one: a document with no song in it never pays for them.
 pub(crate) const PLAYER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/player.js"));
@@ -1147,6 +1163,12 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("paths.js", PATHS_JS, JS),
     ("sidebars.js", SIDEBARS_JS, JS),
     ("gallery.js", GALLERY_JS, JS),
+    ("org.js", ORG_JS, JS),
+    ("org-setup.js", ORG_SETUP_JS, JS),
+    ("org-loop.js", ORG_LOOP_JS, JS),
+    ("org-do.js", ORG_DO_JS, JS),
+    ("org-talk.js", ORG_TALK_JS, JS),
+    ("org-run.js", ORG_RUN_JS, JS),
     ("player.js", PLAYER_JS, JS),
     ("music.js", MUSIC_JS, JS),
     ("plan.js", PLAN_JS, JS),

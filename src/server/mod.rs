@@ -22,6 +22,9 @@ mod api_groups;
 mod api_line;
 mod api_media;
 mod api_news;
+mod api_org;
+mod api_org_agent;
+mod api_org_run;
 mod api_page;
 mod api_peer;
 mod api_restore;
@@ -61,6 +64,9 @@ use api_groups::*;
 use api_line::*;
 use api_media::*;
 use api_news::*;
+use api_org::*;
+use api_org_agent::*;
+use api_org_run::*;
 use api_page::*;
 use api_peer::*;
 use api_restore::*;
@@ -689,6 +695,45 @@ fn routine_routes() -> Router<Arc<App>> {
         .route("/api/news/{id}/undo", post(news_undo))
 }
 
+/// 1.71: an organization's records (`api_org`, the page's on the desk gate;
+/// `api_org_agent`, an agent's on the token and its own pane).
+fn org_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/api/desks/{id}/org", get(org_get))
+        .route(
+            "/api/desks/{id}/org/record",
+            get(org_record).post(org_write),
+        )
+        .route("/api/desks/{id}/org/paste", post(org_paste))
+        .route("/api/desks/{id}/org/proposals/{proposal}", post(org_answer))
+        .route("/api/desks/{id}/org/access", post(org_access))
+        .route("/api/desks/{id}/org/pause", post(org_pause))
+        .route("/api/desks/{id}/org/gaps/{gap}", post(org_gap))
+        .route("/api/desks/{id}/org/log/{line}/undo", post(org_undo))
+        .route("/api/desks/{id}/org/task", post(org_task))
+        .route("/api/desks/{id}/org/talk", post(org_talk))
+        .route("/api/desks/{id}/org/out", post(org_out))
+        .route("/api/desks/{id}/org/replay", get(org_replay))
+        .route("/api/desks/{id}/org/seen", get(org_seen))
+        .route("/api/desks/{id}/org/find", get(org_find))
+        .route("/api/panes/{id}/org/brief", get(pane_org_brief))
+        .route("/api/panes/{id}/org/find", get(pane_org_find))
+        .route("/api/panes/{id}/org/read", get(pane_org_read))
+        .route("/api/panes/{id}/org/changed", get(pane_org_changed))
+        .route("/api/panes/{id}/org/propose", post(pane_org_propose))
+        .route("/api/panes/{id}/org/gap", post(pane_org_gap))
+        .route("/api/panes/{id}/org/task", post(pane_org_task))
+        .route("/api/panes/{id}/org/reply", post(pane_org_reply))
+        .route("/api/panes/{id}/org/send", post(pane_org_send))
+        .route("/api/panes/{id}/org/on", get(pane_org_on))
+        .route("/api/desks/{id}/org/run", get(org_run))
+        .route("/api/desks/{id}/org/routine", post(org_routine))
+        .route("/api/desks/{id}/org/leave", post(org_leave))
+        .route("/api/org/all", get(org_all))
+        .route("/api/panes/{id}/org/routine", post(pane_org_routine))
+        .route("/api/panes/{id}/org/review", post(pane_org_review))
+}
+
 /// Claude accounts (`api_accounts`): the list, adding one with its token,
 /// and which one a desk or a panel starts as. The page's, on the desk gate.
 fn account_routes() -> Router<Arc<App>> {
@@ -874,6 +919,7 @@ fn router(app: Arc<App>) -> Router {
         .merge(widget_routes())
         .merge(media_routes())
         .merge(routine_routes())
+        .merge(org_routes())
         .merge(peer_routes())
         .route("/desks", get(shell_desk_list))
         .route("/desk/{id}", get(shell_desk))
