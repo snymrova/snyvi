@@ -9,6 +9,7 @@ pub(super) fn db() -> Connection {
     conn.execute_batch(SCHEMA_1_72).unwrap();
     conn.execute_batch(SCHEMA_1_73).unwrap();
     conn.execute_batch(SCHEMA_1_75).unwrap();
+    conn.execute_batch(SCHEMA_1_76).unwrap();
     conn
 }
 
@@ -273,7 +274,8 @@ fn the_table_starts_at_propose_and_only_set_moves_it() {
             "knowledge",
             "conversations",
             "work",
-            "integrations"
+            "integrations",
+            "routines"
         ]
     );
     assert!(t.iter().all(|r| r.level == Level::Propose));
@@ -659,6 +661,7 @@ fn a_paste_is_kept_whole_and_what_came_of_it_is_found() {
         read: &read,
         by: "claude-code",
         pane: "p1",
+        wait: false,
     };
     propose::propose(
         &c,

@@ -142,6 +142,7 @@ pub(crate) const ORG_DO_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-d
 /// 1.75: Conversations, a reply in every state of being sent, Integrations,
 /// "on its own" and Replay, fetched with `org.js`.
 pub(crate) const ORG_TALK_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-talk.js"));
+pub(crate) const ORG_RUN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-run.js"));
 
 /// A song's own controls (audit 3c6958c2a8), fetched on the first press of
 /// one: a document with no song in it never pays for them.
@@ -1167,6 +1168,7 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("org-loop.js", ORG_LOOP_JS, JS),
     ("org-do.js", ORG_DO_JS, JS),
     ("org-talk.js", ORG_TALK_JS, JS),
+    ("org-run.js", ORG_RUN_JS, JS),
     ("player.js", PLAYER_JS, JS),
     ("music.js", MUSIC_JS, JS),
     ("plan.js", PLAN_JS, JS),

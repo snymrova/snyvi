@@ -25,6 +25,9 @@ const STYLE = `
 .org-lg { display: grid; grid-template-columns: 104px 96px minmax(0, 1.4fr) minmax(0, 1.2fr) 52px; gap: 0 12px; }
 .org-lg > * { padding: 6px 0; border-top: 1px solid var(--rule); min-width: 0; overflow-wrap: anywhere; }
 .org-lg .x { color: var(--fg-3); text-decoration: line-through; }
+.org-ck { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.org-pre .org-ck { padding: 0; }
+.org-ga { min-height: 92px !important; border-color: var(--accent) !important; font-family: inherit !important; font-size: inherit !important; }
 .org-ban { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 10%, var(--bg-raise)); }
 .org-ask { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding-top: 70px; background: color-mix(in srgb, var(--bg) 70%, transparent); }
 .org-ask > div { width: min(640px, 92%); max-height: 70%; overflow: auto; padding: 10px 14px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow); }
@@ -43,7 +46,7 @@ export function style() {
   document.head.append(s);
 }
 
-const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations", work: "Work", integrations: "Integrations" };
+const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations", work: "Work", integrations: "Integrations", routines: "Routines" };
 const LEVEL = { none: "None", read: "Read", propose: "Propose", do: "Do" };
 const BUDGETS = [2000, 6000, 12000, 30000, 0];
 const words = t => (t.trim().match(/\S+/g) || []).length;
@@ -65,8 +68,8 @@ function access(c) {
     ].filter(Boolean).join(" · ");
     const opts = [...new Set([...BUDGETS, budget])].sort((x, y) => (x || 1e9) - (y || 1e9));
     return `<div><b>${esc(NAME[a.feature] || a.feature)}</b></div>
-      <div class="org-fl" style="margin:0">${c.LEVELS.map(l => `<button class="b" data-feature="${esc(a.feature)}" data-level="${l}" aria-pressed="${a.level === l}">${LEVEL[l]}</button>`).join("")}</div>
-      <div class="org-mu">${said}</div>
+      <div><span class="org-seg" role="group" aria-label="Level of ${esc(NAME[a.feature] || a.feature)}">${c.LEVELS.map(l => `<button class="b" data-feature="${esc(a.feature)}" data-level="${l}" aria-pressed="${a.level === l}">${LEVEL[l]}</button>`).join("")}</span></div>
+      <div class="org-mu">${said}${e.answered ? ` · <button class="l" data-replay="${esc(a.feature)}">Replay</button>` : ""}</div>
       <div><select data-budget="${esc(a.feature)}" aria-label="Words of ${esc(a.feature)} an agent reads in a run">${opts.map(n => `<option value="${n}"${n === budget ? " selected" : ""}>${n ? num(n) : "No limit"}</option>`).join("")}</select></div>`;
   };
   return `<div class="org-top"><h3>What agents may do</h3></div>
@@ -78,19 +81,20 @@ function access(c) {
 // ---------- Log (12) ----------
 
 const ACT = { wrote: "Wrote", accepted: "Said yes to", declined: "Said no to", proposed: "Proposed", pasted: "Pasted", gap: "Filed a gap:", refused: "Turned away while paused:", undid: "Undid", level: "Level of", budget: "Budget of", paused: "Paused", resumed: "Resumed", took: "Took", checked: "Showed proof on", finished: "Finished", "handed back": "Handed back", freed: "Gave up", "sent back": "Sent back", closed: "Accepted as done",
-  "brought in": "Brought in", drafted: "Drafted a reply to", "asked to send": "Pressed Send on", "took back": "Took back", changed: "Changed the reply to", "picked up": "Picked up to send:", sent: "Sent", "send failed": "Could not send", "not sent": "Did not send", answered: "Sent by hand:", "no reply": "No reply needed:", "opened again": "Opened again", regretted: "Should not have gone:", tested: "Tested", outward: "Sending through" };
+  "brought in": "Brought in", drafted: "Drafted a reply to", "asked to send": "Pressed Send on", "took back": "Took back", changed: "Changed the reply to", "picked up": "Picked up to send:", sent: "Sent", "send failed": "Could not send", "not sent": "Did not send", answered: "Sent by hand:", "no reply": "No reply needed:", "opened again": "Opened again", regretted: "Should not have gone:", tested: "Tested", outward: "Sending through",
+  "switched on": "Switched on", "switched off": "Switched off", "set when": "Set the time of", ran: "Ran", "could not run": "Could not run", reviewed: "Wrote the review" };
 const FILTERS = [["", "All"], ["agents", "By agents"], ["you", "By you"], ["undone", "Undone"], ["people", "People"], ["knowledge", "Knowledge"], ["about", "About"], ["conversations", "Conversations"], ["work", "Work"]];
 const passes = (l, f) => !f || (f === "agents" ? l.who === "agent" : f === "you" ? l.who === "you" : f === "undone" ? l.undone || l.act === "undid" : l.feature === f);
 
 function log(c) {
   const { esc } = c.S.ctx, d = c.S.data, w = d.week, f = c.S.logf || "";
   const rows = d.log.filter(l => passes(l, f));
-  const what = l => `${ACT[l.act] || esc(l.act)} ${l.key && d.records.some(r => r.key === l.key) ? `<button class="l" data-go="${l.key}">${esc(l.title || l.key)}</button>` : esc(l.title || l.key || "")}`;
-  return `<div class="org-top"><h3>Log</h3><span class="org-mu">Every change to a record, by you or an agent, with its reason. snyvi writes it; nobody edits it.</span></div>
+  const what = l => l.key && d.records.some(r => r.key === l.key) ? `<button class="l" data-go="${l.key}"><span style="color:var(--fg)">${ACT[l.act] || esc(l.act)}</span> ${esc(l.title || l.key)}</button>` : `${ACT[l.act] || esc(l.act)} ${esc(l.title || l.key || "")}`;
+  return `<div class="org-top"><h3>Log</h3><span class="org-mu">Every change to a record, by you or an agent, with its reason. snyvi writes it; nobody edits it.</span>${d.records.some(r => r.kind === "review") ? `<span class="org-u"><button class="l" data-view="review">Read the weekly review</button></span>` : ""}</div>
     <div class="org-fig">${[[w.by_agents, "changes by agents"], [`${w.unchanged} of ${w.answered}`, "proposals used unchanged"], [w.undone, "undone by you"], [w.gaps, "gaps raised"]].map(([n, t]) => `<div class="org-card pad"><b>${n}</b><span class="org-mu">${t} · 7 days</span></div>`).join("")}</div>
     <div class="org-fl">${FILTERS.map(([v, n]) => `<button class="org-tag" data-logf="${v}" aria-pressed="${f === v}">${n}</button>`).join("")}</div>
     <div class="org-card pad"><div class="org-lg"><div class="t">When</div><div class="t">Who</div><div class="t">What</div><div class="t">Why</div><div class="t"></div>
-      ${rows.map(l => `<div class="org-mu">${c.when(l.at)}</div><div>${esc(l.who === "agent" ? l.by || "agent" : l.who)}${l.who !== "agent" && l.by ? ` <span class="org-mu">from ${esc(l.by)}</span>` : ""}</div><div${l.undone ? ' class="x"' : ""}>${what(l)}</div><div class="org-mu">${esc(l.why || "")}</div><div>${l.can_undo ? `<button class="l" data-undo="${l.id}">Undo</button>` : l.undone ? `<span class="org-mu">undone</span>` : ""}</div>`).join("")}
+      ${rows.map(l => `<div class="org-mu">${c.when(l.at)}</div><div><span class="org-tag${l.who === "agent" ? "" : " org-ok"}">${esc(l.who === "agent" ? l.by || "agent" : l.who)}</span>${l.who !== "agent" && l.by && l.by !== "you" ? ` <small>from ${esc(l.by)}</small>` : ""}</div><div${l.undone ? ' class="x"' : ""}>${what(l)}</div><div class="org-mu">${esc(l.why || "")}</div><div>${l.can_undo ? `<button class="l" data-undo="${l.id}">Undo</button>` : l.undone ? `<span class="org-mu">undone</span>` : ""}</div>`).join("")}
     </div>${rows.length ? "" : `<div class="org-mu" style="padding:6px 0">Nothing here yet.</div>`}</div>
     <p class="org-mu">Undo puts a record back to what it said before that line, and is itself a line. A record a line made goes out of the list and is kept. The newest 200 lines are shown.</p>`;
 }
@@ -105,18 +109,18 @@ function proposal(c) {
   const after = p.body.split("\n").map(l => !l.trim() || have.has(l.trim()) ? esc(l) : `<span class="org-ck">${esc(l)}</span>`).join("\n");
   const facts = f => (f || []).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("\n");
   const next = all[(at + 1) % all.length];
-  return `<div class="org-top org-mu"><button class="l" data-view="today">‹ Today</button> · Waiting for your yes<span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-popen="${next.id}">Next ›</button>` : ""}</span></div>
-    <div class="org-top" style="margin-top:8px"><h3>${p.new ? "New: " : "Change: "}${esc(p.title)}</h3></div>
+  return `<div class="org-top org-mu"><span><button class="l" data-view="today">‹ Today</button> · Waiting for your yes</span><span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-popen="${next.id}">Next ›</button>` : ""}</span></div>
+    <div class="org-top"><h3>${p.new ? "New: " : "Change: "}${esc(p.title)}</h3></div>
     <div class="org-mu">${esc(c.HOME_NAME[home] || "Record")} · proposed by ${esc(p.by || "an agent")}, ${c.when(p.created_at)} · its level here is ${LEVEL[level]}</div>
     <div class="org-cols" style="margin-top:6px"><div><div class="org-h">Before</div>
         ${before ? `<div class="org-pre">${esc(`${facts(before.facts)}${before.facts?.length ? "\n\n" : ""}${before.body}`)}</div>` : `<div class="org-em">There is no such record yet.</div>`}
       </div><div><div class="org-h">After${S.pedit ? " · as you change it" : ""}</div>
         ${S.pedit ? `<textarea data-pbody aria-label="The record as it will be written">${esc(p.body)}</textarea>` : `<div class="org-pre">${p.facts ? `${facts(p.facts)}\n\n` : ""}${after}</div>`}
       </div></div>
-    <div class="org-cols"><div><div class="org-h">Why</div><div>${esc(p.why)}</div>
+    <div class="org-cols" style="margin-top:12px"><div class="org-card pad"><div class="org-h" style="margin-top:0">Why</div><div>${esc(p.why)}</div>
         <div class="org-h">It read</div><div>${p.read.length ? p.read.map(k => S.data.records.some(r => r.key === k) ? `<button class="org-tag" data-go="${k}">${esc(c.titleOf(k))}</button>` : `<span class="org-tag">${esc(k)}</span>`).join(" ") : `<span class="org-mu">It named nothing.</span>`}</div>
-      </div><div><div class="org-h">If you say yes</div>
-        <div class="org-mu">${p.new ? `“${esc(p.title)}” is made, as org/${esc(p.key)}.md.` : `org/${esc(p.key)}.md is written whole, as After shows.`} The Log gets one line with Undo, which puts back what it said before. The agent is told your answer in its next brief.</div>
+      </div><div class="org-card pad"><div class="org-h" style="margin-top:0">If you say yes</div>
+        <div>${p.new ? `“${esc(p.title)}” is made, as org/${esc(p.key)}.md.` : `org/${esc(p.key)}.md is written whole, as After shows.`} The Log gets one line with Undo, which puts back what it said before. The agent is told your answer in its next brief.</div>
       </div></div>
     ${S.psay ? `<div class="org-form"><div class="r"><input data-said placeholder="What is wrong with it, in a line" aria-label="What is wrong with it"><button class="b p" data-pno>Send it back</button><button class="b" data-pcancel>Cancel</button></div></div>`
       : `<div class="org-top" style="margin-top:14px"><button class="b p" data-pyes>${S.pedit ? "Yes, with my changes" : "Yes"}</button>${S.pedit ? `<button class="b" data-pcancel>Cancel</button>` : `<button class="b" data-pedit>Change it</button><button class="b" data-psay>Say what is wrong</button><button class="b" data-pno>No</button>`}${p.new ? "" : `<button class="l" data-go="${p.key}">Open the record</button>`}</div>`}
@@ -129,17 +133,17 @@ function gap(c) {
   const S = c.S, { esc } = S.ctx, all = S.data.gaps, at = all.findIndex(g => g.id === S.gid), g = all[at];
   if (!g) return `<div class="org-mu"><button class="l" data-view="knowledge">‹ Knowledge</button></div><div class="org-em" style="margin-top:12px">That gap has been answered.</div>`;
   return `<div class="org-two"><div>
-      <div class="org-top org-mu"><button class="l" data-view="today">‹ Today</button> · Gaps<span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-gopen="${all[(at + 1) % all.length].id}">Next ›</button>` : ""}</span></div>
-      <div class="org-top" style="margin-top:8px"><h3>${esc(g.question)}</h3></div>
+      <div class="org-top org-mu"><span><button class="l" data-view="knowledge">‹ Knowledge</button> · Gaps</span><span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-gopen="${all[(at + 1) % all.length].id}">Next ›</button>` : ""}</span></div>
+      <div class="org-top"><h3>${esc(g.question)}</h3></div>
       <div class="org-mu">Raised by ${esc(g.by || "an agent")} on ${c.when(g.created_at)} · asked ${c.plural(g.asked, "time", "times")}${g.later ? " · you said later" : ""}</div>
       <div class="org-h">Your answer</div>
-      <textarea data-gtext aria-label="Your answer" style="font-family:inherit;font-size:inherit" placeholder="Write it as you would say it to a new helper."></textarea>
+      <textarea data-gtext class="org-ga" aria-label="Your answer" placeholder="Write it as you would say it to a new helper."></textarea>
       <div class="org-mu">It is saved as a Knowledge page in your words, and every agent is told in its next brief.</div>
-      <div class="org-top" style="margin-top:12px"><button class="b p" data-ganswer="page">Save as a page</button><button class="b" data-ganswer="handbook">Always hand these to me</button><button class="b" data-ganswer="later">Later</button></div>
+      <div class="org-top" style="margin-top:12px"><button class="b p" data-ganswer="page">Save as a page</button><button class="b" data-ganswer="handbook">Always hand these to me</button><button class="l" data-ganswer="later">Later</button></div>
       <p class="org-mu">“Always hand these to me” writes a handbook line instead of a page. Agents then stop on this question and hand it to you.</p>
     </div><div class="org-side2">
       <div class="org-h" style="margin-top:0">It will become</div>
-      <div class="org-mu">Knowledge ›</div><input data-gtitle value="${esc(g.question)}" aria-label="The page's title" style="width:100%">
+      <div class="org-mu">Knowledge ›</div><textarea data-gtitle aria-label="The page's title" rows="2" style="min-height:52px;font-family:inherit;font-size:inherit;resize:none">${esc(g.question)}</textarea>
       <div class="org-mu">a new page · written by you</div>
       <div class="org-h">Where the agent looked</div><div>${esc(g.looked || "It did not say.")}</div>
       <div class="org-h">Until you answer</div><div class="org-mu">Agents are told this question waits on you, and not to guess at it.</div>
@@ -153,10 +157,9 @@ function pause(c) {
   const { esc } = c.S.ctx, d = c.S.data;
   if (!d.paused) return "";
   const turned = d.log.filter(l => l.act === "refused" && l.at >= d.paused);
-  return `<div class="org-ban"><div class="org-top"><b>Agents paused</b><span class="org-mu">by you, ${c.when(d.paused)}</span><span class="org-u"><button class="b p" data-pause="0">Resume</button></span></div>
-      <div>Every agent here reads only: no proposals, no changes, no gaps filed. You read, edit, paste, answer and undo as before.</div>
-      ${turned.length ? `<div class="org-h">Turned away while paused · ${turned.length}</div>${turned.slice(0, 5).map(l => `<div class="org-mu">${c.when(l.at)} · ${esc(l.by || "an agent")} would have changed ${esc(l.title || l.key)}</div>`).join("")}` : `<div class="org-mu">Nothing has been turned away since.</div>`}
-      <div class="org-mu">An agent's brief opens with “Paused by the owner. Read only.” It cannot resume itself.</div></div>`;
+  return `<div class="org-h">Held while paused${turned.length ? ` · ${turned.length}` : ""} <span class="org-mu" style="text-transform:none;letter-spacing:0;font-weight:400">since ${c.when(d.paused)}</span></div>
+    <div class="org-card">${turned.slice(0, 8).map(l => `<div class="org-li"><b class="k">Held</b><div>${esc(l.title || l.key)}<small>${esc(l.by || "An agent")} would have changed it · ${c.when(l.at)}</small></div></div>`).join("") || `<div class="org-li"><div class="org-mu">Nothing has been turned away while paused.</div></div>`}
+      <div class="org-li"><div class="org-mu">Every agent here reads only: no proposals, no changes, no gaps filed. Its brief opens with “Paused by the owner. Read only.” and it cannot resume itself. You read, edit, paste, answer and undo as before.</div></div></div>`;
 }
 
 // ---------- the box (24) ----------
@@ -184,7 +187,7 @@ function found(c) {
 /** The switch at the foot of the left side. */
 const swtch = c => `<div class="org-sw" role="group" aria-label="See this screen as you or as an agent"><button data-agent="0" aria-pressed="${!c.S.agent}">You</button><button data-agent="1" aria-pressed="${!!c.S.agent}">Agent</button></div>`;
 
-const SCREEN = { today: "The brief", about: "About", people: "People", knowledge: "Knowledge", work: "Work", conversations: "Conversations", integrations: "Integrations" };
+const SCREEN = { today: "The brief", about: "About", people: "People", knowledge: "Knowledge", work: "Work", conversations: "Conversations", integrations: "Integrations", routines: "Routines" };
 /* The brief's parts, each with its words: a part opens with a line in capitals. */
 function parts(text) {
   const out = []; let cur = null;
@@ -201,7 +204,7 @@ function agent(c) {
   const name = S.key ? c.titleOf(S.key) : SCREEN[S.view] || "The brief";
   const runs = d.reads.map(r => `<div class="org-li"><div>${esc(NAME[r.feature] || r.feature)}<small>${c.plural(r.records, "record", "records")} read · ${num(r.words)}${r.budget ? ` of ${num(r.budget)}` : ""} words · since ${c.when(r.since)}</small></div></div>`).join("");
   return `<div class="org-two"><div>
-      <div class="org-top"><h3>${esc(name)} as an agent reads it</h3><span class="org-mu">${num(words(text))}${brief ? " of about 300" : ""} words</span><span class="org-u"><button class="b" data-agent-copy>Copy</button></span></div>
+      <div class="org-top"><h3>${esc(name)}</h3><span class="org-tag">as an agent reads it</span><span class="org-mu">${num(words(text))} ${brief ? "of about 300" : (() => { const b = (d.budgets.find(([f]) => f === S.view) || [0, 6000])[1]; return b ? `of its ${num(b)}-word budget` : "words"; })()}${brief ? " words" : ""}</span><span class="org-u"><button class="b" data-agent-copy>Copy</button></span></div>
       <div class="org-pre tall" data-agent-text>${esc(text)}</div>
     </div><div class="org-side2">
       ${brief ? `<div class="org-h" style="margin-top:0">Where the words go</div>${parts(text).map(p => `<div class="org-li"><div>${esc(p.head)}</div><span class="org-mu">${p.n}</span></div>`).join("")}
@@ -210,8 +213,8 @@ function agent(c) {
         <div class="org-li"><div>Index<small>one call, one line a record</small></div></div>
         <div class="org-li"><div>Record<small>one call each: the facts, the links, the text</small></div></div>
         <div class="org-li"><div>What changed<small>one call, since a time</small></div></div>` : `<div class="org-h" style="margin-top:0">What this is</div><div class="org-mu">The answer an agent gets when it asks for this, ending in what it may do here. It is the real answer, not a picture of one.</div>`}
-      <div class="org-h">Read in this run</div>${runs || `<div class="org-mu">No panel has read a record since its brief.</div>`}
-      <div class="org-mu" style="margin-top:6px">The budget for each feature is set in <button class="l" data-view="access">Access</button>. Looking here uses up nothing an agent is owed.</div>
+      <div class="org-h">Read by panels since their brief</div>${runs || `<div class="org-mu">No panel has read a record since its brief.</div>`}
+      <div class="org-mu" style="margin-top:6px">The budget for each feature is set in <button class="l" data-view="access">Access</button>. Opening this view costs an agent nothing.</div>
       <div class="org-h">Not shown here</div><div class="org-mu">Key values, another organization, and anything Access hides from agents.</div>
     </div></div>`;
 }

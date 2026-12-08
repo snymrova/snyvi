@@ -60,6 +60,9 @@ pub struct Asker<'a> {
     pub read: &'a [String],
     pub by: &'a str,
     pub pane: &'a str,
+    /// It waits for the reader whatever the table says: a handbook line
+    /// learned from their corrections is never added without a yes.
+    pub wait: bool,
 }
 
 pub fn propose(
@@ -70,8 +73,18 @@ pub fn propose(
     from: &Asker<'_>,
     now: i64,
 ) -> Result<Outcome> {
-    let settled = settle(d)?;
+    let mut settled = settle(d)?;
     let (k, key, title) = (settled.k, settled.key.clone(), settled.title.clone());
+    // A routine or a skill is never an agent's to switch on: a new one is
+    // written off, a change keeps the switch where the reader left it, and
+    // both wait for a yes at any level.
+    let switched = matches!(k.name, "routine" | "skill");
+    if switched {
+        settled.state = read(conn, root, desk, &key)?
+            .map(|w| w.record.state)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| routine::OFF.to_string());
+    }
     if run::paused(conn, desk)? > 0 {
         // Said in the log, so the reader sees on resume what was turned away.
         let turned: i64 = conn.query_row(
@@ -118,7 +131,7 @@ pub fn propose(
             may.name()
         ));
     }
-    if may == access::Level::Do {
+    if may == access::Level::Do && !from.wait && !switched {
         let wrote: i64 = conn.query_row(
             "SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND who = 'agent' AND act = 'wrote' AND at > ?2",
             params![desk, now - 3600],
@@ -353,6 +366,16 @@ pub fn answer_with(
         Some(e) if changed => e.to_string(),
         _ => body,
     };
+    // A rule the reader reworded on the way in is theirs from here on: the
+    // rule's own row says the line the handbook now holds.
+    if changed && kind == "handbook" {
+        if let Some(line) = body.lines().rev().find_map(|l| l.trim().strip_prefix("- ")) {
+            conn.execute(
+                "UPDATE org_rules SET line = ?3 WHERE desk_id = ?1 AND proposal = ?2",
+                params![desk, id, one_line(line, 400)],
+            )?;
+        }
+    }
     let written = if yes {
         let d = Draft {
             kind,

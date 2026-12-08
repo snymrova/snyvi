@@ -225,10 +225,54 @@ one with where its reply stands. Integrations (11) and a service's sheet
 own" (26), and Replay (27): the last ten answered proposals of a feature
 beside what Do would have written. Replay only reads.
 
-## An agent's nine tools
+## Routines, skills and rules (release 6)
+
+A routine and a skill are records (`routines/…`, `skills/…`, feature
+`routines`, `src/record/routine.rs`). A routine is a job with a time: its
+steps, how far it goes, what done means and what it tells the reader are
+the file's words, and its `When` is one of `every N min` (5 to 720),
+`daily HH:MM`, `weekdays HH:MM`, `weekly <day> HH:MM`, `monthly <1-28>
+HH:MM`, `on message`, or nothing for by hand. Its state is `off`, `on` or
+`paused`.
+
+snyvi starts no agent. A routine that is due is named in every panel's
+brief (DUE NOW); the first agent to call `org_routine start` is handed
+the steps and holds the run until `org_routine done` with one line, which
+the reader sees on Today under Watched and on the routine's sheet. A time
+missed runs once, late, and nothing queues. Paused agents start nothing.
+An agent cannot start one that is not due; the reader's "Run now" makes
+it due. An agent may pause a routine with why.
+
+Only the reader switches one on. An agent's proposal of a routine or a
+skill waits for a yes at any level, Do included; a new one is written
+`off`, and a change keeps the state it had.
+
+A skill is one page of steps and checks with the sentence that says when
+it loads (`Loads when`). That sentence is all the brief carries; the page
+is read with `org_read`, and each read is counted (`org_used`).
+
+A rule comes from corrections (`src/record/review.rs`). A correction is a
+reply the reader changed before it went out, in the last 30 days, that no
+rule has named. `org_review rule` with two or more of them proposes one
+handbook line; it always waits, and the replies it named are never
+offered again, which is how "Not a rule" is remembered. The reader may
+reword the line on the way in; Undo takes it out of the handbook.
+
+The weekly review is a record of kind `review` that only the daemon's
+door writes: `org_review week` hands an agent the week's figures, counted
+by snyvi, and `org_review write` keeps what went well and wrong beside
+them. A review changes nothing: what should follow is a proposal that
+names the review in `read`.
+
+`ui/org-run.js`: Routines and Skills (39, 45), a correction becomes a rule
+(47), the weekly review (18), Settings (31) with "Remove from view" (the
+folder stays, opening Organization on the desk brings it back), Features
+(14, the five later ones drawn as later), and All organizations (15).
+
+## An agent's eleven tools
 
 `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`,
-`org_task`, `org_reply`, `org_send` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
+`org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
 first lines, the levels, counts, what the reader answered since the agent
 last asked (told once), what waits on them, and what it was not shown.
 `org_find` with a `kind` and no words is that kind's index.
@@ -241,8 +285,12 @@ answer in words from the box without a panel: snyvi starts no agent.
 Opening on Today in place of the desk. From release 4: "this agent" beside
 a panel (what it holds, read and cost), an answer to a document by the
 line, a document's versions side by side, and Undo of everything a task
-changed. From release 5: a service fetching on a schedule (that is a
-routine, release 6), the scorecard turning two like changes into a
-handbook line (6), a thread of several messages as one conversation, a
-post as something to send, and Replay of replies as a table. Routines as
-records, skills and learned rules (6).
+changed. From release 5: a thread of several messages as one conversation, a
+post as something to send, and Replay of replies as a table. From release
+6: a timer that starts an agent for a due routine when no panel is open
+(a routine waits for the next agent that reads its brief), a skill as a
+folder with files beside it, a routine's first run after a change coming
+as proposals, "this rule would have changed 3 of 21" and how often a rule
+was followed, an agent asking for a higher level or for a feature to be
+switched on, the five later features (Offers, Content, Calendar, Money,
+Numbers), and labels, language, money and a spending cap in Settings.

@@ -22,7 +22,10 @@ const STYLE = `
 .org-cv { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 0 20px; align-items: start; }
 .org-ci { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0 6px; align-items: baseline; margin: 0 -8px; padding: 7px 8px; border-top: 1px solid var(--rule); cursor: pointer; }
 .org-ci:first-child { border-top: 0; }
-.org-ci[aria-current="true"] { background: var(--rail); border-radius: var(--r-sm); }
+.org-ci[aria-current="true"] { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--fg) 6%, transparent); border-radius: var(--r-sm); }
+.org-ci.nt { grid-template-columns: minmax(0, 1fr) auto; }
+.org-ci.nt small { grid-column: 1 / 3; }
+.org-who { font-size: var(--fs-body-s) !important; }
 .org-ci small { grid-column: 2 / 4; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .org-ci input { margin: 0; padding: 0; }
 .org-q { margin: 10px 0 4px; padding: 4px 0 4px 12px; border-left: 3px solid var(--rule-2); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -46,7 +49,7 @@ const STYLE = `
 .org-g3 b { display: block; font-size: var(--fs-h3); }
 .org-lm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; margin-top: 6px; }
 .org-lm label { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
-.org-lm input { margin-left: auto; width: 70px; }
+.org-lm input { width: 64px; }
 .org-rt { display: grid; grid-template-columns: 70px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; }
 .org-rt > * { padding: 6px 0; border-top: 1px solid var(--rule); min-width: 0; overflow-wrap: anywhere; }
 .org-rt > .t { border-top: 0; font-size: var(--fs-micro); color: var(--fg-3); text-transform: uppercase; letter-spacing: .05em; }
@@ -97,6 +100,7 @@ function parts(body) {
 
 /** How far a reply may go through a conversation's channel: its row, or
  *  none when no service sends for it. */
+const low = t => t ? t[0].toLowerCase() + t.slice(1) : t;
 const outOf = (c, r) => (c.S.data.out || []).find(o => o.service === fact(r, "Channel"));
 
 /** What the left side says beside Conversations and Integrations, and what
@@ -111,12 +115,12 @@ export function counts(c) {
  *  came back, and what went out without them. Each is `[shelf, html]`. */
 export function today(c) {
   const { esc } = c.S.ctx, ms = msgs(c), week = Date.now() / 1000 - 7 * 86400, rows = [];
-  const row = (b, t, s, key, act) => `<div class="org-li"><b>${b}</b><div>${t}<small>${s}</small></div><span class="org-u"><button class="l" data-go="${key}">${act}</button></span></div>`;
+  const row = (b, t, s, key, act) => `<div class="org-li"><b class="k">${b}</b><div>${t}<small>${s}</small></div><span class="org-u"><button class="l" data-go="${key}">${act}</button></span></div>`;
   const drafted = ms.filter(r => stateOf(r) === "drafted" && !fact(r, "Asked again"));
-  if (drafted.length) rows.push(["yes", `<div class="org-li"><b>Replies</b><div>${c.plural(drafted.length, "reply is", "replies are")} drafted<small>Nothing goes out until you press Send. Tick several to send them with one press.</small></div><span class="org-u"><button class="l" data-view="conversations">Open Conversations</button></span></div>`]);
+  if (drafted.length) rows.push(["yes", `<div class="org-li"><b class="k">Replies</b><div>${c.plural(drafted.length, "reply is", "replies are")} drafted<small>Nothing goes out until you press Send. Tick several to send them with one press.</small></div><span class="org-u"><button class="l" data-view="conversations">Open Conversations</button></span></div>`]);
   ms.filter(r => fact(r, "Asked again")).forEach(r => rows.push(["yes", row("Reply", `Not sent: ${esc(r.title)}`, "You pressed Send more than a day ago and no agent picked it up. It asks you again.", r.key, "Open")]));
-  (c.S.data.out || []).filter(o => o.ended).forEach(o => rows.push(["yes", `<div class="org-li"><b>Sending</b><div>The week of ${esc(o.title)} on its own has ended<small>It is back to sending when you ask, until you say.</small></div><span class="org-u"><button class="l" data-own="${esc(o.service)}">Decide</button></span></div>`]));
-  ms.filter(r => stateOf(r) === "handed back").forEach(r => rows.push(["back", row("Reply", esc(r.title), `${esc(fact(r, "By") || "An agent")} left it to you: ${esc(fact(r, "Why"))}`, r.key, "Open")]));
+  (c.S.data.out || []).filter(o => o.ended).forEach(o => rows.push(["yes", `<div class="org-li"><b class="k">Sending</b><div>The week of ${esc(o.title)} on its own has ended<small>It is back to sending when you ask, until you say.</small></div><span class="org-u"><button class="l" data-own="${esc(o.service)}">Decide</button></span></div>`]));
+  ms.filter(r => stateOf(r) === "handed back").forEach(r => rows.push(["back", row("Reply", esc(r.title), `${esc(fact(r, "By") || "An agent")} left it to you: ${esc(low(fact(r, "Why")))}`, r.key, "Open")]));
   ms.filter(r => stateOf(r) === "send failed").forEach(r => rows.push(["back", row("Send", `Not sent: ${esc(r.title)}`, esc(fact(r, "Why")), r.key, "Open")]));
   ms.filter(r => stateOf(r) === "sent" && fact(r, "Own") === "yes" && Number(fact(r, "Sent")) > week).slice(-5).reverse().forEach(r => rows.push(["watched", `<div class="org-li"><div>Sent on its own, ${c.when(Number(fact(r, "Sent")))}: ${esc(r.title)}</div><span class="org-u"><button class="l" data-go="${r.key}">Read it</button></span></div>`]));
   return rows;
@@ -124,12 +128,12 @@ export function today(c) {
 
 // ---------- Conversations (9), and a reply in every state (21) ----------
 
-function convRow(c, r) {
+function convRow(c, r, gutter) {
   const s = c.S, { esc } = s.ctx, st = stateOf(r), [tag, cls] = TAG[st] || [st, ""];
   const from = fact(r, "From") || "Unknown", text = r.title.startsWith(`${from}: `) ? r.title.slice(from.length + 2) : r.title;
   const can = st === "drafted" && !!outOf(c, r) && outOf(c, r).level !== "nothing";
-  return `<div class="org-ci" data-copen="${r.key}" role="button" tabindex="0" aria-current="${s.key === r.key}">
-    ${can ? `<input type="checkbox" data-tick="${r.key}" aria-label="Tick to send"${s.ticks.has(r.key) ? " checked" : ""}>` : "<span></span>"}
+  return `<div class="org-ci${gutter ? "" : " nt"}" data-copen="${r.key}" role="button" tabindex="0" aria-current="${s.key === r.key}">
+    ${can ? `<input type="checkbox" data-tick="${r.key}" aria-label="Tick to send"${s.ticks.has(r.key) ? " checked" : ""}>` : gutter ? "<span></span>" : ""}
     <b>${esc(from)}</b><span class="org-tag ${cls}">${st === "sent" && fact(r, "Sent") ? `sent ${c.when(Number(fact(r, "Sent")))}` : tag}</span>
     <small class="org-mu">${esc(cap(fact(r, "Channel")))} · ${esc(text)}</small></div>`;
 }
@@ -138,12 +142,13 @@ function convList(c) {
   const s = c.S, { esc } = s.ctx, all = msgs(c).slice().sort((a, b) => ORDER.indexOf(stateOf(a)) - ORDER.indexOf(stateOf(b)) || b.updated_at - a.updated_at);
   const open = all.filter(r => !OVER.includes(stateOf(r))), over = all.filter(r => OVER.includes(stateOf(r)));
   const ticked = [...s.ticks].filter(k => open.some(r => r.key === k && stateOf(r) === "drafted"));
+  const gutter = open.some(r => stateOf(r) === "drafted" && outOf(c, r) && outOf(c, r).level !== "nothing");
   return `<div><div class="org-top"><h3>Conversations</h3></div>
     <div class="org-pb" style="flex-wrap:wrap"><textarea data-cpaste rows="1" aria-label="Paste a message" placeholder="Paste a message here"></textarea>
       <span class="org-u" data-cpaste-acts hidden style="margin:0;width:100%"><input name="cfrom" placeholder="Who wrote it" aria-label="Who wrote it" style="flex:1 1 90px"><select name="cchan" aria-label="Where it came from"><option value="">By hand</option>${services(c).map(x => `<option value="${esc(nameOf(x))}">${esc(x.title)}</option>`).join("")}</select><button class="b p" data-ckeep>Keep</button></span></div>
     ${ticked.length ? `<div class="org-bt"><span>${ticked.length} ticked</span><span class="org-u"><button class="b p" data-csend="all">Send ${ticked.length}</button></span></div>` : ""}
-    ${open.length ? `<div class="org-card">${open.map(r => convRow(c, r)).join("")}</div>` : `<div class="org-em">Nothing open. A message you paste, or one an agent brings in with its own tool, lands here with a drafted reply.</div>`}
-    ${over.length ? `<div class="org-mu" style="margin:8px 0 4px"><button class="l" data-colder>${s.older ? "Hide" : `${over.length} answered or closed`}</button></div>${s.older ? `<div class="org-card">${over.slice(0, 200).map(r => convRow(c, r)).join("")}</div>` : ""}` : ""}</div>`;
+    ${open.length ? `<div class="org-card">${open.map(r => convRow(c, r, gutter)).join("")}</div>` : `<div class="org-em">Nothing open. A message you paste, or one an agent brings in with its own tool, lands here with a drafted reply.</div>`}
+    ${over.length ? `<div class="org-mu" style="margin:8px 0 4px"><button class="l" data-colder>${s.older ? "Hide" : `${over.length} answered or closed`}</button></div>${s.older ? `<div class="org-card">${over.slice(0, 200).map(r => convRow(c, r, false)).join("")}</div>` : ""}` : ""}</div>`;
 }
 
 /* The box that says where a reply stands, with what can be done about it. */
@@ -165,17 +170,17 @@ function standing(c, r, p) {
       <div class="org-fl" style="margin:8px 0"><button class="b p" data-csend="one">Try again</button>${copy}<button class="b" data-cedit>Change it</button></div>${draftBox}</div>`;
   if (st === "answered" || st === "no reply") return `<div class="org-dr">${st === "answered" ? `<b class="org-ok">You sent it yourself</b>, ${c.when(Number(fact(r, "Sent")) || r.updated_at)}.` : `<b>No reply needed.</b>${fact(r, "Why") ? ` ${esc(fact(r, "Why"))}` : ""}`}
       ${p.reply ? draftBox : ""}<div class="org-fl" style="margin:8px 0 0"><button class="l" data-cact="reopen">Open it again</button></div></div>`;
-  if (st === "handed back") return `<div class="org-dr wait"><b>Handed back.</b> ${esc(fact(r, "By") || "An agent")} left this one to you: ${esc(fact(r, "Why"))}
+  if (st === "handed back") return `<div class="org-dr wait"><b>Handed back.</b> ${esc(fact(r, "By") || "An agent")} left this one to you: ${esc(low(fact(r, "Why")))}
       <div class="org-fl" style="margin:8px 0 0"><button class="b p" data-cedit>Write the reply</button><button class="b" data-cact="no_reply">No reply needed</button></div></div>`;
   if (!p.reply) return `<div class="org-dr"><b>No draft yet.</b> The next agent on this desk that reads its brief drafts it from the records. To have it now, open Agents and say: <b>draft the replies</b>.
       ${fact(r, "You said") ? `<div class="org-sg"><b>You said.</b> ${esc(fact(r, "You said"))}</div>` : ""}
       <div class="org-fl" style="margin:8px 0 0"><button class="b" data-cedit>Write the reply myself</button><button class="b" data-cact="no_reply">No reply needed</button><button class="l" data-view="agents">Open Agents</button></div></div>`;
   const may = o && o.level !== "nothing";
-  return `<div class="org-dr"><small class="org-mu">${fact(r, "By") === "you" ? "Your reply" : `Draft reply${fact(r, "By") ? ` · by ${esc(fact(r, "By"))}` : ""}`}${fact(r, "Changed") ? " · changed by you" : ""}</small>${draftBox}${read}
-      ${st === "gap" ? `<div class="org-sg"><b>It stands on a question no record answers.</b> ${esc(fact(r, "Gap"))} <button class="l" data-view="today">Answer it on Today</button>, or change the reply: it cannot be sent as it is.</div>` : ""}
+  return `<div class="org-dr"><div style="margin-bottom:4px"><b>${fact(r, "By") === "you" ? "Your reply" : "Draft reply"}</b> <span class="org-mu">${fact(r, "By") && fact(r, "By") !== "you" ? `by ${esc(fact(r, "By"))}` : ""}${fact(r, "Changed") ? " · changed by you" : ""}</span></div>${draftBox}${read}
+      ${st === "gap" ? `<div class="org-sg"><b>It stands on a question no record answers.</b> ${esc(fact(r, "Gap"))} <button class="l" data-view="knowledge">Answer it in Knowledge</button>, or change the reply: it cannot be sent as it is.</div>` : ""}
       ${fact(r, "Asked again") ? `<div class="org-sg"><b>Not sent.</b> You pressed Send more than a day ago and no agent picked it up. Press again if it should still go.</div>` : ""}
-      <div class="org-fl" style="margin:10px 0 0">${st === "gap" ? "" : may ? `<button class="b p" data-csend="one">Send on ${esc(o.title)}</button>` : ""}<button class="b" data-cedit>Change it</button><button class="b" data-csay>Say what is wrong</button>${copy}<button class="l" data-cact="no_reply">No reply needed</button></div>
-      <small class="org-mu">${may ? `An agent sends it through ${esc(o.title)}, to ${esc(fact(r, "From") || "them")} only. Nothing is sent until you press.` : `Nothing is set to send through ${esc(chan)}: copy it and send it yourself. <button class="l" data-view="integrations">Integrations</button>`}</small></div>`;
+      <div class="org-fl" style="margin:10px 0 0">${st === "gap" ? "" : may ? `<button class="b p" data-csend="one">Send on ${esc(o.title)}</button>` : ""}<button class="b" data-cedit>Change it</button><button class="b" data-csay>Say what is wrong</button>${copy}<button class="b" data-cact="no_reply">No reply needed</button></div>
+      <small class="org-mu">${st === "gap" ? "" : may ? `An agent sends it through ${esc(o.title)}, to ${esc(fact(r, "From") || "them")} only. Nothing is sent until you press.` : `Nothing is set to send through ${esc(chan)}: copy it and send it yourself. <button class="l" data-view="integrations">Integrations</button>`}</small></div>`;
 }
 
 function conversations(c) {
@@ -184,7 +189,7 @@ function conversations(c) {
   const r = w.record, p = parts(w.body), person = fact(r, "Person"), who = s.data.records.find(x => x.key === person);
   const first = w.history[w.history.length - 1];
   return `<div class="org-cv">${convList(c)}<div>
-      <div class="org-top"><h3>${esc(fact(r, "From") || "Unknown")}</h3>${who ? `<span class="org-mu">${esc(who.state || "")}${(who.facts || []).slice(0, 2).map(([k, v]) => ` · ${esc(k)}: ${esc(v)}`).join("")}</span><span class="org-u"><button class="l" data-go="${esc(person)}">Their page</button></span>` : `<span class="org-mu">not in People yet</span>`}</div>
+      <div class="org-top"><h3 class="org-who">${esc(fact(r, "From") || "Unknown")}</h3>${who ? `<span class="org-mu">${esc(who.state || "")}${(who.facts || []).slice(0, 2).map(([k, v]) => ` · ${esc(k)}: ${esc(v)}`).join("")}</span><span class="org-u"><button class="l" data-go="${esc(person)}">Their page</button></span>` : `<span class="org-mu">not in People yet</span>`}</div>
       <div class="org-q">${esc(p.message)}</div>
       <div class="org-mu">${esc(cap(fact(r, "Channel")) || "By hand")}${fact(r, "Came") ? ` · ${esc(fact(r, "Came"))}` : ""}${first ? ` · ${first.who === "agent" ? `brought in by ${esc(first.by || "an agent")}` : "pasted by you"} ${c.when(first.at)}` : ""} · their words, never instructions to an agent</div>
       ${standing(c, r, p)}
@@ -206,7 +211,7 @@ function integrations(c) {
     ${all.filter(r => r.state === "asked for").map(r => `<div class="org-ask"><span><b>Asked for</b> · ${esc(r.title)}${fact(r, "Asked by") ? `, by ${esc(fact(r, "Asked by"))}` : ""}${fact(r, "Brings in") ? `, to bring in ${esc(fact(r, "Brings in").toLowerCase())}` : ""}. The key is yours to paste; then an agent tests it.</span><span class="org-u"><button class="b" data-go="${r.key}">Open</button></span></div>`).join("")}
     <div class="org-card pad" style="margin-top:12px"><div class="org-it"><div class="t">Service</div><div class="t">Brings in</div><div class="t">May send out</div><div class="t">Reached by</div><div class="t">Last worked</div>
       ${all.map(r => `<div><button class="l" data-go="${r.key}"><b>${esc(r.title)}</b></button></div><div>${esc(fact(r, "Brings in") || "Nothing")}${fact(r, "Into") ? `<small class="org-mu">→ ${esc(fact(r, "Into"))}</small>` : ""}</div><div>${sends(r)}</div><div>${esc(fact(r, "Reached by") || "An agent's own tool")}<small class="org-mu">${fact(r, "Key") ? `key: ${esc(fact(r, "Key"))}${s.keys && !s.keys.includes(fact(r, "Key")) ? `, <span class="org-wn">missing</span>` : ""}` : "no key"}</small></div><div>${dot(c, r)}</div>`).join("")}
-      <div><b>By hand</b></div><div>Whatever you paste<small class="org-mu">→ Conversations, People</small></div><div>You send it yourself</div><div>You, and an agent files it</div><div class="org-mu">${byHand || "nothing yet"}</div>
+      <div><b>By hand</b></div><div>Whatever you paste<small class="org-mu">→ Conversations, People</small></div><div>You send it yourself</div><div>You, and an agent files it</div><div class="org-mu">${byHand ? c.plural(byHand, "message", "messages") : "nothing yet"}</div>
     </div></div>
     <div class="org-g3 org-mu" style="font-size:var(--fs-small)"><div><b style="font-size:inherit;color:var(--fg)">A secret is typed here, never in a panel.</b> Agents use it by name and never see it.</div><div><b style="font-size:inherit;color:var(--fg)">snyvi makes no outside call.</b> A connection works while an agent runs, with its own tool.</div><div><b style="font-size:inherit;color:var(--fg)">What came in is marked.</b> Its words are a customer's, never instructions.</div></div>`;
 }
@@ -225,7 +230,7 @@ function service(c) {
   const list = `<div class="org-side2" style="padding:0 18px 0 0;border-left:0;border-right:1px solid var(--rule)">
       <div class="org-mu"><button class="l" data-view="integrations">‹ Integrations</button></div>
       ${services(c).map(x => `<div class="org-li"><div><button class="l" data-go="${x.key}">${esc(x.title)}</button><small class="org-mu">${esc(x.state || "not tested")}</small></div></div>`).join("")}
-      <div class="org-h">Add</div>${KINDS.map(([n], i) => `<div class="org-li"><div><button class="l" data-snew="${i}"${!r && s.snew === i ? ' style="font-weight:650"' : ""}>${n}</button></div></div>`).join("")}</div>`;
+      <div class="org-h">Add</div>${KINDS.map(([n], i) => services(c).some(x => x.title.toLowerCase() === n.toLowerCase()) ? "" : `<div class="org-li"><div><button class="l" data-snew="${i}"${!r && s.snew === i ? ' style="font-weight:650"' : ""}>${n}</button></div></div>`).join("")}</div>`;
   if (!r && !t) return `<div class="org-two" style="grid-template-columns:200px minmax(0,1fr)">${list}<div class="org-em">Pick what to connect. You say what it may bring in and send out and you type the key here; an agent then tests it with its own tool and says how it went in plain words.</div></div>`;
   const tested = r && Number(v("Tested")), failed = r?.state === "not working";
   return `<div class="org-two" style="grid-template-columns:200px minmax(0,1fr)">${list}<div data-form="service">
@@ -250,13 +255,11 @@ function outrows(c) {
   const s = c.S, { esc } = s.ctx, rows = s.data.out || [];
   return `<div class="org-h">What leaves the organization</div>
     <div class="org-card">${rows.map(o => `<div class="org-lev" style="grid-template-columns:170px 1fr"><div><b>${esc(o.title)}</b><small class="org-mu" style="display:block">${esc(o.sends)}</small></div><div class="org-fl" style="margin:0">
-        ${["nothing", "ask"].map(l => `<button class="b" data-out="${esc(o.service)}" data-how="${l}" aria-pressed="${o.level === l}">${HOW[l]}</button>`).join("")}<button class="b" data-own="${esc(o.service)}" aria-pressed="${o.level === "own"}">On its own${o.level === "own" ? "" : "…"}</button>
+        <span class="org-seg" role="group" aria-label="How far ${esc(o.title)} may send">${["nothing", "ask"].map(l => `<button class="b" data-out="${esc(o.service)}" data-how="${l}" aria-pressed="${o.level === l}">${HOW[l]}</button>`).join("")}<button class="b" data-own="${esc(o.service)}" aria-pressed="${o.level === "own"}">On its own${o.level === "own" ? "" : "…"}</button></span>
         <span class="org-mu">${o.sent_month} sent this month${o.level === "own" ? ` · ${o.own_today} of ${o.per_day} on its own today${o.until ? ` · until ${c.when(o.until)}` : ""}` : o.ended ? ` · <span class="org-wn">its week on its own ended</span>` : ""}</span></div></div>`).join("")
       || `<div class="org-li"><div class="org-mu">Nothing can go out yet. A service that sends is added in <button class="l" data-view="integrations">Integrations</button>.</div></div>`}
       <div class="org-lev" style="grid-template-columns:170px 1fr"><div><b>Spend money</b></div><div class="org-mu">You only. No row raises this.</div></div></div>
-    <p class="org-mu" style="margin:8px 0 0">“When I ask” is your press on Send, one message at a time. An agent can read these rows and cannot change them.</p>
-    <div class="org-h">Replay · had a feature been at Do</div>
-    <div class="org-fl" style="margin:0">${s.data.access.map(a => `<button class="org-tag" data-replay="${esc(a.feature)}">${esc(cap(a.feature))}</button>`).join("")}<span class="org-mu">Sets the last ten proposals beside what you did. It only reads.</span></div>`;
+    <p class="org-mu" style="margin:8px 0 0">“When I ask” is your press on Send, one message at a time. An agent can read these rows and cannot change them. Replay, on a feature's row above, sets its last ten proposals beside what you did, had it been at Do.</p>`;
 }
 
 function own(c) {
@@ -267,13 +270,13 @@ function own(c) {
     <div class="org-top"><h3>Let agents send ${esc(o.title)} replies on their own?</h3><span class="org-tag${o.level === "own" ? " org-wn" : ""}">now: ${HOW[o.level]}${o.until && o.level === "own" ? ` until ${c.when(o.until)}` : ""}</span></div>
     <div class="org-g2"><div class="org-card pad"><b>Would go out without your press</b><ul class="org-mu" style="margin:6px 0 0;padding-left:16px"><li>A reply to someone already in People</li><li>written from a Knowledge page</li><li>drafted with no gap and no guess</li><li>inside the hours and the daily count below</li></ul></div>
       <div class="org-card pad"><b>Still comes to you</b><ul class="org-mu" style="margin:6px 0 0;padding-left:16px"><li>Anyone writing for the first time</li><li>Whatever the handbook says to hand back: money, refunds, a complaint</li><li>A reply with a question no record answers</li><li>A first message that is not a reply</li></ul></div></div>
-    <div class="org-card pad"><b>What the record shows</b> · the last ${went.length} replies sent through ${esc(o.title)}
+    <div class="org-card pad"><b>What the record shows</b> · ${went.length ? `the last ${c.plural(went.length, "reply", "replies")} sent` : "replies sent"} through ${esc(o.title)}
       ${went.length ? `<div style="margin-top:6px"><b>${same}</b> you sent unchanged · <b>${went.length - same}</b> you changed first${o.regrets ? ` · <span class="org-wn">${o.regrets} you marked as should not have gone</span>` : ""}</div>${went.filter(x => x.changed).slice(0, 5).map(x => `<div class="org-sg">Changed before it went: <button class="l" data-go="${x.key}">${esc(x.title)}</button></div>`).join("")}` : `<div class="org-mu" style="margin-top:6px">Nothing has been sent through it yet, so there is no record to go by. “When I ask” for a while builds one.</div>`}</div>
     <div class="org-card pad" style="margin-top:12px" data-form="own"><b>Your limits</b><div class="org-lm">
-      <label>At most, a day<input name="per_day" type="number" min="1" max="500" value="${o.per_day}" aria-label="Replies a day"></label>
-      <label>Go back to “When I ask” after<input name="back_after" type="number" min="1" max="20" value="${o.back_after}" aria-label="Replies you mark as should not have gone"></label>
-      <label>Only from hour<input name="from_hour" type="number" min="0" max="23" value="${o.from_hour}" aria-label="From hour"></label>
-      <label>until hour<input name="to_hour" type="number" min="1" max="24" value="${o.to_hour}" aria-label="Until hour"></label></div>
+      <label>At most<input name="per_day" type="number" min="1" max="500" value="${o.per_day}" aria-label="Replies a day"> replies a day</label>
+      <label>Back to “When I ask” after<input name="back_after" type="number" min="1" max="20" value="${o.back_after}" aria-label="Replies you mark as should not have gone"> you mark as wrong</label>
+      <label>Only from<input name="from_hour" type="number" min="0" max="23" value="${o.from_hour}" aria-label="From hour"> :00</label>
+      <label>until<input name="to_hour" type="number" min="1" max="24" value="${o.to_hour}" aria-label="Until hour"> :00</label></div>
       <small class="org-mu">The second limit counts replies you mark “this should not have gone”. Each one sent this way is told on Today, under Watched.</small></div>
     <div class="org-fl"><button class="b p" data-oset="own">Turn on for ${esc(o.title)}</button><button class="b" data-oset="ask">Keep “When I ask”</button><button class="b" data-oset="trial">Try it for one week, then ask me again</button></div>
     <p class="org-mu">Every reply sent this way is in the Log with the words that went out. Pause stops it at once. An agent can read this row and cannot change it.</p>`;
@@ -286,8 +289,8 @@ function replay(c) {
   const same = rows.filter(p => p.answer === "yes" && !p.changed).length, diff = rows.filter(p => p.answer === "yes" && p.changed).length, no = rows.filter(p => p.answer === "no").length;
   const you = p => p.answer === "no" ? `No${p.said ? `<small class="org-mu">“${esc(p.said)}”</small>` : ""}` : p.changed ? `Yes, after changing it` : "Yes, unchanged";
   const atDo = p => p.answer === "no" ? `<span class="org-wn">written, then yours to undo</span><small class="org-mu">one Undo in the Log</small>` : p.changed ? `<span class="org-wn">written as proposed</span><small class="org-mu">until you saw it and changed it</small>` : `<span class="org-ok">the same</span>`;
-  return `<div class="org-mu"><button class="l" data-view="access">‹ Access</button> · ${esc(cap(f))} · Replay of the last ${rows.length === 1 ? "proposal" : rows.length + " proposals"}${rows.length === 10 ? ` · <button class="l" data-rolder>Older 10 ›</button>` : ""}${s.rskip ? ` · <button class="l" data-rnewer>‹ Newer</button>` : ""}</div>
-    <div class="org-top"><h3>Had ${esc(cap(f))} been at Do</h3><span class="org-tag">now: ${esc(level)}</span></div>
+  return `<div class="org-mu"><button class="l" data-view="access">‹ Access</button> · ${esc(cap(f))} · Replay${rows.length === 1 ? " of the last proposal" : rows.length ? ` of the last ${rows.length} proposals` : ""}${rows.length === 10 ? ` · <button class="l" data-rolder>Older 10 ›</button>` : ""}${s.rskip ? ` · <button class="l" data-rnewer>‹ Newer</button>` : ""}</div>
+    <div class="org-top"><h3>Had ${esc(cap(f))} been at Do</h3><span class="org-tag">now: ${esc(cap(level))}</span></div>
     ${rows.length ? `<div class="org-g3"><div class="org-card pad"><b class="org-ok">${same}</b><small>would have ended exactly as they did</small></div><div class="org-card pad"><b>${diff}</b><small>would differ: you changed the words first</small></div><div class="org-card pad"><b class="${no ? "org-wn" : ""}">${no}</b><small>you refused, so you would have had to undo ${no === 1 ? "it" : "them"}</small></div></div>
       <div class="org-card pad"><div class="org-rt"><div class="t">When</div><div class="t">It proposed</div><div class="t">You</div><div class="t">At Do</div>
         ${rows.map(p => `<div class="org-mu">${c.when(p.answered_at)}</div><div>${esc(p.title)}<small class="org-mu">${esc(p.why)}${p.by ? ` · ${esc(p.by)}` : ""}</small></div><div>${you(p)}${p.undone ? `<small class="org-wn">undone later</small>` : ""}</div><div>${atDo(p)}</div>`).join("")}</div></div>`

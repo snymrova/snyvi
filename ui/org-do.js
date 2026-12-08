@@ -38,14 +38,20 @@ const STYLE = `
 .org-nt.done > :nth-child(2) { color: var(--fg-3); text-decoration: line-through; }
 .org-dl { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 0 20px; align-items: start; }
 .org-dl .org-li { cursor: pointer; }
-.org-dl .org-li[aria-current="true"] { margin: 0 -14px; padding: 7px 14px; background: var(--rail); }
+.org-dl .org-li[aria-current="true"] { margin: 0 -14px; padding: 7px 14px; box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--fg) 6%, transparent); }
 .org-doc { padding: 14px 18px; border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--bg-raise); min-width: 0; overflow: auto; }
 .org-doc .prose { font-size: var(--fs-body-s); }
 .org-doc .doc-title { font-size: var(--fs-h3); }
-.org-doc .doc-gate { display: none; }
+.org-doc :is(.doc-gate, .doc-sub, .anchor) { display: none; }
+.org-hb { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 8%, var(--bg-raise)); }
+.org-hb .org-fl { margin: 8px 0 0; }
+.org-peek small, .org-peek .org-mu { color: var(--fg-3); font-size: var(--fs-small); }
+.org-peek h3 { margin: 0; font-size: var(--fs-h3); font-weight: 650; }
+.org-nt .org-fl { grid-column: 2 / 4; margin: 4px 0 0; gap: 6px 14px; }
+:root[data-orgag] #rail > * { visibility: hidden; }
 .org-lb.ag { inset: 0 auto 0 0; width: 190px; grid-template-columns: minmax(0, 1fr); }
 .org-lb.ag > .org-main { display: none; }
-.org-edge { position: fixed; top: 0; right: 0; bottom: 0; width: 38px; z-index: var(--z-dialog); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 44px 0 8px; background: linear-gradient(var(--rail), var(--rail)), var(--bg); border-left: 1px solid var(--rule); font-size: var(--fs-small); }
+.org-edge { position: fixed; top: 0; right: 0; bottom: 0; width: 38px; z-index: var(--z-dialog); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 44px 0 8px; background: var(--bg); border-left: 1px solid var(--rule); font-size: var(--fs-small); }
 .org-edge button { width: 30px; padding: 8px 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--fg-2); font: inherit; cursor: pointer; writing-mode: vertical-rl; white-space: nowrap; }
 .org-edge button:hover, .org-edge button[aria-pressed="true"] { background: var(--bg-raise); box-shadow: 0 0 0 1px var(--rule); }
 .org-edge b { color: var(--warn); font-weight: 600; }
@@ -125,7 +131,7 @@ const passes = (r, f) => !f || (f === "mine" ? fact(r, "Holder") === "you" : f =
 
 function taskRow(c, r, body) {
   const { esc } = c.S.ctx;
-  return `<div class="org-li"><div><button class="l" data-go="${r.key}">${esc(r.title)}</button>${fact(r, "Due") ? ` <small style="display:inline">· due ${esc(fact(r, "Due"))}</small>` : ""}
+  return `<div class="org-li"><div><button class="l t" data-go="${r.key}">${esc(r.title)}</button>${fact(r, "Due") ? ` <small style="display:inline">· due ${esc(fact(r, "Due"))}</small>` : ""}
     ${body ? `<small class="org-dm">Done means: ${esc(body)}</small>` : ""}${c.waitingFor(r.key).length ? '<small class="org-wn">a change waits</small>' : ""}</div><span class="org-u">${holder(c, r)}</span></div>`;
 }
 
@@ -137,7 +143,7 @@ function work(c) {
   if (s.tab === "notes") return `${head}<span class="org-mu">${notesLine(c)}</span></div>${notes(c, false)}`;
   const mine = k => ts.filter(r => fact(r, "Goal") === k && (s.wf ? passes(r, s.wf) && openTask(r) : true));
   const first = k => { const m = (s.data.means || []).find(x => x[0] === k); return m && m[1] ? `${m[1]}${m[2] > 1 ? ` · and ${m[2] - 1} more` : ""}` : ""; };
-  const group = (g, rows) => `<div class="org-goal org-card"><div class="org-top">${g ? `<button class="l" data-go="${g.key}"><b>${esc(g.title)}</b></button>${g.state ? `<span class="org-tag">${esc(g.state)}</span>` : ""}<span class="org-mu">${rows.filter(r => !openTask(r)).length} of ${rows.length} done</span>` : `<b>No goal</b>`}</div>
+  const group = (g, rows) => `<div class="org-goal org-card"><div class="org-top">${g ? `<button class="l t" data-go="${g.key}"><b>${esc(g.title)}</b></button>${g.state ? `<span class="org-tag">${esc(g.state)}</span>` : ""}<span class="org-mu">${rows.filter(r => !openTask(r)).length} of ${rows.length} done</span>` : `<b>No goal</b>`}</div>
     ${rows.map(r => taskRow(c, r, first(r.key))).join("") || `<div class="org-li"><div class="org-mu">No task${s.wf ? " matches" : " yet"}.</div></div>`}
     ${g ? s.data.proposals.filter(p => p.kind === "task" && p.new && (p.facts || []).some(([k, v]) => k === "Goal" && v === g.key)).map(c.propRow).join("") : ""}</div>`;
   const loose = mine("").concat(ts.filter(r => fact(r, "Goal") && !gs.some(g => g.key === fact(r, "Goal")) && (s.wf ? passes(r, s.wf) && openTask(r) : true)));
@@ -153,12 +159,12 @@ function work(c) {
 
 const taskForm = c => `<div class="org-form" data-form="task"><div class="r"><input name="title" placeholder="The task, in a line" aria-label="The task">
     <select name="goal" aria-label="Its goal" style="flex:0 1 220px"><option value="">No goal</option>${goals(c).map(g => `<option value="${g.key}">${c.S.ctx.esc(g.title)}</option>`).join("")}</select></div>
-  <textarea name="means" style="min-height:70px;font-family:inherit" aria-label="Done means, one a line" placeholder="Done means, one a line: what someone can look at to see it is done"></textarea>
+  <textarea name="means" style="min-height:70px;font-family:inherit" aria-label="Done means, one per line" placeholder="Done means, one per line: what someone can look at to see it is done"></textarea>
   <div class="org-top"><button class="b p" data-tsave>Add</button><button class="b" data-cancel>Cancel</button><span class="org-mu">Nobody holds a new task. An agent may take it, or you do.</span></div></div>`;
 
 // ---------- Notes (41), and the same list peeked (43) ----------
 
-const notesLine = c => { const n = c.S.notes; return `${n.filter(x => !x.done && !x.suggested_by).length} open · ${n.filter(toCheck).length} to check · ${n.filter(x => x.suggested_by).length} suggested`; };
+const notesLine = c => { const n = c.S.notes; return [[n.filter(x => !x.done && !x.suggested_by).length, "open"], [n.filter(toCheck).length, "to check"], [n.filter(x => x.suggested_by).length, "suggested"]].filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(" · ") || "none open"; };
 
 function noteRow(c, x, small) {
   const { esc } = c.S.ctx;
@@ -167,17 +173,17 @@ function noteRow(c, x, small) {
   const by = x.suggested_by ? `by ${esc(x.suggested_by)} · not a note until you keep it`
     : toCheck(x) ? `${esc(x.done_by)} says it is done${x.done_commit ? ` · ${esc(x.done_commit)}` : ""}`
     : x.stage ? `${esc(x.stage_by || "an agent")}${x.stage_panel ? ` in ${esc(x.stage_panel)}` : ""}${x.stage === "planned" ? x.ok_at ? " · you approved the plan" : " · the plan waits for your yes" : ""}` : x.done ? "" : "nobody holds it";
-  const acts = x.suggested_by ? `<button class="l" data-nkeep="${x.id}">Keep</button> · <button class="l" data-ngone="${x.id}">Dismiss</button>`
-    : toCheck(x) ? `<button class="l" data-nworks="${x.id}">Tick</button> · <button class="l" data-nbroken="${x.id}">Not right</button>`
-    : x.done ? "" : `${x.stage_doc ? `<button class="l" data-dopen="${esc(x.stage_doc)}">${small ? "Peek" : "Open"} the plan</button> · ` : ""}${small ? "" : `<button class="l" data-ntask="${x.id}">Task</button> · `}<button class="l" data-ntick="${x.id}">Tick</button>`;
+  const acts = x.suggested_by ? `<button class="b sm" data-nkeep="${x.id}">Keep</button><button class="l" data-ngone="${x.id}">Dismiss</button>`
+    : toCheck(x) ? `<button class="b p sm" data-nworks="${x.id}">Tick</button><button class="b sm" data-nbroken="${x.id}">Not right</button>`
+    : x.done ? "" : `${x.stage_doc ? `<button class="l" data-dopen="${esc(x.stage_doc)}">${small ? "Peek" : "Open"} the plan</button>` : ""}${small ? "" : `<button class="l" data-ntask="${x.id}">Task</button>`}<button class="l" data-ntick="${x.id}">Tick</button>`;
   return `<div class="org-nt${x.done && !toCheck(x) ? " done" : ""}"><span class="org-mu">${x.suggested_by ? "new" : `#${x.id}`}</span><div>${esc(x.text)}</div><span class="org-u"><span class="org-tag ${cls}">${tag}</span></span>
-    <small>${by}${by && acts ? " · " : ""}${acts}</small>
+    ${by ? `<small>${by}</small>` : ""}${acts ? `<div class="org-fl">${acts}</div>` : ""}
     ${c.S.nsay === x.id ? `<small><span class="org-form" style="margin:4px 0 0"><span class="r"><input data-nsay placeholder="What is still wrong? The next agent reads it." aria-label="What is still wrong"><button class="b" data-nsend="${x.id}">Send back</button></span></span></small>` : ""}</div>`;
 }
 
 function notes(c, small) {
   const s = c.S, f = small ? "open" : s.nf || "open";
-  const rows = s.notes.filter(x => f === "all" || (f === "done" ? x.done && !toCheck(x) : openNote(x)));
+  const rows = s.notes.filter(x => f === "all" || (f === "done" ? x.done && !toCheck(x) : openNote(x))).sort((a, b) => toCheck(b) - toCheck(a));
   return `${small ? "" : `<div class="org-fl">${[["open", "Open"], ["done", "Done"], ["all", "All"]].map(([v, n]) => `<button class="org-tag" data-nf="${v}" aria-pressed="${f === v}">${n}</button>`).join("")}</div>`}
     <div class="org-form" data-form="note" style="margin:${small ? "10px" : "0"} 0 10px"><div class="r"><input name="note" placeholder="Write a note: what you want done, in your own words…" aria-label="A note"><button class="b" data-nadd>Add</button></div></div>
     ${rows.length ? `<div class="org-card">${rows.map(x => noteRow(c, x, small)).join("")}</div>` : `<div class="org-em">${f === "done" ? "Nothing ticked yet." : "No notes. A note is the quickest way to give work: an agent reads every one and acts on none until you give it one."}</div>`}
@@ -195,7 +201,7 @@ function task(c) {
   const rest = w.body.split("\n").filter(l => !/^\s*[-*] \[[ xX!]\] /.test(l) && !/^#+\s*done means\s*$/i.test(l.trim())).join("\n").trim();
   const note = fact(r, "Note");
   const acts = st === "done" ? `<button class="b" data-tact="back">Open it again</button>`
-    : `${st === "handed back" || st === "to check" || fact(r, "You said") ? `<button class="b" data-tact="back">Say what is wrong</button>` : ""}<button class="b${st === "to check" ? " p" : ""}" data-tact="accept">Accept as done</button>${h === "you" ? "" : `<button class="b" data-tact="take">Take it over</button>`}${h ? `<button class="b" data-tact="free">Give it up</button>` : ""}`;
+    : `${st === "handed back" || st === "to check" || fact(r, "You said") ? `<button class="b${st === "handed back" ? " p" : ""}" data-tact="back">Say what is wrong</button>` : ""}<button class="b${st === "to check" ? " p" : ""}" data-tact="accept">Accept as done</button>${h === "you" ? "" : `<button class="b" data-tact="take">Take it over</button>`}${h ? `<button class="b" data-tact="free">Give it up</button>` : ""}`;
   return `<div class="org-two"><div>
       <div class="org-mu"><button class="l" data-view="work">‹ Work</button>${g ? ` · Goal: <button class="l" data-go="${esc(g)}">${esc(c.titleOf(g))}</button>` : ""}</div>
       <div class="org-top"><h3>${esc(r.title)}</h3><span class="org-tag${st === "handed back" || st === "to check" ? " org-wn" : st === "done" ? " org-ok" : ""}">${esc(st === "to check" ? "check it" : st)}</span><span class="org-u"><button class="l" data-edit>Edit</button></span></div>
@@ -204,9 +210,9 @@ function task(c) {
       <div class="org-h">Done means</div>
       ${ls.length ? `<div class="org-card">${ls.map(l => `<div class="org-ln"><i class="${MARK[l.mark][1]}">${MARK[l.mark][0]}</i><div>${esc(l.text)}</div>${l.proof ? `<small>${l.mark === "unmet" ? "not met" : "proof"}: ${esc(l.proof)}</small>` : ""}</div>`).join("")}</div>`
         : `<div class="org-em">No line says what done means. Edit the task and add one a line, as “- [ ] six lessons named”, so whoever holds it knows when to stop.</div>`}
-      ${fact(r, "Handed back") ? `<div class="org-sg"><b>Handed back.</b> ${esc(fact(r, "Handed back"))}</div>` : ""}
+      ${fact(r, "Handed back") && st === "handed back" ? `<div class="org-hb"><b>Handed back.</b> ${esc(fact(r, "Handed back"))}${s.tsay ? "" : `<div class="org-fl">${acts}</div>`}</div>` : fact(r, "Handed back") ? `<div class="org-sg"><b>Handed back.</b> ${esc(fact(r, "Handed back"))}</div>` : ""}
       ${fact(r, "You said") ? `<div class="org-sg"><b>You said.</b> ${esc(fact(r, "You said"))}</div>` : ""}
-      ${s.tsay ? `<div class="org-form"><div class="r"><input data-tsay placeholder="What is still wrong, or what it should know" aria-label="What is still wrong"><button class="b p" data-tact="send">Send it back</button><button class="b" data-cancel>Cancel</button></div></div>` : `<div class="org-fl">${acts}</div>`}
+      ${s.tsay ? `<div class="org-form"><div class="r"><input data-tsay placeholder="What is still wrong, or what it should know" aria-label="What is still wrong"><button class="b p" data-tact="send">Send it back</button><button class="b" data-cancel>Cancel</button></div></div>` : st === "handed back" && fact(r, "Handed back") ? "" : `<div class="org-fl">${acts}</div>`}
       <div class="org-mu">You can accept a task with a line unmet. The Log then says you did, and which line.</div>
       ${rest ? c.md(rest, "") : ""}${c.proposed(r.key, w.body)}`}
       <div class="org-h">History</div>${c.history(w)}
@@ -233,7 +239,7 @@ const hashes = ns => `${ns.length > 1 ? "notes" : "note"} ${ns.map(n => `#${n.id
 function docRows(c) {
   const s = c.S, { esc } = s.ctx, q = (s.dq || "").toLowerCase();
   const rows = s.docs.filter(x => (s.docf === "new" ? x.unread : s.docf === "yes" ? waits(planOf(c, x.id)) : true) && (!q || x.title.toLowerCase().includes(q)));
-  return rows.map(x => { const ns = planOf(c, x.id); return `<div class="org-li" data-dopen="${x.id}" role="button" tabindex="0" aria-current="${s.doc?.id === x.id}"><div>${x.unread ? '<b class="org-wn">new</b> ' : ""}${esc(x.title)}<small>${c.when(x.received_at)}${ns.length ? ` · answers ${hashes(ns)}${waits(ns) ? " · your yes" : ns.some(n => n.ok_at) ? " · approved" : ""}` : ""}</small></div></div>`; }).join("");
+  return rows.map(x => { const ns = planOf(c, x.id); return `<div class="org-li" data-dopen="${x.id}" role="button" tabindex="0" aria-current="${s.doc?.id === x.id}"><div>${esc(x.title)}<small>${c.when(x.received_at)}${ns.length ? ` · answers ${hashes(ns)}` : ""}</small></div><span class="org-u">${waits(ns) ? '<span class="org-tag org-wn">your yes</span>' : x.unread ? '<span class="org-tag org-wn">new</span>' : ns.some(n => n.ok_at) ? '<span class="org-tag org-ok">approved</span>' : '<span class="org-tag">read</span>'}</span></div>`; }).join("");
 }
 
 function reader(c, small) {
@@ -242,7 +248,7 @@ function reader(c, small) {
   const ns = planOf(c, d.id), planned = ns.filter(n => n.stage === "planned");
   return `<div class="org-mu">${c.when(d.doc.received_at)}${d.doc.sender ? ` · from ${esc(d.doc.sender)}` : ""}${ns.length ? ` · answers your ${hashes(ns)}` : ""}
       <span style="float:right"><button class="l" data-dfull="${d.id}">Open fully</button>${small ? ` · <button class="l" data-peek="">Close</button>` : ""}</span></div>
-    ${planned.length ? `<div class="org-fl">${!waits(ns) ? `<span class="org-ok">You approved this plan.</span> <button class="l" data-dok="${d.id}" data-undo="1">Take it back</button>` : `<button class="b p" data-dok="${d.id}">Approve the plan</button><span class="org-mu">Its panel is told. To say what is wrong, say it in that panel.</span>`}</div>` : ""}
+    ${planned.length ? `<div class="org-fl">${!waits(ns) ? `<span class="org-ok">You approved this plan.</span> <button class="l" data-dok="${d.id}" data-undo="1">Take it back</button>` : `<button class="b p" data-dok="${d.id}">Approve the plan</button><span class="org-mu">Approving tells its panel. To say what is wrong, say it in that panel.</span>`}</div>` : ""}
     <div class="org-doc">${d.html}</div>`;
 }
 
@@ -282,6 +288,7 @@ export function enter(c) {
   root.style.setProperty("--side-c", "190px");
   root.style.setProperty("--rail-w", "38px");
   delete root.dataset.rail;
+  root.dataset.orgag = "1";
   s.el.classList.add("ag"); s.el.setAttribute("aria-modal", "false");
   s.peek = ""; s.card = null;
   // A document one of this desk's panels sent rises as a card for a few
@@ -306,6 +313,7 @@ export function leave(s) {
   const put = (name, v) => v ? root.style.setProperty(name, v) : root.style.removeProperty(name);
   put("--side-c", s.ag.side); put("--rail-w", s.ag.rail);
   if (s.ag.on === undefined) delete root.dataset.rail; else root.dataset.rail = s.ag.on;
+  delete root.dataset.orgag;
   s.ag = null;
   s.el.classList.remove("ag");
   window.removeEventListener("snyvi-doc", s.sent);
@@ -388,7 +396,13 @@ export async function click(c, b) {
   } else if (ds.dok) { await raw(c, `/api/desks/${desk}/plans/${encodeURIComponent(ds.dok)}/approve`, { undo: ds.undo === "1" }); await reload(); }
   else if (ds.dfull) { const id = ds.dfull; c.close(); s.ctx.openDoc?.(id); }
   else if (ds.dback !== undefined) { s.doc = null; c.draw(); }
-  else if (ds.peek !== undefined) { s.peek = s.peek === ds.peek ? "" : ds.peek; if (!s.peek || s.peek === "notes") s.doc = null; c.draw(); }
+  else if (ds.peek !== undefined) {
+    s.peek = s.peek === ds.peek ? "" : ds.peek;
+    if (!s.peek || s.peek === "notes") s.doc = null;
+    // One document waiting (for a yes, or not yet read) opens at once.
+    const one = s.peek === "docs" && !s.doc ? s.docs.filter(x => x.unread || waits(planOf(c, x.id))) : [];
+    if (one.length === 1) await openDoc(c, one[0].id); else c.draw();
+  }
   else if (ds.card !== undefined) { s.card = null; c.draw(); }
   else return false;
   return true;

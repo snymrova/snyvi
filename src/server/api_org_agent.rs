@@ -107,7 +107,7 @@ const INDEX: usize = 40;
 fn index_text(c: &rusqlite::Connection, desk: i64, kind: &str, now: i64) -> anyhow::Result<String> {
     let Some(k) = record::kind(kind).filter(|k| !k.dir.is_empty()) else {
         return record::refuse(format!(
-            "there is no index of \"{kind}\"; the kinds with one are person, page, paste, goal, task, message and service"
+            "there is no index of \"{kind}\"; the kinds with one are person, page, paste, goal, task, message, service, routine, skill and review"
         ));
     };
     if access::level(c, desk, k.feature)? < access::Level::Read {
@@ -190,6 +190,10 @@ pub(crate) async fn pane_org_read(
             return Ok(None);
         };
         let mut text = say::whole(&w, now);
+        // 1.76: a skill loaded is counted, for its page.
+        if kind.name == "skill" {
+            record::routine::used(c, desk, &key, now)?;
+        }
         let (read, most) = run::charge(c, desk, &id, kind.feature, say::words(&text), now)?;
         if most > 0 {
             text.push_str(&format!(
@@ -263,9 +267,10 @@ pub(crate) async fn pane_org_propose(
         read: &b.read,
         by: &b.by,
         pane: &id,
+        wait: false,
     };
     let r = app.store.clocked(|c, now| {
-        opened(c, desk)?;
+        org_opened(c, desk)?;
         propose::propose(c, &placed.root, desk, &d, &from, now)
     });
     match r {
@@ -284,7 +289,7 @@ pub(crate) async fn pane_org_propose(
 /// 1.73: an agent writes nothing to a desk that has no organization. Its
 /// tools are not listed there, and a call made anyway is refused in words:
 /// what it filed would wait where the reader never looks.
-fn opened(c: &rusqlite::Connection, desk: i64) -> anyhow::Result<()> {
+pub(crate) fn org_opened(c: &rusqlite::Connection, desk: i64) -> anyhow::Result<()> {
     if run::on(c, desk)? {
         return Ok(());
     }
@@ -308,7 +313,7 @@ pub(crate) async fn pane_org_gap(
     };
     let desk = placed.desk_id;
     let r = app.store.clocked(|c, now| {
-        opened(c, desk)?;
+        org_opened(c, desk)?;
         gap::report(c, desk, &b.question, &b.looked, &b.by, &id, now)
     });
     match r {
@@ -379,7 +384,7 @@ pub(crate) async fn pane_org_task(
         }
     };
     let r = app.store.clocked(|c, now| {
-        opened(c, desk)?;
+        org_opened(c, desk)?;
         record::reindex(c, &placed.root, desk, now)?;
         // A panel that is gone holds nothing: its task can be taken.
         let holder = task::panel(c, desk, &key)?;
@@ -469,7 +474,7 @@ pub(crate) async fn pane_org_reply(
         }
     };
     let r = app.store.clocked(|c, now| {
-        opened(c, desk)?;
+        org_opened(c, desk)?;
         record::reindex(c, &placed.root, desk, now)?;
         let from = task::Agent {
             by: &b.by,
@@ -544,7 +549,7 @@ pub(crate) async fn pane_org_send(
         }
     };
     let r = app.store.clocked(|c, now| {
-        opened(c, desk)?;
+        org_opened(c, desk)?;
         record::reindex(c, &placed.root, desk, now)?;
         let Some(act) = &act else {
             return out::tested(
@@ -654,7 +659,19 @@ pub(crate) fn org_seen_text(
             "There is no About page yet. An agent is told to ask what the business is and propose one.\n{}",
             tail("about")?
         ),
-        "access" | "log" | "setup" | "gap" | "proposal" | "documents" | "notes" | "own" | "replay" => format!(
+        "routines" => format!(
+            "{}\n{}{}An agent runs a routine only when it is due (org_routine), and loads a skill when its job comes up (org_read). It may propose either, and only you switch one on.\n",
+            of("routine")?,
+            of("skill")?,
+            tail("routines")?
+        ),
+        "review" => format!(
+            "{}{}An agent is handed the week by org_review week, counted by snyvi, and writes the review from that.\n",
+            of("review")?,
+            tail("routines")?
+        ),
+        "access" | "log" | "setup" | "gap" | "proposal" | "documents" | "notes" | "own" | "replay"
+        | "rule" | "settings" | "features" | "all" => format!(
             "An agent is not handed this screen. It reads its levels in the brief, and only you set them, answer, pause or undo.\n\n{}",
             record::brief_as(c, root, desk, name, None)?
         ),

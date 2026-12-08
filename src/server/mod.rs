@@ -24,6 +24,7 @@ mod api_media;
 mod api_news;
 mod api_org;
 mod api_org_agent;
+mod api_org_run;
 mod api_page;
 mod api_peer;
 mod api_restore;
@@ -65,6 +66,7 @@ use api_media::*;
 use api_news::*;
 use api_org::*;
 use api_org_agent::*;
+use api_org_run::*;
 use api_page::*;
 use api_peer::*;
 use api_restore::*;
@@ -724,6 +726,12 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/panes/{id}/org/reply", post(pane_org_reply))
         .route("/api/panes/{id}/org/send", post(pane_org_send))
         .route("/api/panes/{id}/org/on", get(pane_org_on))
+        .route("/api/desks/{id}/org/run", get(org_run))
+        .route("/api/desks/{id}/org/routine", post(org_routine))
+        .route("/api/desks/{id}/org/leave", post(org_leave))
+        .route("/api/org/all", get(org_all))
+        .route("/api/panes/{id}/org/routine", post(pane_org_routine))
+        .route("/api/panes/{id}/org/review", post(pane_org_review))
 }
 
 /// Claude accounts (`api_accounts`): the list, adding one with its token,

@@ -232,6 +232,9 @@ const TOOLS: &[(&str, Tool)] = &[
     ("org_task", Session::org_task),
     ("org_reply", Session::org_reply),
     ("org_send", Session::org_send),
+    // 1.76: routines and the weekly review (`record::routine`, `record::review`).
+    ("org_routine", Session::org_routine),
+    ("org_review", Session::org_review),
 ];
 
 pub fn run(paths: Paths) -> anyhow::Result<()> {

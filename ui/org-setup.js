@@ -15,13 +15,16 @@
 
 const STEPS = ["Name", "What it is", "Who is in it", "Connected to", "What agents may do", "What it tracks"];
 /* The parts of About the form asks for, and the hint beside each. */
-const PARTS = [["What we sell", "one line"], ["Prices", ""], ["Who it is for", ""], ["How we sound", "plain, formal, funny; which languages"], ["What we never say", "one a line"]];
+const PARTS = [["What we sell", "one line"], ["Prices", ""], ["Who it is for", ""], ["How we sound", "plain, formal, funny; which languages"], ["What we never say", "one per line"]];
 const SAY = "Read the snyvi skill's org.md and interview me to set up this organization.";
 const ON = ["Today", "About", "People", "Knowledge", "Access", "Log"];
 const LATER = ["Documents", "Work", "Conversations", "Routines", "Integrations"];
 
 const STYLE = `
 .org-sf { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 0 24px; align-items: start; }
+.org-sf > :first-child { align-self: stretch; padding-right: 14px; border-right: 1px solid var(--rule); }
+.org-sf .org-nav i { flex: 0 0 14px; font-style: normal; }
+.org-sf .org-nav.todo { color: var(--fg-3); }
 .org-sf .org-nav[aria-current="step"] { background: var(--bg-raise); box-shadow: 0 0 0 1px var(--rule); }
 .org-fm { max-width: 640px; }
 .org-fm label { display: block; margin: 12px 0 3px; font-weight: 600; }
@@ -86,7 +89,7 @@ function form(c) {
   const next = s.step < 6 ? `<button class="b p" data-next>Next: ${STEPS[s.step].toLowerCase()}</button>` : `<button class="b p" data-open>Open the organization</button>`;
   return `<div class="org-sf"><div>
       <div class="org-name" style="padding-left:6px">Set up ${c.S.ctx.esc(c.S.data.name)}</div>
-      ${STEPS.map((n, i) => `<button class="org-nav" data-step="${i + 1}"${s.step === i + 1 ? ' aria-current="step"' : ""}>${ok[i] ? '<span class="org-ok">✓</span> ' : ""}${i + 1} · ${n}</button>`).join("")}
+      ${STEPS.map((n, i) => `<button class="org-nav${ok[i] || s.step === i + 1 ? "" : " todo"}" data-step="${i + 1}"${s.step === i + 1 ? ' aria-current="step"' : ""}><i class="org-ok">${ok[i] && s.step !== i + 1 ? "✓" : ""}</i>${i + 1} · ${n}</button>`).join("")}
       <button class="org-nav" data-mode="talk" style="margin-top:18px;color:var(--accent)">Let an agent ask me instead</button>
     </div><div class="org-fm">${[step1, step2, step3, step4, step5, step6][s.step - 1](c)}
       <div class="org-ft">${s.step > 1 ? `<button class="b" data-back>Back</button>` : ""}${next}<span class="org-mu">You can leave at any step and finish later.</span>${s.step < 6 ? `<span class="org-u"><button class="l" data-open>Open the organization now</button></span>` : ""}</div>
@@ -98,7 +101,9 @@ const step1 = c => `<h3>Name</h3><p>This desk is the organization: <b>${c.S.ctx.
 
 function step2(c) {
   const { esc } = c.S.ctx, secs = sections(st(c).about.body);
+  const kept = secs.filter(x => !PARTS.some(([h]) => h.toLowerCase() === x.head.toLowerCase()));
   return `<h3>What it is</h3><div class="org-mu">This becomes the About page. Its first lines go into every agent's brief, so short is better.</div>
+    ${kept.length ? `<div class="org-sg"><b>Already on About, and kept as it is:</b> ${esc(kept.map(x => `${x.head ? `${x.head}: ` : ""}${unmarked(c, x.text)}`).join(" · ").slice(0, 400))}<small class="org-mu">What you type below is added beside it. Edit About itself to change this.</small></div>` : ""}
     ${PARTS.map(([head, hint], i) => {
       const text = secs.find(x => x.head.toLowerCase() === head.toLowerCase())?.text || "", guess = text.includes(c.GUESS);
       return `<label for="org-part-${i}">${head}${hint ? `<small>${hint}</small>` : ""}${guess ? ` <small class="org-wn">guessed · <button class="l" data-right-part="${i}">This is right</button></small>` : ""}</label>

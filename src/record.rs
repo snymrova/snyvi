@@ -38,12 +38,16 @@ pub mod gap;
 pub mod log;
 pub mod out;
 pub mod propose;
+pub mod review;
+pub mod routine;
 pub mod run;
 pub mod say;
 pub mod talk;
 pub mod task;
 pub mod undo;
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod talk_tests;
 #[cfg(test)]
@@ -186,13 +190,61 @@ CREATE TABLE org_out (
 );
 ";
 
+/// Version 47 (1.76, release 6, routines, skills and rules): when a routine
+/// is next due and how each run went (`record::routine`), how often a skill
+/// was loaded, the handbook lines proposed from the reader's corrections
+/// (`record::review`), and an organization taken out of view. The routines,
+/// skills and reviews themselves are records.
+pub const SCHEMA_1_76: &str = "
+CREATE TABLE org_next (
+  desk_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  next_at INTEGER NOT NULL DEFAULT 0,
+  asked_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(desk_id, key)
+);
+CREATE TABLE org_runs (
+  id INTEGER PRIMARY KEY,
+  desk_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  due_at INTEGER NOT NULL DEFAULT 0,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT '',
+  line TEXT NOT NULL DEFAULT '',
+  by TEXT NOT NULL DEFAULT '',
+  pane TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX org_runs_desk ON org_runs(desk_id, key, started_at);
+CREATE TABLE org_used (
+  desk_id INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  last_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(desk_id, key)
+);
+CREATE TABLE org_rules (
+  id INTEGER PRIMARY KEY,
+  desk_id INTEGER NOT NULL,
+  line TEXT NOT NULL,
+  from_keys TEXT NOT NULL DEFAULT '[]',
+  why TEXT NOT NULL DEFAULT '',
+  by TEXT NOT NULL DEFAULT '',
+  proposal INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX org_rules_desk ON org_rules(desk_id);
+ALTER TABLE org_state ADD COLUMN left_at INTEGER NOT NULL DEFAULT 0;
+";
+
 /// Every row of every organization, gone: a reset's part of this file. The
 /// files under `org/` are the reader's own and stay where they are.
 pub fn clear(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM org_fts; DELETE FROM org_links; DELETE FROM org_records; DELETE FROM org_access;
          DELETE FROM org_log; DELETE FROM org_proposals; DELETE FROM org_state; DELETE FROM org_gaps;
-         DELETE FROM org_reads; DELETE FROM org_out;",
+         DELETE FROM org_reads; DELETE FROM org_out; DELETE FROM org_next; DELETE FROM org_runs;
+         DELETE FROM org_used; DELETE FROM org_rules;",
     )?;
     Ok(())
 }
@@ -300,6 +352,33 @@ pub const KINDS: &[Kind] = &[
         dir: "services",
         plural: "services",
         agent: true,
+    },
+    // 1.76: a job with a time (`record::routine`). An agent may propose
+    // one or a change to one; it is the reader who switches it on.
+    Kind {
+        name: "routine",
+        feature: "routines",
+        dir: "routines",
+        plural: "routines",
+        agent: true,
+    },
+    // 1.76: how a job is done here: steps, checks, and when it loads. Beside
+    // routines, and under their row of the table.
+    Kind {
+        name: "skill",
+        feature: "routines",
+        dir: "skills",
+        plural: "skills",
+        agent: true,
+    },
+    // 1.76: one week on a page, written by an agent through its own door
+    // (`record::review`), never as a proposal: it changes nothing.
+    Kind {
+        name: "review",
+        feature: "routines",
+        dir: "reviews",
+        plural: "reviews",
+        agent: false,
     },
 ];
 
@@ -1228,6 +1307,19 @@ pub fn brief_as(
             out.push_str(&services);
         }
     }
+    if may("routines") >= access::Level::Read {
+        let at = told.unwrap_or_else(crate::store::now);
+        if let Some(jobs) = routine::brief(conn, desk, at)? {
+            out.push('\n');
+            out.push_str(&jobs);
+        }
+        let fixes = review::corrections(conn, root, desk, at)?.len();
+        if fixes >= 2 {
+            out.push_str(&format!(
+                "\nCORRECTIONS\nThe user changed {fixes} replies before sending. org_review week shows each as drafted and as sent; two of one kind make one handbook line (org_review rule).\n"
+            ));
+        }
+    }
     let waiting = propose::waiting(conn, desk)?.len();
     let asked = gap::open(conn, desk)?.len();
     if waiting + asked > 0 {
@@ -1255,6 +1347,6 @@ pub fn brief_as(
             hidden.join(", ")
         ));
     }
-    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_propose · org_gap · org_task · org_reply · org_send\n");
+    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_propose · org_gap · org_task · org_reply · org_send · org_routine · org_review\n");
     Ok(out)
 }

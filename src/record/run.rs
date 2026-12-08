@@ -25,15 +25,44 @@ pub const BUDGET_MOST: i64 = 200_000;
 /// The reader opened the organization on this desk: from here its panels
 /// are offered the tools and handed the brief.
 pub fn open(conn: &Connection, desk: i64, now: i64) -> Result<()> {
+    // 1.76: opening one taken out of view brings it back.
     conn.execute(
-        "INSERT OR IGNORE INTO org_state(desk_id, opened_at) VALUES (?1, ?2)",
+        "INSERT INTO org_state(desk_id, opened_at) VALUES (?1, ?2)
+         ON CONFLICT(desk_id) DO UPDATE SET left_at = 0",
         params![desk, now],
     )?;
     Ok(())
 }
 
+/// The reader takes the organization out of view (screen 31): its panels
+/// lose the tools and the brief. Nothing is deleted; opening it again is
+/// how it comes back.
+pub fn leave(conn: &Connection, desk: i64, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO org_state(desk_id, opened_at, left_at) VALUES (?1, ?2, ?2)
+         ON CONFLICT(desk_id) DO UPDATE SET left_at = ?2",
+        params![desk, now],
+    )?;
+    Ok(())
+}
+
+/// When it was taken out of view; 0 when it is in view or was never opened.
+pub fn left(conn: &Connection, desk: i64) -> Result<i64> {
+    Ok(conn
+        .query_row(
+            "SELECT left_at FROM org_state WHERE desk_id = ?1",
+            params![desk],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0))
+}
+
 /// Whether a desk has an organization: it was opened, or it holds a record.
 pub fn on(conn: &Connection, desk: i64) -> Result<bool> {
+    if left(conn, desk)? > 0 {
+        return Ok(false);
+    }
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM org_state WHERE desk_id = ?1)
              OR EXISTS (SELECT 1 FROM org_records WHERE desk_id = ?1 AND removed_at = 0)",
