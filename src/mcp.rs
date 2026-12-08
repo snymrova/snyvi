@@ -230,6 +230,8 @@ const TOOLS: &[(&str, Tool)] = &[
     ("org_gap", Session::org_gap),
     // 1.74: Work (`record::task`).
     ("org_task", Session::org_task),
+    ("org_reply", Session::org_reply),
+    ("org_send", Session::org_send),
 ];
 
 pub fn run(paths: Paths) -> anyhow::Result<()> {

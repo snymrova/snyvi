@@ -104,7 +104,7 @@ fn mark_line(body: &str, n: usize, met: bool, proof: &str) -> Option<String> {
     hit.then(|| format!("{}\n", out.join("\n")))
 }
 
-fn fact<'a>(facts: &'a [(String, String)], name: &str) -> &'a str {
+pub(super) fn fact<'a>(facts: &'a [(String, String)], name: &str) -> &'a str {
     facts
         .iter()
         .find(|(n, _)| n.eq_ignore_ascii_case(name))
@@ -112,7 +112,7 @@ fn fact<'a>(facts: &'a [(String, String)], name: &str) -> &'a str {
 }
 
 /// Set a fact, or with no value take it off.
-fn set(facts: &mut Vec<(String, String)>, name: &str, value: &str) {
+pub(super) fn set(facts: &mut Vec<(String, String)>, name: &str, value: &str) {
     facts.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
     if !value.trim().is_empty() {
         facts.push((name.to_string(), value.to_string()));

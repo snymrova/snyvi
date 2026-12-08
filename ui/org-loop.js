@@ -43,7 +43,7 @@ export function style() {
   document.head.append(s);
 }
 
-const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations", work: "Work" };
+const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations", work: "Work", integrations: "Integrations" };
 const LEVEL = { none: "None", read: "Read", propose: "Propose", do: "Do" };
 const BUDGETS = [2000, 6000, 12000, 30000, 0];
 const words = t => (t.trim().match(/\S+/g) || []).length;
@@ -72,14 +72,13 @@ function access(c) {
   return `<div class="org-top"><h3>What agents may do</h3></div>
     <div class="org-mu">Read: sees every record. Propose: its change waits in Today. Do: it changes the record, up to 20 an hour, and the Log keeps the undo.</div>
     <div class="org-card pad" style="margin-top:12px"><div class="org-ac"><div class="t">Feature</div><div class="t">Level</div><div class="t">Its record, last 30 days</div><div class="t">Words a run</div>${d.access.map(row).join("")}</div></div>
-    <div class="org-h">What leaves the organization</div>
-    <div class="org-em">Sending and spending get rows of their own when Conversations arrives. Until then no agent sends or spends through snyvi, whatever a feature's level.</div>
     <p class="org-mu">An agent reads this table in its brief and cannot change a row: only you raise or lower one. The words are how much of a feature one panel reads in one run; at the budget it stops, says what it left unread, and asks.</p>`;
 }
 
 // ---------- Log (12) ----------
 
-const ACT = { wrote: "Wrote", accepted: "Said yes to", declined: "Said no to", proposed: "Proposed", pasted: "Pasted", gap: "Filed a gap:", refused: "Turned away while paused:", undid: "Undid", level: "Level of", budget: "Budget of", paused: "Paused", resumed: "Resumed", took: "Took", checked: "Showed proof on", finished: "Finished", "handed back": "Handed back", freed: "Gave up", "sent back": "Sent back", closed: "Accepted as done" };
+const ACT = { wrote: "Wrote", accepted: "Said yes to", declined: "Said no to", proposed: "Proposed", pasted: "Pasted", gap: "Filed a gap:", refused: "Turned away while paused:", undid: "Undid", level: "Level of", budget: "Budget of", paused: "Paused", resumed: "Resumed", took: "Took", checked: "Showed proof on", finished: "Finished", "handed back": "Handed back", freed: "Gave up", "sent back": "Sent back", closed: "Accepted as done",
+  "brought in": "Brought in", drafted: "Drafted a reply to", "asked to send": "Pressed Send on", "took back": "Took back", changed: "Changed the reply to", "picked up": "Picked up to send:", sent: "Sent", "send failed": "Could not send", "not sent": "Did not send", answered: "Sent by hand:", "no reply": "No reply needed:", "opened again": "Opened again", regretted: "Should not have gone:", tested: "Tested", outward: "Sending through" };
 const FILTERS = [["", "All"], ["agents", "By agents"], ["you", "By you"], ["undone", "Undone"], ["people", "People"], ["knowledge", "Knowledge"], ["about", "About"], ["conversations", "Conversations"], ["work", "Work"]];
 const passes = (l, f) => !f || (f === "agents" ? l.who === "agent" : f === "you" ? l.who === "you" : f === "undone" ? l.undone || l.act === "undid" : l.feature === f);
 
@@ -185,7 +184,7 @@ function found(c) {
 /** The switch at the foot of the left side. */
 const swtch = c => `<div class="org-sw" role="group" aria-label="See this screen as you or as an agent"><button data-agent="0" aria-pressed="${!c.S.agent}">You</button><button data-agent="1" aria-pressed="${!!c.S.agent}">Agent</button></div>`;
 
-const SCREEN = { today: "The brief", about: "About", people: "People", knowledge: "Knowledge", work: "Work" };
+const SCREEN = { today: "The brief", about: "About", people: "People", knowledge: "Knowledge", work: "Work", conversations: "Conversations", integrations: "Integrations" };
 /* The brief's parts, each with its words: a part opens with a line in capitals. */
 function parts(text) {
   const out = []; let cur = null;

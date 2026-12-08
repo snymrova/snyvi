@@ -7,6 +7,8 @@
  * this opens: Access, the Log, a proposal and a gap opened, Pause, the box
  * Ctrl K opens, and the "You · Agent" switch. Release 4, Do, is a third
  * (org-do.js): Work, a task, Notes, Documents, and Agents with its peek.
+ * Release 5 is a fourth (org-talk.js): Conversations, a reply in every
+ * state of being sent, Integrations, and what may go out on its own.
  *
  * A chunk the palette fetches for `> Organization`, on any desk. It draws
  * over the page, so nothing under it moves, and the desk stays where it
@@ -104,12 +106,12 @@ const GUESS = "[guess]";
 const SIDE = [
   ["", [["today", "Today"]]],
   ["Know", [["about", "About"], ["people", "People"], ["knowledge", "Knowledge"], ["documents", "Documents"]]],
-  ["Do", [["work", "Work"], ["", "Conversations"]]],
-  ["Run", [["agents", "Agents"], ["", "Routines"], ["", "Integrations"], ["access", "Access"], ["log", "Log"]]],
+  ["Do", [["work", "Work"], ["conversations", "Conversations"]]],
+  ["Run", [["agents", "Agents"], ["", "Routines"], ["integrations", "Integrations"], ["access", "Access"], ["log", "Log"]]],
 ];
 /* Which list a record's page belongs under. */
-const HOME = { about: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work" };
-const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work" };
+const HOME = { about: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work", message: "conversations", service: "integrations" };
+const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work", conversations: "Conversations", integrations: "Integrations" };
 
 /** Open the organization of the desk `ctx.desk`.
  *  `ctx` is { capability, desk, esc, toast, keys() }. */
@@ -124,7 +126,8 @@ export async function show(ctx) {
   el.className = "org-lb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Organization");
   S = { el, ctx, data: null, view: "today", key: "", whole: null, edit: false, form: null, open: new Set(), filter: "", q: "", from: document.activeElement,
     loop: null, pid: 0, gid: 0, before: null, pedit: false, psay: false, agent: false, agentText: "", logf: "", ask: null,
-    do: null, tab: "goals", wf: "", nf: "open", notes: [], docs: [], doc: null, docf: "", dq: "", peek: "", card: null, ag: null, tsay: false, nsay: 0 };
+    do: null, tab: "goals", wf: "", nf: "open", notes: [], docs: [], doc: null, docf: "", dq: "", peek: "", card: null, ag: null, tsay: false, nsay: 0,
+    talk: null, ticks: new Set(), cedit: false, csay: false, cwhy: false, older: false, keys: null, snew: null, os: "", went: null, rf: "", rskip: 0, replay: null };
   el.addEventListener("click", onClick);
   el.addEventListener("input", onInput);
   el.addEventListener("keydown", onKey);
@@ -140,6 +143,8 @@ export async function show(ctx) {
   try { s.loop = await import(`/assets/org-loop.js${new URL(import.meta.url).search}`); s.loop.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   try { s.do = await import(`/assets/org-do.js${new URL(import.meta.url).search}`); s.do.style(); }
+  catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
+  try { s.talk = await import(`/assets/org-talk.js${new URL(import.meta.url).search}`); s.talk.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   if (S !== s) return;
   await load();
@@ -206,7 +211,7 @@ async function see() {
  *  gap by its id. */
 async function go(view, key = "", id = 0) {
   const s = S;
-  s.edit = false; s.form = null; s.pedit = s.psay = false; s.ask = null; s.tsay = false; s.nsay = 0;
+  s.edit = false; s.form = null; s.pedit = s.psay = false; s.ask = null; s.tsay = false; s.nsay = 0; s.cedit = s.csay = s.cwhy = false;
   // Agents is the desk itself: the shell keeps its left side and the edge.
   if (view === "agents") {
     if (!s.do) return close();
@@ -230,6 +235,15 @@ async function go(view, key = "", id = 0) {
     catch (e) { return s.ctx.toast("Could not open that record", { sub: e }); }
     if (S !== s) return;
   } else s.whole = null;
+  // A view of the talk chunk reads what it shows first: a desk's key names,
+  // a service's record of what went out, the proposals Replay sets out.
+  const tv = key.startsWith("services/") ? "service" : view;
+  if (s.talk && TALK.includes(tv)) {
+    try { await s.talk.open(talkCtx(), tv); }
+    catch (e) { return s.ctx.toast("Could not open that", { sub: e }); }
+    if (S !== s) return;
+  }
+  if (view !== "service" && !key.startsWith("services/")) s.snew = null;
   s.view = view; s.key = key;
   if (view === "setup" && !s.setupMod) {
     try { s.setupMod = await import(`/assets/org-setup.js${new URL(import.meta.url).search}`); }
@@ -250,7 +264,7 @@ const ago = at => {
   return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(at * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
 };
 const who = by => by === "you" ? "you" : by === "file" ? "a file edit" : by || "an agent";
-const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : "page";
+const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : key.startsWith("conversations/") ? "message" : key.startsWith("services/") ? "service" : "page";
 const recs = kind => S.data.records.filter(r => r.kind === kind);
 const titleOf = key => S.data.records.find(r => r.key === key)?.title || key;
 const waitingFor = key => S.data.proposals.filter(p => p.key === key);
@@ -318,8 +332,8 @@ function proposed(key, body, tint) {
 
 function side() {
   const { esc } = S.ctx, d = S.data, a = d.records.find(r => r.key === "about");
-  const count = { ...(S.do ? S.do.counts(doCtx()) : {}), today: d.paused ? "paused" : d.proposals.length + d.gaps.length + back().length + finished().length || "", people: recs("person").length || "", knowledge: d.gaps.length ? plural(d.gaps.length, "gap", "gaps") : recs("page").length || "", about: a?.guesses ? plural(a.guesses, "guess", "guesses") : "" };
-  const on = S.key ? HOME[kindOf(S.key)] : S.view === "proposal" || S.view === "gap" ? "today" : S.view;
+  const count = { ...(S.do ? S.do.counts(doCtx()) : {}), ...(S.talk ? S.talk.counts(talkCtx()) : {}), today: d.paused ? "paused" : d.proposals.length + d.gaps.length + back().length + finished().length + (S.talk ? S.talk.today(talkCtx()).filter(([shelf]) => shelf !== "watched").length : 0) || "", people: recs("person").length || "", knowledge: d.gaps.length ? plural(d.gaps.length, "gap", "gaps") : recs("page").length || "", about: a?.guesses ? plural(a.guesses, "guess", "guesses") : "" };
+  const on = S.key ? HOME[kindOf(S.key)] : S.view === "proposal" || S.view === "gap" ? "today" : S.view === "own" || S.view === "replay" ? "access" : S.view === "service" ? "integrations" : S.view;
   const here = S.ag ? S.do.draw(doCtx(), "edge") : "";
   return `<div class="org-side"><div class="org-name">${esc(d.name || "Organization")}</div>${SIDE.map(([head, rows]) =>
     (head ? `<h5>${head}</h5>` : "") + rows.map(([view, name]) => view
@@ -345,6 +359,7 @@ function today() {
     ...pastes.filter(p => p.updated_at > week).slice(-3).reverse().map(p => [`Pasted ${when(p.updated_at)}: “${p.title}”`, p.key, "What came of it"]),
     ...(a?.guesses ? [[`About has ${plural(a.guesses, "line", "lines")} still a guess`, "about", "Open"]] : []),
   ];
+  const talk = S.talk ? S.talk.today(talkCtx()) : [], told = which => talk.filter(([shelf]) => shelf === which).map(([, html]) => html);
   const shelf = (name, rows, empty) => `<div class="org-h">${name}${rows.length ? ` · ${rows.length}` : ""}</div>${rows.length ? `<div class="org-card">${rows.join("")}</div>` : `<div class="org-em">${empty}</div>`}`;
   return `<div class="org-top"><h3>${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h3>
       <span class="org-u org-mu">${said.length ? `This week: <b>${said.filter(l => l.act === "accepted").length} of ${said.length}</b> proposals accepted` : ""}${d.paused ? "" : `<button class="l" data-pause="1">Pause agents</button>`}</span></div>
@@ -352,9 +367,9 @@ function today() {
     <div class="org-pb${steps.length ? " first" : ""}"><textarea data-paste rows="1" aria-label="Paste a message" placeholder="Paste a message a customer sent you, or a list. It is kept whole, and an agent files it under the right person."></textarea>
       <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="b p" data-keep>Keep it</button></span></div>
     ${steps.length ? `<div class="org-st">${steps.map(([t, s, v, act], i) => `<div class="org-card pad"><span class="org-n">${i + 1}</span><b>${t}</b><small>${s}</small>${v ? `<button class="l" data-view="${v}">${act}</button>` : `<span class="org-mu">${act}</span>`}</div>`).join("")}</div>` : ""}
-    ${shelf("Waiting for your yes", [...d.proposals.map(propRow), ...finished().map(r => `<div class="org-li"><b>Work</b><div>Finished: ${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} says every line of “done means” is met. Done is your word.</small></div><span class="org-u"><button class="l" data-go="${r.key}">Check it</button></span></div>`)], "Nothing yet. Proposed changes arrive here, each with what the agent read.")}
-    ${shelf("Handed back, with the reason", [...back().map(r => `<div class="org-li"><b>Task</b><div>${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} could not finish: ${esc(fact(r, "Handed back"))}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`), ...d.gaps.map(g => `<div class="org-li"><b>Gap</b><div>${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`)], "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
-    ${shelf("Watched", watched.map(([t, k, act]) => `<div class="org-li"><div>${esc(t)}</div><span class="org-u"><button class="l" data-go="${k}">${act}</button></span></div>`), "Nothing yet. Things you may want to know, with no action taken.")}
+    ${shelf("Waiting for your yes", [...d.proposals.map(propRow), ...finished().map(r => `<div class="org-li"><b>Work</b><div>Finished: ${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} says every line of “done means” is met. Done is your word.</small></div><span class="org-u"><button class="l" data-go="${r.key}">Check it</button></span></div>`), ...told("yes")], "Nothing yet. Proposed changes arrive here, each with what the agent read.")}
+    ${shelf("Handed back, with the reason", [...back().map(r => `<div class="org-li"><b>Task</b><div>${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} could not finish: ${esc(fact(r, "Handed back"))}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`), ...d.gaps.map(g => `<div class="org-li"><b>Gap</b><div>${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`), ...told("back")], "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
+    ${shelf("Watched", [...told("watched"), ...watched.map(([t, k, act]) => `<div class="org-li"><div>${esc(t)}</div><span class="org-u"><button class="l" data-go="${k}">${act}</button></span></div>`)], "Nothing yet. Things you may want to know, with no action taken.")}
     <p class="org-mu" style="margin:14px 0 0">Agents are at: ${d.access.map(x => `${esc(x.feature)} ${x.level}`).join(" · ")}. <button class="l" data-view="access">Change it in Access</button></p>`;
 }
 
@@ -437,7 +452,7 @@ function record() {
   const { esc } = S.ctx, w = S.whole, r = w.record, home = HOME[r.kind];
   const linked = [...new Set([...w.links, ...w.linked_from])].filter(k => S.data.records.some(x => x.key === k));
   const under = r.kind === "goal" ? recs("task").filter(t => fact(t, "Goal") === r.key) : [];
-  const groups = ["person", "page", "about", "handbook", "paste", "goal", "task"].map(k => [k, linked.filter(l => kindOf(l) === k)]).filter(([, l]) => l.length);
+  const groups = ["person", "page", "about", "handbook", "paste", "goal", "task", "message", "service"].map(k => [k, linked.filter(l => kindOf(l) === k)]).filter(([, l]) => l.length);
   return `<div class="org-two"><div>
       <div class="org-mu"><button class="l" data-view="${home}">‹ ${HOME_NAME[home]}</button></div>
       <div class="org-top"><h3>${esc(r.title)}</h3>${r.state ? `<span class="org-tag">${esc(r.state)}</span>` : ""}<span class="org-u"><button class="l" data-edit>Edit</button></span></div>
@@ -452,7 +467,8 @@ function record() {
     </div></div>`;
 }
 
-const ACT = { wrote: "wrote it", accepted: "said yes", declined: "said no to a change", proposed: "proposed a change", pasted: "pasted it", took: "took it", checked: "showed proof", finished: "said it is finished", "handed back": "handed it back", freed: "gave it up", "sent back": "sent it back", closed: "accepted it as done", undid: "undid a change" };
+const ACT = { wrote: "wrote it", accepted: "said yes", declined: "said no to a change", proposed: "proposed a change", pasted: "pasted it", took: "took it", checked: "showed proof", finished: "said it is finished", "handed back": "handed it back", freed: "gave it up", "sent back": "sent it back", closed: "accepted it as done", undid: "undid a change",
+  "brought in": "brought it in", drafted: "drafted a reply", "asked to send": "pressed Send", "took back": "took it back", changed: "changed the reply", "picked up": "picked it up to send", sent: "sent it", "send failed": "could not send it", "not sent": "did not send it", answered: "sent it by hand", "no reply": "said it needs no reply", "opened again": "opened it again", regretted: "said it should not have gone", tested: "tested it" };
 const history = w => `<div>${w.history.map(l => `<div class="org-li"><small style="flex:0 0 110px">${when(l.at)}</small><div>${S.ctx.esc(l.who === "agent" ? l.by || "An agent" : "You")} ${ACT[l.act] || S.ctx.esc(l.act)}${l.who !== "agent" && l.by ? ` from ${S.ctx.esc(l.by)}` : ""}${l.why ? ` <span class="org-mu">· ${S.ctx.esc(l.why)}</span>` : ""}</div></div>`).join("") || `<div class="org-mu">Made outside snyvi, as a file.</div>`}</div>`;
 
 // ---------- what a paste became (22) ----------
@@ -486,6 +502,8 @@ const VIEWS = { today, about, people, knowledge };
 const LOOP = ["access", "log", "proposal", "gap"];
 /* And the Do chunk's. */
 const DO = ["work", "documents"];
+/* And the talk chunk's. */
+const TALK = ["conversations", "integrations", "service", "own", "replay"];
 
 function draw() {
   const s = S, lc = loopCtx();
@@ -493,8 +511,9 @@ function draw() {
   const lost = `<div class="org-em">This screen did not load. Close the organization and open it again.</div>`;
   const main = s.view === "setup" && s.setupMod ? s.setupMod.draw(setupCtx())
     : s.agent && s.loop ? s.loop.draw(lc, "agent")
-    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : record())
-    : LOOP.includes(s.view) ? (s.loop ? s.loop.draw(lc, s.view) : lost)
+    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : record())
+    : LOOP.includes(s.view) ? (s.loop ? s.loop.draw(lc, s.view) + (s.view === "access" && s.talk ? s.talk.draw(talkCtx(), "outrows") : "") : lost)
+    : TALK.includes(s.view) ? (s.talk ? s.talk.draw(talkCtx(), s.view) : lost)
     : DO.includes(s.view) ? (s.do ? s.do.draw(doCtx(), s.view) : lost)
     : (VIEWS[s.view] || today)();
   s.el.innerHTML = `${side()}<div class="org-main">${main}</div>${s.ask && s.loop ? s.loop.draw(lc, "ask") : ""}`;
@@ -508,12 +527,17 @@ const loopCtx = () => ({ S, api, go, load, draw, see, when, plural, titleOf, lin
  * draws a task's with. */
 const doCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, titleOf, recs, waitingFor, md, editor, history, fileBox, newForm, propRow, proposed });
 
+/* What the talk chunk is handed: the lot, and a record's history as its page
+ * draws it. */
+const talkCtx = () => ({ S, api, go, load, draw, when, ago, plural, titleOf, recs, history, propRow });
+
 /* What the setup chunk is handed: the lot, the ways to save, and where to go. */
 const setupCtx = () => ({ S, api, go, load, draw, lines, bare, plural, LEVELS, GUESS, dock: () => { S.el.classList.add("dock"); S.el.setAttribute("aria-modal", "false"); draw(); } });
 
 function onInput(e) {
   const t = e.target;
   if (S.do?.input(doCtx(), t)) return;
+  if (S.talk?.input(talkCtx(), t)) return;
   if (t.matches("[data-ask], [data-budget]")) S.loop?.input(loopCtx(), t).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
   else if (t.matches("[data-paste]")) { t.classList.toggle("has", !!t.value.trim()); S.el.querySelector("[data-paste-acts]").hidden = !t.value.trim(); }
   else if (t.matches("[data-q]")) { S.q = t.value; const at = t.selectionStart; draw(); const q = S.el.querySelector("[data-q]"); q.focus(); q.setSelectionRange(at, at); }
@@ -532,9 +556,11 @@ function onPaste(e) {
 function onKey(e) {
   // A document's row is not a button; Enter on it opens it all the same.
   if (e.key === "Enter" && e.target.matches?.("div[data-dopen]")) return void S.do?.row(doCtx(), e.target).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
+  if (e.key === "Enter" && e.target.matches?.("div[data-copen]")) return void S.talk?.row(talkCtx(), e.target).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
   if (e.key !== "Escape") return;
   e.stopPropagation();
   if (S.do?.esc(doCtx())) return;
+  if (S.talk?.esc(talkCtx())) return;
   if (S.ask) S.loop.box(loopCtx(), false);
   else if (S.edit || S.form || S.pedit || S.psay) { S.edit = S.pedit = S.psay = false; S.form = null; draw(); }
   else if (S.el.classList.contains("dock")) go("setup");
@@ -580,6 +606,7 @@ async function right(i) {
 async function onClick(e) {
   const s = S, b = e.target.closest("button");
   if (s.do && e.target.closest("[data-dopen]")) return void s.do.row(doCtx(), e.target).catch(err => s.ctx.toast("That did not go through", { sub: err }));
+  if (s.talk && e.target.closest("[data-copen]") && !e.target.closest("button, input")) return void s.talk.row(talkCtx(), e.target).catch(err => s.ctx.toast("That did not go through", { sub: err }));
   if (!b || b.getAttribute("aria-disabled") === "true") return;
   const ds = b.dataset;
   try {
@@ -587,11 +614,12 @@ async function onClick(e) {
     if (ds.box !== undefined) return s.loop?.box(loopCtx(), true);
     if (await s.loop?.click(loopCtx(), b)) return;
     if (await s.do?.click(doCtx(), b)) return;
+    if (await s.talk?.click(talkCtx(), b)) return;
     if (ds.close !== undefined) close();
     else if (ds.view) await go(ds.view);
     else if (ds.go) await go(HOME[kindOf(ds.go)], ds.go);
     else if (ds.edit !== undefined) { s.edit = true; draw(); s.el.querySelector('[name="body"]')?.focus(); }
-    else if (ds.cancel !== undefined) { s.edit = false; s.form = null; s.tsay = false; draw(); }
+    else if (ds.cancel !== undefined) { s.edit = false; s.form = null; s.tsay = false; s.cedit = s.csay = false; draw(); }
     else if (ds.new) { s.form = ds.new; draw(); s.el.querySelector('[data-form="new"] input')?.focus(); }
     else if (ds.save !== undefined) await save(b.closest("[data-form]"));
     else if (ds.right) await right(Number(ds.right));

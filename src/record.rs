@@ -36,12 +36,16 @@ use std::path::{Path, PathBuf};
 pub mod access;
 pub mod gap;
 pub mod log;
+pub mod out;
 pub mod propose;
 pub mod run;
 pub mod say;
+pub mod talk;
 pub mod task;
 pub mod undo;
 
+#[cfg(test)]
+mod talk_tests;
 #[cfg(test)]
 mod tests;
 
@@ -162,13 +166,33 @@ ALTER TABLE org_log ADD COLUMN undone_at INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE org_proposals ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// Version 46 (1.75, release 5, conversations and sending): how far a reply
+/// may go through each service, with the limits of "on its own"
+/// (`record::out`). The services and the conversations themselves are
+/// records, so they need no table.
+pub const SCHEMA_1_75: &str = "
+CREATE TABLE org_out (
+  desk_id INTEGER NOT NULL,
+  service TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 1,
+  per_day INTEGER NOT NULL DEFAULT 20,
+  from_hour INTEGER NOT NULL DEFAULT 8,
+  to_hour INTEGER NOT NULL DEFAULT 21,
+  back_after INTEGER NOT NULL DEFAULT 1,
+  until INTEGER NOT NULL DEFAULT 0,
+  regrets INTEGER NOT NULL DEFAULT 0,
+  set_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(desk_id, service)
+);
+";
+
 /// Every row of every organization, gone: a reset's part of this file. The
 /// files under `org/` are the reader's own and stay where they are.
 pub fn clear(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM org_fts; DELETE FROM org_links; DELETE FROM org_records; DELETE FROM org_access;
          DELETE FROM org_log; DELETE FROM org_proposals; DELETE FROM org_state; DELETE FROM org_gaps;
-         DELETE FROM org_reads;",
+         DELETE FROM org_reads; DELETE FROM org_out;",
     )?;
     Ok(())
 }
@@ -256,6 +280,25 @@ pub const KINDS: &[Kind] = &[
         feature: "work",
         dir: "work",
         plural: "tasks",
+        agent: true,
+    },
+    // 1.75: a message someone sent the business, with the reply to it
+    // (`record::talk`). An agent brings one in and drafts through its own
+    // door, never as a proposal: what a customer wrote is not a change.
+    Kind {
+        name: "message",
+        feature: "conversations",
+        dir: "conversations",
+        plural: "conversations",
+        agent: false,
+    },
+    // 1.75: a service the business can reach through an agent's own tool
+    // (`record::out`): what comes in, what may go out, the key's name.
+    Kind {
+        name: "service",
+        feature: "integrations",
+        dir: "services",
+        plural: "services",
         agent: true,
     },
 ];
@@ -1173,6 +1216,18 @@ pub fn brief_as(
             out.push_str(&work);
         }
     }
+    if may("conversations") >= access::Level::Read {
+        if let Some(talk) = talk::brief(conn, desk)? {
+            out.push_str("\nCONVERSATIONS\n");
+            out.push_str(&talk);
+        }
+    }
+    if may("integrations") >= access::Level::Read {
+        if let Some(services) = out::brief(conn, desk, told.unwrap_or_else(crate::store::now))? {
+            out.push_str("\nSERVICES\n");
+            out.push_str(&services);
+        }
+    }
     let waiting = propose::waiting(conn, desk)?.len();
     let asked = gap::open(conn, desk)?.len();
     if waiting + asked > 0 {
@@ -1200,6 +1255,6 @@ pub fn brief_as(
             hidden.join(", ")
         ));
     }
-    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_propose · org_gap · org_task\n");
+    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_propose · org_gap · org_task · org_reply · org_send\n");
     Ok(out)
 }

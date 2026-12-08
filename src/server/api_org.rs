@@ -14,7 +14,7 @@
 //! store from within it would wait on itself.
 
 use super::*;
-use crate::record::{self, access, gap, log, propose, run, task, undo, Draft, Refused};
+use crate::record::{self, access, gap, log, out, propose, run, talk, task, undo, Draft, Refused};
 
 #[derive(Deserialize, Default)]
 pub(crate) struct RecordBody {
@@ -180,6 +180,8 @@ pub(crate) async fn org_get(
             "records": record::list(c, id)?,
             // 1.74: what done means, a line a task, for Work's rows.
             "means": task::means(c, &root, id)?,
+            // 1.75: what leaves the organization, a row a service that sends.
+            "out": out::table(c, id, now)?,
             "proposals": propose::waiting(c, id)?,
             "access": access::table(c, id)?,
             "log": log::recent(c, id, 200)?,
@@ -626,6 +628,202 @@ pub(crate) async fn org_find(
     });
     match r {
         Ok(hits) => Json(json!({ "hits": hits })).into_response(),
+        Err(e) => org_err(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct TalkBody {
+    /// "paste", "send", "take_back", "change", "back", "myself", "no_reply",
+    /// "reopen" or "regret".
+    #[serde(default)]
+    pub(crate) act: String,
+    #[serde(default)]
+    pub(crate) key: String,
+    /// With send: several at once, each as if pressed alone.
+    #[serde(default)]
+    pub(crate) keys: Vec<String>,
+    /// With paste: the message. With change: the reply.
+    #[serde(default)]
+    pub(crate) text: String,
+    /// With back: what is wrong with the draft.
+    #[serde(default)]
+    pub(crate) say: String,
+    /// With paste: who wrote it, and through what.
+    #[serde(default)]
+    pub(crate) from: String,
+    #[serde(default)]
+    pub(crate) channel: String,
+}
+
+/// 1.75: the reader's presses on a conversation (screens 9 and 21): keep a
+/// message they were sent, ask for a reply to be sent, take that back,
+/// change the words, send it back to an agent, or close it. The press on
+/// Send sends nothing: it is a request an agent picks up (`record::talk`).
+pub(crate) async fn org_talk(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<TalkBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let root = match root_of(&app, id) {
+        Ok(r) => r,
+        Err(no) => return *no,
+    };
+    let act = match b.act.as_str() {
+        "paste" => None,
+        "send" => Some(talk::Mine::Send),
+        "take_back" => Some(talk::Mine::TakeBack),
+        "change" => Some(talk::Mine::Change { text: &b.text }),
+        "back" => Some(talk::Mine::Back { say: &b.say }),
+        "myself" => Some(talk::Mine::Myself),
+        "no_reply" => Some(talk::Mine::NoReply),
+        "reopen" => Some(talk::Mine::Reopen),
+        "regret" => Some(talk::Mine::Regret),
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let mut keys: Vec<&str> = b.keys.iter().map(|k| k.trim()).collect();
+    if keys.is_empty() {
+        keys.push(b.key.trim());
+    }
+    let r = app.store.clocked(|c, now| {
+        record::reindex(c, &root, id, now)?;
+        let Some(act) = &act else {
+            let m = talk::Came {
+                from: &b.from,
+                channel: &b.channel,
+                text: &b.text,
+                ..Default::default()
+            };
+            return Ok(vec![talk::paste(c, &root, id, &m, now)?]);
+        };
+        keys.iter()
+            .take(50)
+            .map(|k| talk::mine(c, &root, id, k, act, now))
+            .collect()
+    });
+    match r {
+        Ok(recs) => {
+            org_moved(&app, id);
+            Json(json!({ "record": recs.first(), "records": recs })).into_response()
+        }
+        Err(e) => org_err(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct OutBody {
+    #[serde(default)]
+    pub(crate) service: String,
+    /// "nothing", "ask" or "own". Left out, the level stays.
+    #[serde(default)]
+    pub(crate) level: String,
+    #[serde(default)]
+    pub(crate) per_day: Option<i64>,
+    #[serde(default)]
+    pub(crate) from_hour: Option<i64>,
+    #[serde(default)]
+    pub(crate) to_hour: Option<i64>,
+    #[serde(default)]
+    pub(crate) back_after: Option<i64>,
+    /// With own: for a week, then the row asks again.
+    #[serde(default)]
+    pub(crate) trial: bool,
+}
+
+/// 1.75: the reader sets how far a reply may go through a service (screen
+/// 26), and the limits of "on its own". Logged, with what it was. No route
+/// an agent can reach does this.
+pub(crate) async fn org_out(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<OutBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let level = out::Out::named(b.level.trim());
+    if level.is_none() && !b.level.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "a level is nothing, ask or own" })),
+        )
+            .into_response();
+    }
+    let set = out::Set {
+        level,
+        per_day: b.per_day,
+        from_hour: b.from_hour,
+        to_hour: b.to_hour,
+        back_after: b.back_after,
+        trial: b.trial,
+    };
+    let service = b.service.trim().to_string();
+    let r = app.store.clocked(|c, now| {
+        let Some((was, to)) = out::set(c, id, &service, &set, now)? else {
+            return Ok(false);
+        };
+        if was != to {
+            log::add(
+                c,
+                &log::Entry {
+                    desk: id,
+                    who: "you",
+                    act: "outward",
+                    title: &service,
+                    why: &format!(
+                        "{} to {}{}",
+                        was.words(),
+                        to.words(),
+                        if set.trial { ", for a week" } else { "" }
+                    ),
+                    ..Default::default()
+                },
+                now,
+            )?;
+        }
+        Ok(true)
+    });
+    match r {
+        Ok(true) => {
+            org_moved(&app, id);
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => org_err(e),
+    }
+}
+
+/// 1.75, Replay (screen 27): by `?feature=`, the last ten proposals the
+/// reader answered there, to set beside what Do would have written; by
+/// `?service=`, the last thirty replies that went out through it and
+/// whether they went as drafted. It only reads.
+pub(crate) async fn org_replay(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
+    let skip: usize = get("skip").parse().unwrap_or(0);
+    let r = app.store.clocked(|c, _| {
+        Ok(if get("service").is_empty() {
+            json!({ "proposals": propose::replay(c, id, get("feature"), 10, skip)? })
+        } else {
+            json!({ "went": out::went(c, id, get("service"), 30)? })
+        })
+    });
+    match r {
+        Ok(v) => Json(v).into_response(),
         Err(e) => org_err(e),
     }
 }

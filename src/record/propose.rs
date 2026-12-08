@@ -525,3 +525,72 @@ pub fn earned(conn: &Connection, desk: i64, now: i64) -> Result<Vec<Earned>> {
     }
     Ok(out)
 }
+
+/// A proposal the reader answered, as Replay sets it beside what they did
+/// (screen 27): what would have been written had the agent not waited.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Replayed {
+    pub id: i64,
+    pub key: String,
+    pub kind: String,
+    pub title: String,
+    pub why: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    pub answered_at: i64,
+    /// `yes` or `no`.
+    pub answer: String,
+    /// The reader changed the words before saying yes.
+    pub changed: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub said: String,
+    /// The reader took the change back afterwards.
+    pub undone: bool,
+}
+
+/// The last answered proposals of one feature, newest first, `skip` of
+/// them passed over. It only reads: nothing runs and nothing is written.
+pub fn replay(
+    conn: &Connection,
+    desk: i64,
+    feature: &str,
+    limit: usize,
+    skip: usize,
+) -> Result<Vec<Replayed>> {
+    let kinds: Vec<&str> = KINDS
+        .iter()
+        .filter(|k| k.feature == feature)
+        .map(|k| k.name)
+        .collect();
+    if kinds.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = vec!["?"; kinds.len()].join(", ");
+    let mut st = conn.prepare(&format!(
+        "SELECT p.id, p.key, p.kind, p.title, p.why, p.by, p.answered_at, p.answer, p.changed, p.said,
+                EXISTS (SELECT 1 FROM org_log l WHERE l.proposal = p.id AND l.undone_at > 0)
+         FROM org_proposals p
+         WHERE p.desk_id = ? AND p.answer IN ('yes', 'no') AND p.kind IN ({marks})
+         ORDER BY p.answered_at DESC, p.id DESC LIMIT ? OFFSET ?"
+    ))?;
+    let mut args: Vec<rusqlite::types::Value> = vec![desk.into()];
+    args.extend(kinds.iter().map(|k| k.to_string().into()));
+    args.push((limit as i64).into());
+    args.push((skip as i64).into());
+    let rows = st.query_map(rusqlite::params_from_iter(args), |r| {
+        Ok(Replayed {
+            id: r.get(0)?,
+            key: r.get(1)?,
+            kind: r.get(2)?,
+            title: r.get(3)?,
+            why: r.get(4)?,
+            by: r.get(5)?,
+            answered_at: r.get(6)?,
+            answer: r.get(7)?,
+            changed: r.get(8)?,
+            said: r.get(9)?,
+            undone: r.get(10)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}

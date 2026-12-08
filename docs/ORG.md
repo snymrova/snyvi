@@ -173,22 +173,76 @@ seconds. Nothing that comes and goes there moves a panel.
 Today's shelves carry Work too: a task an agent says is finished waits
 for the reader's check, and one handed back sits with the gaps.
 
-## An agent's seven tools
+## Conversations and sending (release 5)
+
+snyvi sends nothing and calls nothing outside. Both stay true: what goes
+out is sent by an agent in a panel, with its own tool, and only the words
+the reader pressed Send on.
+
+A **conversation** is a record (`conversations/<when>-<who>.md`, kind
+`message`, `src/record/talk.rs`): the message quoted as it came, the reply
+under `## Reply`, and what the draft was written from under `## It read`.
+The reader pastes one in, or an agent brings it in. Its state is where the
+reply stands:
+
+| State | Means | Who moves it on |
+|---|---|---|
+| new | no draft yet, or sent back with a line | an agent drafts |
+| drafted | a reply waits for the reader | the reader presses Send, changes it, or sends it back |
+| gap | drafted on a question no record answers; cannot be sent | the reader answers the gap or changes the reply |
+| handed back | the agent left it to the reader, with why | the reader |
+| waiting | Send was pressed; no agent has picked it up | an agent (`org_send next`); the reader may take it back |
+| sending | an agent has it | that agent: sent, or failed with why |
+| sent / send failed | it went, with a receipt, or it did not, with the reason | a failure is the reader's to press again |
+| answered / no reply | the reader sent it by hand, or it needs none | the reader may open it again |
+
+A draft is locked from the press until it has gone or is taken back, so
+what goes out is what was read. A press nobody picked up within a day is
+not sent: the conversation goes back to drafted and Today asks again.
+While paused, what waits is held.
+
+A **service** is a record too (`services/telegram.md`, kind `service`,
+feature `integrations`, `src/record/out.rs`): what an agent brings in
+through it, what it may send, the *name* of its key, and when it last
+worked. An agent may propose one ("asked for"); the reader types the key's
+value on the service's sheet, which goes to the desk's key store by the
+desk's own route and into no record. An agent then tests it with its own
+tool and reports (`org_send test`); a service that is asked for or not
+working brings in and sends nothing.
+
+A service that sends has a row in `org_out` (migration 46), set only by
+the reader: **nothing**, **when I ask** (the default: the press on Send),
+or **on its own** with limits (a day's count, hours, a week's trial, and
+how many "this should not have gone" send it back to asking). On its own,
+a draft goes out without a press only when the daemon can see all of it:
+the sender is in People, a Knowledge page was read, no gap, no guess,
+inside the hours and the count. Everything else waits as before.
+
+`ui/org-talk.js`, fetched as the shell opens. Conversations (9, 21): the
+list with a paste box and ticks to send several, and beside it the open
+one with where its reply stands. Integrations (11) and a service's sheet
+(25). In Access, "What leaves the organization" with the sheet for "on its
+own" (26), and Replay (27): the last ten answered proposals of a feature
+beside what Do would have written. Replay only reads.
+
+## An agent's nine tools
 
 `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`,
-`org_task` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
+`org_task`, `org_reply`, `org_send` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
 first lines, the levels, counts, what the reader answered since the agent
 last asked (told once), what waits on them, and what it was not shown.
 `org_find` with a `kind` and no words is that kind's index.
 
 ## What is not here yet
 
-The outward rows of Access (sending, spending) and Replay, a merge of two
-people as one proposal, "what you said before" on a gap and the drafts
+A merge of two people as one proposal, "what you said before" on a gap and the drafts
 that wait on one, cost in the Log, an agent lowering its own level, and an
 answer in words from the box without a panel: snyvi starts no agent.
 Opening on Today in place of the desk. From release 4: "this agent" beside
 a panel (what it holds, read and cost), an answer to a document by the
 line, a document's versions side by side, and Undo of everything a task
-changed. Conversations and sending (5). Routines as records, skills and
-learned rules (6).
+changed. From release 5: a service fetching on a schedule (that is a
+routine, release 6), the scorecard turning two like changes into a
+handbook line (6), a thread of several messages as one conversation, a
+post as something to send, and Replay of replies as a table. Routines as
+records, skills and learned rules (6).

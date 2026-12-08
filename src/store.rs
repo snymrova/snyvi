@@ -600,6 +600,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (43, crate::record::SCHEMA_1_71), // 1.71: an organization's records, their access table and log
     (44, crate::record::SCHEMA_1_72), // 1.72: a record's facts and guesses, a proposal's facts
     (45, crate::record::SCHEMA_1_73), // 1.73: pause, gaps, a run's words, undo, a proposal changed
+    (46, crate::record::SCHEMA_1_75), // 1.75: how far a reply may go through each service
 ];
 
 /// 1.23's column, named so the old-database tests can take it away again.

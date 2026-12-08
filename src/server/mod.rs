@@ -709,6 +709,9 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/desks/{id}/org/gaps/{gap}", post(org_gap))
         .route("/api/desks/{id}/org/log/{line}/undo", post(org_undo))
         .route("/api/desks/{id}/org/task", post(org_task))
+        .route("/api/desks/{id}/org/talk", post(org_talk))
+        .route("/api/desks/{id}/org/out", post(org_out))
+        .route("/api/desks/{id}/org/replay", get(org_replay))
         .route("/api/desks/{id}/org/seen", get(org_seen))
         .route("/api/desks/{id}/org/find", get(org_find))
         .route("/api/panes/{id}/org/brief", get(pane_org_brief))
@@ -718,6 +721,8 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/panes/{id}/org/propose", post(pane_org_propose))
         .route("/api/panes/{id}/org/gap", post(pane_org_gap))
         .route("/api/panes/{id}/org/task", post(pane_org_task))
+        .route("/api/panes/{id}/org/reply", post(pane_org_reply))
+        .route("/api/panes/{id}/org/send", post(pane_org_send))
         .route("/api/panes/{id}/org/on", get(pane_org_on))
 }
 

@@ -3,15 +3,16 @@ use super::propose::{Asker, Outcome};
 use super::*;
 use crate::store::tempdir::Dir;
 
-fn db() -> Connection {
+pub(super) fn db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(SCHEMA_1_71).unwrap();
     conn.execute_batch(SCHEMA_1_72).unwrap();
     conn.execute_batch(SCHEMA_1_73).unwrap();
+    conn.execute_batch(SCHEMA_1_75).unwrap();
     conn
 }
 
-fn desk(name: &str) -> (Dir, String, Connection) {
+pub(super) fn desk(name: &str) -> (Dir, String, Connection) {
     let dir = Dir::new(name);
     let root = dir.path.to_string_lossy().into_owned();
     (dir, root, db())
@@ -266,7 +267,14 @@ fn the_table_starts_at_propose_and_only_set_moves_it() {
     let t = access::table(&c, 1).unwrap();
     assert_eq!(
         t.iter().map(|r| r.feature.as_str()).collect::<Vec<_>>(),
-        ["about", "people", "knowledge", "conversations", "work"]
+        [
+            "about",
+            "people",
+            "knowledge",
+            "conversations",
+            "work",
+            "integrations"
+        ]
     );
     assert!(t.iter().all(|r| r.level == Level::Propose));
     assert_eq!(
