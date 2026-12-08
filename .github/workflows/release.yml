@@ -161,7 +161,10 @@ jobs:
         # hand on 2026-11-07: 1.58.0 dies here with 132, 1.57.0 passes.
         if: matrix.deb_arch == 'amd64'
         run: |
-          sudo apt-get install -y -qq qemu-user-static
+          # When the image's index is older than the archive, the .deb it
+          # names is gone (1.76.0: a 404): then one update, whose mirror
+          # errors are let pass, and the install again.
+          sudo apt-get install -y -qq qemu-user-static || { sudo apt-get update -qq || true; sudo apt-get install -y -qq qemu-user-static; }
           B=target/${{ matrix.target }}/release/snyvi
           qemu-x86_64-static -cpu Nehalem $B --version
           export SNYVI_DATA_DIR=/tmp/q-data SNYVI_CONFIG_DIR=/tmp/q-config SNYVI_PORT=7803
