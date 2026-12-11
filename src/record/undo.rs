@@ -45,12 +45,12 @@ fn put_away(conn: &Connection, root: &str, desk: i64, key: &str, now: i64) -> Re
         return refuse(format!("\"{key}\" is not a record's key"));
     }
     let from = key_path(root, key);
-    let dir = Path::new(root).join(DIR).join(".away");
+    let dir = Path::new(root).join(".away");
     fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
     let to = dir.join(format!("{}-{}.md", key.replace('/', "-"), stamp(now)));
     fs::rename(&from, &to).with_context(|| format!("putting away {}", from.display()))?;
     conn.execute(
-        "UPDATE org_records SET removed_at = ?3 WHERE desk_id = ?1 AND key = ?2",
+        "UPDATE org_records SET removed_at = ?3 WHERE org_id = ?1 AND key = ?2",
         params![desk, key, now],
     )?;
     Ok(())
@@ -72,7 +72,7 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
     )> = conn
         .query_row(
             "SELECT act, key, title, why, before, after, undone_at, proposal FROM org_log
-             WHERE id = ?1 AND desk_id = ?2",
+             WHERE id = ?1 AND org_id = ?2",
             params![id, desk],
             |r| {
                 Ok((

@@ -499,6 +499,7 @@ pub(crate) async fn desks(
     match (app.store.desks(), app.store.panes_open()) {
         (Ok(desks), Ok(panes)) => Json(json!({
             "desks": with_status(&app, &desks),
+            "orgs": super::api_orgs::listed(&app), // 1.77: each with its desks
             // Each desk's views, by id: Folder, and a board per design/*/ (1.58).
             "views": super::api_board::views_by_desk(&desks),
             // And their names (1.62): the menu and switcher say a board's

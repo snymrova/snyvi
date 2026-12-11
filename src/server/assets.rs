@@ -1096,6 +1096,15 @@ pub(crate) async fn shell_desk(State(app): S, Path(id): Path<i64>) -> Response {
     shell(&app, boot, "", "Desk · snyvi")
 }
 
+/// A section of an organization (1.77), at `/org/{id}?v=<section>`. Like a
+/// desk's shell it says nothing of the organization: the page asks with the
+/// capability, or cannot.
+pub(crate) async fn shell_org(State(app): S, Path(id): Path<i64>) -> Response {
+    let tree = app.store.projects().unwrap_or_default();
+    let boot = json!({ "view": "org", "org": id, "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
+    shell(&app, boot, "", "Organization · snyvi")
+}
+
 /// Every desk, which is where the sidebar's `Desks` row goes.
 pub(crate) async fn shell_desk_list(State(app): S) -> Response {
     let tree = app.store.projects().unwrap_or_default();

@@ -602,6 +602,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (45, crate::record::SCHEMA_1_73), // 1.73: pause, gaps, a run's words, undo, a proposal changed
     (46, crate::record::SCHEMA_1_75), // 1.75: how far a reply may go through each service
     (47, crate::record::SCHEMA_1_76), // 1.76: routines' runs, skills used, learned rules
+    (48, crate::org::SCHEMA_1_77), // 1.77: organizations above desks, the org tables keyed by them
 ];
 
 /// 1.23's column, named so the old-database tests can take it away again.
@@ -2080,6 +2081,7 @@ impl Store {
         desk::clear(&conn)?;
         peer::clear(&conn)?;
         crate::record::clear(&conn)?;
+        crate::org::clear(&conn)?;
         conn.execute_batch("VACUUM;")?;
         drop(conn);
         if let Ok(entries) = fs::read_dir(&self.docs_dir) {

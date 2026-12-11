@@ -115,7 +115,7 @@ fn kept(conn: &Connection, desk: i64, service: &str) -> Result<Kept> {
     Ok(conn
         .query_row(
             "SELECT level, per_day, from_hour, to_hour, back_after, until, regrets FROM org_out
-             WHERE desk_id = ?1 AND service = ?2",
+             WHERE org_id = ?1 AND service = ?2",
             params![desk, service],
             |r| {
                 Ok(Kept {
@@ -273,9 +273,9 @@ pub fn set(
         was.regrets
     };
     conn.execute(
-        "INSERT INTO org_out(desk_id, service, level, per_day, from_hour, to_hour, back_after, until, regrets, set_at)
+        "INSERT INTO org_out(org_id, service, level, per_day, from_hour, to_hour, back_after, until, regrets, set_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-         ON CONFLICT(desk_id, service) DO UPDATE SET level = ?3, per_day = ?4, from_hour = ?5,
+         ON CONFLICT(org_id, service) DO UPDATE SET level = ?3, per_day = ?4, from_hour = ?5,
            to_hour = ?6, back_after = ?7, until = ?8, regrets = ?9, set_at = ?10",
         params![
             desk,
@@ -350,7 +350,7 @@ pub fn regret(conn: &Connection, desk: i64, channel: &str, now: i64) -> Result<b
     let back = k.level == Out::Own && regrets >= k.back_after;
     conn.execute(
         "UPDATE org_out SET regrets = ?3, level = ?4, until = CASE WHEN ?5 THEN 0 ELSE until END, set_at = ?6
-         WHERE desk_id = ?1 AND service = ?2",
+         WHERE org_id = ?1 AND service = ?2",
         params![
             desk,
             name,

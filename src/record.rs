@@ -1,8 +1,10 @@
 //! 1.71: an organization's records (plan 9a256f6332, release 1).
 //!
-//! An organization is a desk, and what it knows is kept as records: a page
-//! about the business, a person, a page of knowledge. A record is a plain
-//! Markdown file under `org/` in the desk's folder, with a short head:
+//! What an organization knows is kept as records: a page about the business,
+//! a person, a page of knowledge. A record is a plain Markdown file in the
+//! organization's own folder (`crate::org`, 1.77: `root` here is that folder,
+//! and the number beside it is the organization's id, where through 1.76 they
+//! were a desk's folder and a desk's id), with a short head:
 //!
 //! ```text
 //! ---
@@ -39,6 +41,7 @@ pub mod log;
 pub mod out;
 pub mod propose;
 pub mod review;
+pub mod route;
 pub mod routine;
 pub mod run;
 pub mod say;
@@ -51,7 +54,7 @@ mod run_tests;
 #[cfg(test)]
 mod talk_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Version 43 of `store::MIGRATIONS`. No table here points at `desks` by a
 /// foreign key: a reset empties them by name (`clear`).
@@ -238,7 +241,8 @@ ALTER TABLE org_state ADD COLUMN left_at INTEGER NOT NULL DEFAULT 0;
 ";
 
 /// Every row of every organization, gone: a reset's part of this file. The
-/// files under `org/` are the reader's own and stay where they are.
+/// files in each organization's folder are the reader's own and stay where
+/// they are (`crate::org::clear` takes the organizations themselves).
 pub fn clear(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM org_fts; DELETE FROM org_links; DELETE FROM org_records; DELETE FROM org_access;
@@ -249,8 +253,6 @@ pub fn clear(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The folder in a desk's root that holds its records.
-pub const DIR: &str = "org";
 /// How long a title is, at most.
 pub const TITLE_CHARS: usize = 160;
 /// How long a state is, at most: a word or two ("member", "quiet").
@@ -536,7 +538,7 @@ fn key_of(k: &Kind, s: &str) -> String {
 
 /// Where a key's file is. The key has been through `parse_key`.
 fn key_path(root: &str, key: &str) -> PathBuf {
-    let mut p = Path::new(root).join(DIR);
+    let mut p = PathBuf::from(root);
     for part in key.split('/') {
         p.push(part);
     }
@@ -666,9 +668,9 @@ fn index(
     at: (i64, i64),
 ) -> Result<Record> {
     conn.execute(
-        "INSERT INTO org_records(desk_id, key, kind, title, state, updated_at, updated_by, mtime, size, facts, guesses)
+        "INSERT INTO org_records(org_id, key, kind, title, state, updated_at, updated_by, mtime, size, facts, guesses)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-         ON CONFLICT(desk_id, key) DO UPDATE SET kind = ?3, title = ?4, state = ?5, updated_at = ?6,
+         ON CONFLICT(org_id, key) DO UPDATE SET kind = ?3, title = ?4, state = ?5, updated_at = ?6,
            updated_by = ?7, mtime = ?8, size = ?9, facts = ?10, guesses = ?11, removed_at = 0",
         params![
             desk,
@@ -685,7 +687,7 @@ fn index(
         ],
     )?;
     let rec = conn.query_row(
-        &format!("SELECT {RECORD_COLS} FROM org_records WHERE desk_id = ?1 AND key = ?2"),
+        &format!("SELECT {RECORD_COLS} FROM org_records WHERE org_id = ?1 AND key = ?2"),
         params![desk, r.key],
         record_row,
     )?;
@@ -807,10 +809,10 @@ pub fn write(
     let path = key_path(root, &key);
     let dir = path.parent().context("a record's folder")?;
     fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
-    // `org/` or a folder in it linked to somewhere else is not ours to write through.
+    // A folder in the organization's linked to somewhere else is not ours to write through.
     let (real_root, real_dir) = (fs::canonicalize(root)?, fs::canonicalize(dir)?);
     if !real_dir.starts_with(&real_root) {
-        return refuse("the records folder points outside this desk's folder");
+        return refuse("a folder of records points outside the organization's folder");
     }
     let before = fs::read_to_string(&path).ok();
     let facts = facts.unwrap_or_else(|| before.as_deref().map(facts_in).unwrap_or_default());
@@ -844,11 +846,11 @@ pub fn write(
 /// stat a file. A hand edit that keeps a file's size inside one tick of the
 /// clock is not seen until the next one.
 pub fn reindex(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<usize> {
-    let base = Path::new(root).join(DIR);
+    let base = PathBuf::from(root);
     let mut have: Vec<(String, i64, i64)> = Vec::new();
     {
         let mut st = conn.prepare(
-            "SELECT key, mtime, size FROM org_records WHERE desk_id = ?1 AND removed_at = 0",
+            "SELECT key, mtime, size FROM org_records WHERE org_id = ?1 AND removed_at = 0",
         )?;
         for row in st.query_map(params![desk], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
             have.push(row?);
@@ -911,7 +913,7 @@ pub fn reindex(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<usi
     }
     for (key, _, _) in have.iter().filter(|(k, _, _)| !seen.contains(k)) {
         conn.execute(
-            "UPDATE org_records SET removed_at = ?3 WHERE desk_id = ?1 AND key = ?2",
+            "UPDATE org_records SET removed_at = ?3 WHERE org_id = ?1 AND key = ?2",
             params![desk, key, now],
         )?;
         changed += 1;
@@ -922,7 +924,7 @@ pub fn reindex(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<usi
 /// Every record of a desk, by kind and then by title.
 pub fn list(conn: &Connection, desk: i64) -> Result<Vec<Record>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {RECORD_COLS} FROM org_records WHERE desk_id = ?1 AND removed_at = 0
+        "SELECT {RECORD_COLS} FROM org_records WHERE org_id = ?1 AND removed_at = 0
          ORDER BY kind, title COLLATE NOCASE"
     ))?;
     let rows = st.query_map(params![desk], record_row)?;
@@ -950,7 +952,7 @@ pub fn read(conn: &Connection, root: &str, desk: i64, key: &str) -> Result<Optio
     let rec = conn
         .query_row(
             &format!(
-                "SELECT {RECORD_COLS} FROM org_records WHERE desk_id = ?1 AND key = ?2 AND removed_at = 0"
+                "SELECT {RECORD_COLS} FROM org_records WHERE org_id = ?1 AND key = ?2 AND removed_at = 0"
             ),
             params![desk, key],
             record_row,
@@ -963,7 +965,7 @@ pub fn read(conn: &Connection, root: &str, desk: i64, key: &str) -> Result<Optio
     let body = text[head(&text).1..].to_string();
     let mut st = conn.prepare(
         "SELECT r.key FROM org_links l JOIN org_records r ON r.id = l.from_id
-         WHERE r.desk_id = ?1 AND l.to_key = ?2 AND r.removed_at = 0 ORDER BY r.key",
+         WHERE r.org_id = ?1 AND l.to_key = ?2 AND r.removed_at = 0 ORDER BY r.key",
     )?;
     let linked_from = st
         .query_map(params![desk, key], |r| r.get(0))?
@@ -1006,7 +1008,7 @@ pub fn find(conn: &Connection, desk: i64, q: &str, limit: usize) -> Result<Vec<H
     let mut st = conn.prepare(&format!(
         "SELECT {cols}, snippet(org_fts, 1, '', '', ' … ', 14)
          FROM org_fts JOIN org_records r ON r.id = org_fts.rowid
-         WHERE org_fts MATCH ?1 AND r.desk_id = ?2 AND r.removed_at = 0
+         WHERE org_fts MATCH ?1 AND r.org_id = ?2 AND r.removed_at = 0
          ORDER BY rank LIMIT ?3"
     ))?;
     let rows = st.query_map(params![words.join(" "), desk, limit as i64], |r| {
@@ -1026,7 +1028,7 @@ pub fn changed_since(
     limit: usize,
 ) -> Result<Vec<Record>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {RECORD_COLS} FROM org_records WHERE desk_id = ?1 AND removed_at = 0 AND updated_at > ?2
+        "SELECT {RECORD_COLS} FROM org_records WHERE org_id = ?1 AND removed_at = 0 AND updated_at > ?2
          ORDER BY updated_at DESC, id DESC LIMIT ?3"
     ))?;
     let rows = st.query_map(params![desk, since, limit as i64], record_row)?;
@@ -1037,7 +1039,7 @@ pub fn changed_since(
 /// before it opens any (screen 6, the second layer).
 pub fn newest(conn: &Connection, desk: i64, kind: &str, limit: usize) -> Result<Vec<Record>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {RECORD_COLS} FROM org_records WHERE desk_id = ?1 AND kind = ?2 AND removed_at = 0
+        "SELECT {RECORD_COLS} FROM org_records WHERE org_id = ?1 AND kind = ?2 AND removed_at = 0
          ORDER BY updated_at DESC, id DESC LIMIT ?3"
     ))?;
     let rows = st.query_map(params![desk, kind, limit as i64], record_row)?;
@@ -1050,7 +1052,7 @@ pub fn counts(conn: &Connection, desk: i64) -> Result<Vec<(&'static Kind, i64)>>
     let mut out = Vec::new();
     for k in KINDS.iter().filter(|k| !k.plural.is_empty()) {
         let n = conn.query_row(
-            "SELECT COUNT(*) FROM org_records WHERE desk_id = ?1 AND kind = ?2 AND removed_at = 0",
+            "SELECT COUNT(*) FROM org_records WHERE org_id = ?1 AND kind = ?2 AND removed_at = 0",
             params![desk, k.name],
             |r| r.get(0),
         )?;
@@ -1197,8 +1199,23 @@ fn brief_handbook(conn: &Connection, root: &str, desk: i64) -> Result<Option<Str
 /// business in a few lines, how things are done here, how far it may go,
 /// what the reader answered since it last asked, and what it was not shown.
 /// Short on purpose: the records themselves are a call away.
+#[cfg(test)]
 pub fn brief(conn: &Connection, root: &str, desk: i64, name: &str, now: i64) -> Result<String> {
     brief_as(conn, root, desk, name, Some(now))
+}
+
+/// 1.77: the brief for an agent on the desk `me`. Work that names another
+/// desk of the organization is counted apart and not handed over
+/// (`route`).
+pub fn brief_on(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    name: &str,
+    me: &str,
+    now: i64,
+) -> Result<String> {
+    brief_at(conn, root, desk, name, me, Some(now))
 }
 
 /// The brief, and with `told` the answers in it are marked as told at that
@@ -1209,6 +1226,17 @@ pub fn brief_as(
     root: &str,
     desk: i64,
     name: &str,
+    told: Option<i64>,
+) -> Result<String> {
+    brief_at(conn, root, desk, name, "", told)
+}
+
+fn brief_at(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    name: &str,
+    me: &str,
     told: Option<i64>,
 ) -> Result<String> {
     let mut out = format!("{name} · organization brief\n");
@@ -1290,13 +1318,13 @@ pub fn brief_as(
         }
     }
     if may("work") >= access::Level::Read {
-        if let Some(work) = task::brief(conn, desk)? {
+        if let Some(work) = task::brief(conn, desk, me)? {
             out.push_str("\nWORK\n");
             out.push_str(&work);
         }
     }
     if may("conversations") >= access::Level::Read {
-        if let Some(talk) = talk::brief(conn, desk)? {
+        if let Some(talk) = talk::brief(conn, desk, me, told.unwrap_or_else(crate::store::now))? {
             out.push_str("\nCONVERSATIONS\n");
             out.push_str(&talk);
         }
@@ -1309,7 +1337,7 @@ pub fn brief_as(
     }
     if may("routines") >= access::Level::Read {
         let at = told.unwrap_or_else(crate::store::now);
-        if let Some(jobs) = routine::brief(conn, desk, at)? {
+        if let Some(jobs) = routine::brief(conn, desk, me, at)? {
             out.push('\n');
             out.push_str(&jobs);
         }

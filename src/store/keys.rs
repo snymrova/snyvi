@@ -21,9 +21,14 @@ impl Store {
         crate::links::hide_on(&self.conn.lock().unwrap(), desk_id, id, hidden)
     }
 
-    /// A desk's keys by name: its own and the every-desk ones (`desk::keys`).
+    /// A desk's keys by name: its own and the every-desk ones (`desk::keys`),
+    /// and since 1.77 its organization's (`org::keys_for`). Every reader that
+    /// starts a program with keys comes through here: a panel's environment,
+    /// `snyvi key NAME`, a routine's gate.
     pub fn desk_keys(&self, desk_id: i64) -> Result<Vec<desk::DeskKey>> {
-        desk::keys(&self.conn.lock().unwrap(), desk_id)
+        let conn = self.conn.lock().unwrap();
+        let own = desk::keys(&conn, desk_id)?;
+        crate::org::keys_for(&conn, desk_id, own)
     }
 
     pub fn add_desk_key(&self, desk_id: i64, name: &str, provider: &str) -> Result<()> {

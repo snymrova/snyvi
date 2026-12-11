@@ -353,7 +353,7 @@ fn start_seats(
         let keys: Vec<(String, String)> = spec
             .keys
             .iter()
-            .filter_map(|k| app.secrets.value(who.owner, k).map(|v| (k.clone(), v)))
+            .filter_map(|k| super::api_orgs::widget_key(app, who.owner, k).map(|v| (k.clone(), v)))
             .collect();
         if keys.len() < spec.keys.len() {
             let missing: Vec<&str> = spec

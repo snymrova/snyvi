@@ -11,11 +11,16 @@
 //! The daemon starts no agent and runs no step; it says what is due.
 
 use super::*;
-use crate::record::{self, review, routine, run, task};
+use crate::record::{self, review, routine, task};
 
-fn folder_of(app: &App, id: i64) -> Result<String, Box<Response>> {
-    match app.store.desk(id) {
-        Ok(Some(d)) => Ok(d.root),
+/// 1.77: the organization of the desk a route names, and its folder.
+fn folder_of(app: &App, desk: i64) -> Result<(i64, String), Box<Response>> {
+    let id = org_id(app, desk)?;
+    match app
+        .store
+        .clocked(|c, _| crate::org::get(c, &app.paths.data_dir, id))
+    {
+        Ok(Some(o)) => Ok((id, o.root)),
         Ok(None) => Err(Box::new(StatusCode::NOT_FOUND.into_response())),
         Err(e) => Err(Box::new(err(e))),
     }
@@ -31,7 +36,7 @@ pub(crate) async fn org_run(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    let root = match folder_of(&app, id) {
+    let (id, root) = match folder_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
     };
@@ -82,7 +87,7 @@ pub(crate) async fn org_routine(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    let root = match folder_of(&app, id) {
+    let (id, root) = match folder_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
     };
@@ -114,8 +119,10 @@ pub(crate) async fn org_routine(
     }
 }
 
-/// The reader takes this organization out of view (screen 31). Its panels
-/// lose the tools and the brief; the folder and every row stay.
+/// The reader takes this desk's organization out of view (screen 31).
+/// 1.77: that is `org::remove`, which lets only an empty one go, and the
+/// desk named here is in it, so this answers in words with what to do first.
+/// `POST /api/orgs/{id}/remove` is the route the window uses.
 pub(crate) async fn org_leave(
     State(app): S,
     headers: HeaderMap,
@@ -125,10 +132,11 @@ pub(crate) async fn org_leave(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    if let Err(no) = folder_of(&app, id) {
-        return *no;
-    }
-    match app.store.clocked(|c, now| run::leave(c, id, now)) {
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
+    match app.store.clocked(|c, now| crate::org::remove(c, id, now)) {
         Ok(()) => {
             org_moved(&app, id);
             Json(json!({ "ok": true })).into_response()
@@ -137,8 +145,8 @@ pub(crate) async fn org_leave(
     }
 }
 
-/// What needs the reader in each organization (screen 15): a card a desk
-/// that has one, and those taken out of view apart.
+/// What needs the reader in each organization (screen 15): a card a named
+/// organization.
 pub(crate) async fn org_all(
     State(app): S,
     headers: HeaderMap,
@@ -147,14 +155,10 @@ pub(crate) async fn org_all(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    let desks = match app.store.desks() {
-        Ok(d) => d,
-        Err(e) => return err(e),
-    };
-    let r = app.store.clocked(|c, _| {
+    let r = app.store.clocked(|c, now| {
         let mut out = Vec::new();
-        for d in &desks {
-            if let Some(card) = review::card(c, d.id, &d.name, &d.root)? {
+        for o in crate::org::list(c, &app.paths.data_dir, now)? {
+            if let Some(card) = review::card(c, o.org.id, &o.org.name, &o.org.root)? {
                 out.push(card);
             }
         }
@@ -194,7 +198,7 @@ pub(crate) async fn pane_org_routine(
     Path(id): Path<String>,
     Json(b): Json<PaneRoutineBody>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -221,12 +225,16 @@ pub(crate) async fn pane_org_routine(
     let r = app.store.clocked(|c, now| {
         org_opened(c, desk)?;
         record::reindex(c, &placed.root, desk, now)?;
+        let on = desk_name(c, from_desk)?;
         let from = task::Agent {
             by: &b.by,
             pane: &id,
             gone: false,
+            desk: &on,
         };
-        routine::act(c, &placed.root, desk, &act, &from, now)
+        let out = routine::act(c, &placed.root, desk, &act, &from, now)?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
     });
     match r {
         Ok(text) => {
@@ -267,7 +275,7 @@ pub(crate) async fn pane_org_review(
     Path(id): Path<String>,
     Json(b): Json<ReviewBody>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -282,12 +290,14 @@ pub(crate) async fn pane_org_review(
     let r = app.store.clocked(|c, now| {
         org_opened(c, desk)?;
         record::reindex(c, &placed.root, desk, now)?;
+        let on = desk_name(c, from_desk)?;
         let from = task::Agent {
             by: &b.by,
             pane: &id,
             gone: false,
+            desk: &on,
         };
-        match b.act.as_str() {
+        let out = match b.act.as_str() {
             "week" => review::material(c, &placed.root, desk, now),
             "write" => review::write_up(c, &placed.root, desk, (&b.well, &b.wrong), &from, now),
             _ => review::rule(
@@ -299,7 +309,9 @@ pub(crate) async fn pane_org_review(
                 &from,
                 now,
             ),
-        }
+        }?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
     });
     match r {
         Ok(text) => {

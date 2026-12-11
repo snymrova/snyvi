@@ -3,6 +3,9 @@ use super::propose::{Asker, Outcome};
 use super::*;
 use crate::store::tempdir::Dir;
 
+/// As much of `desks` as migration 48 reads.
+pub(crate) const DESKS: &str = "CREATE TABLE desks (id INTEGER PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, closed_at INTEGER NOT NULL DEFAULT 0);";
+
 pub(super) fn db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(SCHEMA_1_71).unwrap();
@@ -10,6 +13,15 @@ pub(super) fn db() -> Connection {
     conn.execute_batch(SCHEMA_1_73).unwrap();
     conn.execute_batch(SCHEMA_1_75).unwrap();
     conn.execute_batch(SCHEMA_1_76).unwrap();
+    // 1.77: the tables keyed by the organization. No desk is here, so the
+    // migration itself makes no organization.
+    conn.execute_batch(DESKS).unwrap();
+    conn.execute_batch(crate::org::SCHEMA_1_77).unwrap();
+    // Two named organizations, 1 and 2: what a test's numbers are.
+    conn.execute_batch(
+        "INSERT INTO orgs (id, name) VALUES (1, 'Ledger'); INSERT INTO orgs (id, name) VALUES (2, 'Other');",
+    )
+    .unwrap();
     conn
 }
 
@@ -56,7 +68,7 @@ fn a_record_is_a_file_with_a_head_and_reads_back_whole() {
     let w = write(&c, &root, 1, &d, "you", 100).unwrap();
     assert_eq!(w.record.key, "people/meera-shah");
     assert!(w.before.is_none());
-    let text = fs::read_to_string(Path::new(&root).join("org/people/meera-shah.md")).unwrap();
+    let text = fs::read_to_string(Path::new(&root).join("people/meera-shah.md")).unwrap();
     assert_eq!(
         text,
         "---\nkind: person\ntitle: Meera Shah\nstate: member\n---\nJoined in March.\nSee [[knowledge/night-routine]].\n"
@@ -136,7 +148,7 @@ fn the_index_follows_the_files() {
     write(&c, &root, 1, &person("Meera Shah", "one"), "you", 100).unwrap();
     assert_eq!(reindex(&c, &root, 1, 150).unwrap(), 0, "nothing moved");
     // A file written by hand, with no head: its folder is its kind.
-    let people = Path::new(&root).join("org/people");
+    let people = Path::new(&root).join("people");
     fs::write(
         people.join("aman-gill.md"),
         "# Aman Gill\n\nAsked about leads.\n",
@@ -308,7 +320,7 @@ fn at_propose_a_change_waits_and_a_yes_writes_it() {
         panic!("{out:?}")
     };
     assert!(list(&c, 1).unwrap().is_empty(), "nothing is written yet");
-    assert!(!Path::new(&root).join("org").exists());
+    assert!(!Path::new(&root).join("people").exists());
     let w = propose::waiting(&c, 1).unwrap();
     assert_eq!(w.len(), 1);
     assert!(w[0].new);
@@ -496,7 +508,7 @@ fn a_reset_empties_every_table_and_leaves_the_files() {
     assert!(list(&c, 1).unwrap().is_empty());
     assert!(propose::waiting(&c, 1).unwrap().is_empty());
     assert!(log::recent(&c, 1, 10).unwrap().is_empty());
-    assert!(Path::new(&root).join("org/people/meera-shah.md").exists());
+    assert!(Path::new(&root).join("people/meera-shah.md").exists());
 }
 
 /// 1.72: what a head says besides kind, title and state is the record's
@@ -543,7 +555,7 @@ fn facts_ride_in_the_head_and_a_write_that_names_none_keeps_them() {
         .is_empty());
     // By hand.
     fs::write(
-        Path::new(&root).join("org/people/arjun.md"),
+        Path::new(&root).join("people/arjun.md"),
         "---\nkind: person\ntitle: Arjun N\nplan: Pro\n---\nDay 9.\n",
     )
     .unwrap();
@@ -603,7 +615,7 @@ fn the_handbook_is_one_page_and_knowledge_decides_who_writes_it() {
         panic!()
     };
     propose::answer(&c, &root, 1, id, true, "", 2).unwrap();
-    assert!(Path::new(&root).join("org/handbook.md").is_file());
+    assert!(Path::new(&root).join("handbook.md").is_file());
     assert_eq!(parse_key("handbook").unwrap().0.feature, "knowledge");
     assert!(parse_key("handbook/x").is_none());
     access::set(&c, 1, "knowledge", Level::Read, 3).unwrap();
@@ -922,7 +934,7 @@ fn an_undo_puts_back_what_a_line_changed_and_puts_away_what_it_made() {
     undo::undo(&c, &root, 1, made, 40).unwrap().unwrap();
     assert!(read(&c, &root, 1, "people/meera-shah").unwrap().is_none());
     assert!(list(&c, 1).unwrap().is_empty());
-    let away = std::path::Path::new(&root).join(DIR).join(".away");
+    let away = std::path::Path::new(&root).join(".away");
     assert_eq!(std::fs::read_dir(away).unwrap().count(), 1);
     assert_eq!(
         reindex(&c, &root, 1, 41).unwrap(),
@@ -1144,11 +1156,13 @@ fn a_task_is_held_by_one_agent_shown_done_a_line_at_a_time_and_closed_by_the_rea
         by: "claude-code",
         pane: "p1",
         gone: false,
+        desk: "",
     };
     let two = task::Agent {
         by: "codex",
         pane: "p2",
         gone: false,
+        desk: "",
     };
     // Nothing before a take, and one holder at a time.
     assert!(
@@ -1241,11 +1255,13 @@ fn a_task_handed_back_is_the_readers_to_accept_and_the_log_says_which_line_was_u
         by: "claude-code",
         pane: "p1",
         gone: false,
+        desk: "",
     };
     let two = task::Agent {
         by: "codex",
         pane: "p2",
         gone: false,
+        desk: "",
     };
     task::act(&c, &root, 1, &key, &task::Act::Take, &one, 120).unwrap();
     assert!(refused(task::act(
@@ -1298,6 +1314,7 @@ fn a_task_passes_the_table_and_pause_and_a_gone_panel_holds_nothing() {
         by: "claude-code",
         pane: "p1",
         gone: false,
+        desk: "",
     };
     access::set(&c, 1, "work", Level::Read, 100).unwrap();
     assert!(
@@ -1326,6 +1343,7 @@ fn a_task_passes_the_table_and_pause_and_a_gone_panel_holds_nothing() {
         by: "claude-code",
         pane: "p9",
         gone: true,
+        desk: "",
     };
     task::act(&c, &root, 1, &key, &task::Act::Take, &later, 130).unwrap();
     assert_eq!(task::panel(&c, 1, &key).unwrap(), "p9");
@@ -1387,4 +1405,61 @@ fn a_task_passes_the_table_and_pause_and_a_gone_panel_holds_nothing() {
         task::means(&c, &root, 1).unwrap()[0].1,
         "A note on her page"
     );
+}
+
+/// 1.77: a task that names a desk is that desk's agent's to take, while the
+/// desk is open in the organization; a name no open desk has holds nothing.
+#[test]
+fn a_task_that_names_a_desk_is_taken_from_that_desk_only() {
+    let (_d, root, c) = desk("snyvi-rec-route");
+    c.execute_batch(
+        "INSERT INTO desks (id, name, root) VALUES (7, 'Site', '/p/site'), (8, 'App', '/p/app');
+         INSERT INTO org_desks (desk_id, org_id) VALUES (7, 1), (8, 1);",
+    )
+    .unwrap();
+    let d = Draft {
+        kind: "task".into(),
+        title: "Fix the footer".into(),
+        state: task::OPEN.into(),
+        facts: Some(vec![("Desk".into(), "site".into())]),
+        ..Default::default()
+    };
+    let key = write(&c, &root, 1, &d, "you", 100).unwrap().record.key;
+    let on = |pane: &'static str, desk: &'static str| task::Agent {
+        by: "claude-code",
+        pane,
+        gone: false,
+        desk,
+    };
+    let said = refused(task::act(
+        &c,
+        &root,
+        1,
+        &key,
+        &task::Act::Take,
+        &on("p1", "App"),
+        110,
+    ));
+    assert!(said.contains("is for the desk site"), "{said}");
+    // Its brief counts it apart, so the agent does not look for it.
+    let b = task::brief(&c, 1, "App").unwrap().unwrap();
+    assert!(b.contains("for another desk"), "{b}");
+    assert!(task::brief(&c, 1, "Site")
+        .unwrap()
+        .unwrap()
+        .contains("1 open tasks: 1 free"));
+    // A pressed Send waits for its desk a quarter of an hour, no longer.
+    let facts = vec![("Desk".to_string(), "Site".to_string())];
+    assert!(route::held_send(&c, 1, &facts, "App", 1000, 1000 + 60)
+        .unwrap()
+        .is_some());
+    assert!(
+        route::held_send(&c, 1, &facts, "App", 1000, 1000 + route::ANY_AFTER)
+            .unwrap()
+            .is_none()
+    );
+    // The desk closes: its name holds nothing, and anyone may take it.
+    c.execute("UPDATE desks SET closed_at = 120 WHERE id = 7", [])
+        .unwrap();
+    task::act(&c, &root, 1, &key, &task::Act::Take, &on("p1", "App"), 130).unwrap();
 }

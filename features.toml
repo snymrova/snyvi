@@ -25,6 +25,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "orgs"
+since = "1.77.0"
+title = "Desks in an organization"
+line = "An organization is above your desks now, and every desk is in one. The left side is the organization on screen: Today, Work, Conversations, People, Knowledge, About, its desks, Settings. Its sections open in the middle of the window, and back and forward walk them. Records, keys and what agents may do are the organization's, shared by every desk in it; a desk's menu moves it to another, and says what that hands over first. Desks you have not placed are in Personal, which takes a name when you give it one."
+
+[[feature]]
 id = "org"
 since = "1.76.0"
 title = "Organization"

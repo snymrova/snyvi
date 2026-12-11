@@ -320,6 +320,7 @@ async function main() {
     await section("#217: tabs in a desk, made, named, stepped, closed", () => tabRows(cdp, base));
     await section("1.70: the path, Home and another desk's question", () => pathRows(cdp, base, token));
     await section("1.70: Back to a place, Another project…'s sheet", () => placeRows(cdp, base, token));
+    await section("1.77: desks in an organization, its sections in the middle", () => orgRows(cdp, base));
     await section("#187: back from a page is back to the panel that sent it", () => senderRows(cdp, base, token));
     await section("#188: files by name in ⌘K", () => findRows(cdp, base, token, env, tmp));
     await section("#214: a desk opens its own folder", () => deskFolderRows(cdp, base, token, env, tmp));
@@ -394,6 +395,19 @@ class Driver {
   ev(expr) { return evaluate(this.cdp, this.s, expr); }
   ui(method, ...a) { return this.ev(`window.__ui.${method}(${a.map(x => JSON.stringify(x)).join(", ")})`); }
   async goto(url) {
+    // 1.77: the bare root opens on Today of an organization once there is a
+    // desk. These walks are of Home, so they ask for it by name; the walk
+    // of the opening itself goes through `open` below.
+    // The capability in the hash is read and dropped before the boot asks,
+    // so `/#cap=` is the bare root too.
+    url = url.replace(/^(https?:\/\/[^/]+\/)(#.*)?$/, "$1?home$2");
+    const loaded = pageLoad(this.cdp, this.s, url);
+    await this.cdp.send("Page.navigate", { url }, this.s);
+    await loaded;
+    await sleep(400);
+  }
+  /** The address as given, with no word added: what a reader's window does. */
+  async open(url) {
     const loaded = pageLoad(this.cdp, this.s, url);
     await this.cdp.send("Page.navigate", { url }, this.s);
     await loaded;
@@ -4689,6 +4703,78 @@ async function pathRows(cdp, base, token) {
     rows.push(["its Go goes to the desk that asks", went, went ? "path-b" : `the page is on ${await p.ev("location.pathname")}`]);
   } finally {
     for (const pane of [pa, pa2, pb]) if (pane) await post(`/api/panes/${pane}/stop`).catch(() => {});
+    for (const desk of [a, b]) await post(`/api/desks/${desk}/delete`).catch(() => {});
+    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+  }
+  return rows;
+}
+
+/** 1.77: desks in an organization. The left side is the organization on
+ *  screen (its name, its sections, its desks and no other's), a section
+ *  opens in the middle as a place in back and forward with the right side
+ *  folded, and the bare root opens on Today of the organization last in. */
+async function orgRows(cdp, base) {
+  const rows = [];
+  const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
+  const H = { "x-snyvi-capability": cap, "content-type": "application/json" };
+  const post = async (path, body = {}) => (await fetch(base + path, { method: "POST", headers: H, body: JSON.stringify(body) })).json().catch(() => ({}));
+  const mk = async name => { const d = await post("/api/desks", { name }); return d.desk ? d.desk.id : d.id; };
+  const a = await mk("org-a"), b = await mk("org-b");
+  const org = (await post("/api/orgs", { name: "Bench Co", desks: [a] })).org?.id;
+  const { targetId, sessionId } = await tab(cdp);
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${prelude})()` }, sessionId);
+  const p = new Driver(cdp, sessionId);
+  const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
+  const name = `(document.querySelector("#desk-nav [data-orgs]")?.textContent || "")`;
+  const desks = `[...document.querySelectorAll("#desk-nav .t-desk")].map(e => e.textContent).join("|")`;
+  try {
+    rows.push(["an organization is made with a desk in it", !!org, org ? `Bench Co, id ${org}` : "POST /api/orgs gave no organization"]);
+    await p.goto(`${base}/desk/${a}#cap=${cap}`);
+    const block = await until(`/Bench Co/.test(${name}) && /org-a/.test(${desks})`);
+    const others = await p.ev(`/org-b/.test(${desks})`);
+    rows.push(["on its desk, the left side is the organization: its name, then its desks only", block && !others,
+      block && !others ? "Bench Co ▾ · org-a" : `the name is "${await p.ev(name)}", the desks "${await p.ev(desks)}"`]);
+    const sections = await p.ev(`[...document.querySelectorAll("#desk-nav a[data-org]")].map(e => e.dataset.org).join(" ")`);
+    rows.push(["it has Today, Work, Conversations, People, Knowledge, About and Settings", sections === "today work conversations people knowledge about routines", sections]);
+
+    // A section opens in the middle, not over the page, and is a place.
+    const top = await p.ev(`Math.round(document.querySelector("#desk-nav .t-desk")?.getBoundingClientRect().top ?? -1)`);
+    await p.clickOn(`#desk-nav a[data-org="work"]`);
+    const inMiddle = await until(`location.pathname === "/org/${org}" && /v=work/.test(location.search) && !!document.querySelector("#doc .org-lb.in .org-main")`);
+    const modal = await p.ev(`!!document.querySelector(".org-lb[aria-modal]")`);
+    rows.push(["Work opens in the middle at /org/{id}?v=work, as a view and not a dialog", inMiddle && !modal,
+      inMiddle && !modal ? "in #doc, no aria-modal" : `at ${await p.ev("location.pathname + location.search")}, modal ${modal}`]);
+    const folded = await p.ev(`document.querySelector("#rail")?.classList.contains("empty")`);
+    rows.push(["the right side is folded while a section is open", !!folded, folded ? "#rail.empty" : "the rail is not empty"]);
+    const top2 = await p.ev(`Math.round(document.querySelector("#desk-nav .t-desk")?.getBoundingClientRect().top ?? -1)`);
+    rows.push(["opening a section moves no row of the left side", top === top2 && top > 0, `the first desk's top: ${top} then ${top2}`]);
+
+    await p.ev(`history.back()`);
+    const back = await until(`location.pathname === "/desk/${a}"`);
+    rows.push(["Back from a section is back on the desk", back, back ? `/desk/${a}` : `at ${await p.ev("location.pathname")}`]);
+
+    // The bare root: Today of the organization last on screen.
+    await p.open(`${base}/`);
+    const opened = await until(`location.pathname === "/org/${org}" && /v=today/.test(location.search) && !!document.querySelector("#doc .org-lb.in")`);
+    rows.push(["snyvi opens on Today of the organization last on screen", opened,
+      opened ? `/org/${org}?v=today` : `at ${await p.ev("location.pathname + location.search")}`]);
+
+    // Home asked for by name sits at `/`; a reload of it is Home still, not
+    // a fresh open that goes on to Today.
+    await p.goto(`${base}/`);
+    const onHome = await until(`location.pathname === "/" && !!document.querySelector(".hm")`);
+    await p.reload();
+    const stays = onHome && await until(`location.pathname === "/" && !!document.querySelector(".hm")`);
+    rows.push(["a reload of Home is Home, not Today", stays,
+      stays ? "/ twice, Home both times" : `at ${await p.ev("location.pathname + location.search")}`]);
+
+    // The other desk is in Personal: Today and its desks, no sections.
+    await p.goto(`${base}/desk/${b}`);
+    const personal = await until(`/Personal/.test(${name}) && /org-b/.test(${desks})`);
+    const few = await p.ev(`[...document.querySelectorAll("#desk-nav a[data-org]")].map(e => e.dataset.org).join(" ")`);
+    rows.push(["a desk in no named organization shows Personal: Today and its desks", personal && few === "today",
+      personal && few === "today" ? "Personal ▾ · Today · org-b" : `the name is "${await p.ev(name)}", the rows "${few}"`]);
+  } finally {
     for (const desk of [a, b]) await post(`/api/desks/${desk}/delete`).catch(() => {});
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
   }

@@ -171,7 +171,9 @@ const COMMANDS = [
   { cmd: "chime", get t() { return chimeOn() ? "Silence the chime" : "Chime when something waits on you"; }, get s() { return chimeOn() ? "Two soft notes when an agent asks or hands you something, a note comes due, or an offer waits" : "Off: what waits on you rises without a sound"; }, k: "sound mute notification" },
   { cmd: "quiet", get t() { return document.documentElement.dataset.mascot === "quiet" ? "Lively mascot" : "Quiet mascot"; }, s: "snyvi's face at rest, nothing of it moving" },
   { cmd: "voice", t: "Voice…", s: `Hold ${/Mac/.test(navigator.platform) ? "⌃⌥M" : "Ctrl Alt M"} and say a command: turn it on, pick a microphone, try a phrase`, k: "microphone speech speak say talk", window: true, voice: true },
-  { cmd: "org", t: "Organization", s: "Today, About, People and Knowledge: what this desk keeps about the business, what agents proposed, and how far they may go", k: "today people knowledge about handbook paste setup access proposals gaps pause undo log records business", window: true, org: true },
+  { cmd: "org", t: "Today", s: "The organization on screen: what waits for your yes in it, across its desks", k: "organization today people knowledge about handbook paste setup access proposals gaps pause undo log records business", window: true },
+  { cmd: "orgs", t: "Organizations", s: "Every organization and what waits in it: go to one, name one, remove an empty one", k: "organization switch personal rename", window: true },
+  { cmd: "orgnew", t: "New organization…", s: "A name above some of your desks: they share its records, its keys and what agents may do", k: "organization company business client group desks", window: true },
   { cmd: "keys", t: "Keys", key: "?", s: `Every key, and ${/Mac/.test(navigator.platform) ? "⌃B" : "Ctrl B"} for the letters` },
   { cmd: "updates", t: "Check for updates", s: "Ask now, rather than at the next check" },
   { cmd: "about", t: "About snyvi", s: "The version, where it keeps things, and updates" },
@@ -354,10 +356,10 @@ function pick(it) {
   if (it.cmd === "parts") { parts(); return; }
   if (it.cmd === "chime") { chimeFlip(d.peerCtx.toast); return; }
   if (it.cmd === "voice") { d.voice(); return; }
-  // The list's chunk carries this one's version, so an upgrade fetches both anew.
-  // `other` goes to another desk and opens its organization there: the page of
-  // all organizations uses it, and a desk stays one organization.
-  if (it.cmd === "org") { const toast = d.peerCtx.toast, open = id => import(`/assets/org.js${new URL(import.meta.url).search}`).then(m => m.show({ capability: d.capability, desk: id, esc: d.esc, toast, openDoc: doc => d.showDoc(doc, true), keys: () => (d.state.desks || []).find(x => x.id === id)?.keys || [], other: async to => { await d.showDesk(to, true); return open(to); } }), () => toast("Could not open the organization")); open(d.state.deskId); return; }
+  // 1.77: the organization is the window's, not a sheet over a desk.
+  if (it.cmd === "org") { d.showOrg("today"); return; }
+  if (it.cmd === "orgs") { d.act("orgList"); return; }
+  if (it.cmd === "orgnew") { d.act("orgSheet", "new"); return; }
   if (it.friend) { d.peerCtx.friend(it.friend); return; }
   if (it.cmd === "pair" || it.cmd === "join") { const p = d.peerCtx, m = it.cmd === "join" ? "join" : ""; p.peer().then(x => x.pair(p, "", m), () => p.toast("Could not open the pairing sheet")); return; }
   if (it.cmd) {

@@ -66,7 +66,7 @@ fn features() -> Vec<&'static str> {
 pub fn level(conn: &Connection, desk: i64, feature: &str) -> Result<Level> {
     let n: Option<i64> = conn
         .query_row(
-            "SELECT level FROM org_access WHERE desk_id = ?1 AND feature = ?2",
+            "SELECT level FROM org_access WHERE org_id = ?1 AND feature = ?2",
             params![desk, feature],
             |r| r.get(0),
         )
@@ -101,8 +101,8 @@ pub fn set(
     }
     let was = level(conn, desk, feature)?;
     conn.execute(
-        "INSERT INTO org_access(desk_id, feature, level, set_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(desk_id, feature) DO UPDATE SET level = ?3, set_at = ?4",
+        "INSERT INTO org_access(org_id, feature, level, set_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(org_id, feature) DO UPDATE SET level = ?3, set_at = ?4",
         params![desk, feature, to as i64, now],
     )?;
     Ok(Some(was))

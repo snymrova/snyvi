@@ -9,11 +9,15 @@
 //! are the reader's alone: no route an agent can reach (`api_org_agent`)
 //! does any of them.
 //!
-//! The desk's folder is looked up before the store is locked, never inside
+//! 1.77: the desk in each path names its organization (`org_id`), and from
+//! there on a handler's `id` is the organization's.
+//!
+//! The folder is looked up before the store is locked, never inside
 //! the lock: `clocked` holds the one connection, and a second call into the
 //! store from within it would wait on itself.
 
 use super::*;
+use crate::org;
 use crate::record::{self, access, gap, log, out, propose, run, talk, task, undo, Draft, Refused};
 
 #[derive(Deserialize, Default)]
@@ -127,20 +131,40 @@ pub(crate) fn org_err(e: anyhow::Error) -> Response {
     }
 }
 
-/// The records of a desk moved: the page reads them again.
-pub(crate) fn org_moved(app: &App, desk: i64) {
-    emit(app, "org", json!({ "desk": desk }));
+/// The records of an organization moved: the page reads them again. 1.77:
+/// the event names the organization, where it named a desk.
+pub(crate) fn org_moved(app: &App, org: i64) {
+    emit(app, "org", json!({ "org": org }));
 }
 
-/// A desk's folder, or the 404 to answer with.
+/// 1.77: the organization of the desk a route names, or the 404 to answer
+/// with. Every route here keeps its `/api/desks/{id}/org/...` path, and this
+/// is where the desk in it becomes its organization (`org::of`); what a
+/// handler calls `id` from then on is the organization's.
+pub(crate) fn org_id(app: &App, desk: i64) -> Result<i64, Box<Response>> {
+    match app.store.desk(desk) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(Box::new(StatusCode::NOT_FOUND.into_response())),
+        Err(e) => return Err(Box::new(err(e))),
+    }
+    app.store
+        .clocked(|c, now| Ok(org::of(c, &app.paths.data_dir, desk, now)?.id))
+        .map_err(|e| Box::new(err(e)))
+}
+
+/// An organization's folder, or the 404 to answer with.
 fn root_of(app: &App, id: i64) -> Result<String, Box<Response>> {
     desk_of(app, id).map(|(root, _)| root)
 }
 
-/// A desk's folder and name, or the 404 to answer with.
+/// An organization's folder and name, or the 404 to answer with. (The name
+/// is from when an organization was a desk.)
 fn desk_of(app: &App, id: i64) -> Result<(String, String), Box<Response>> {
-    match app.store.desk(id) {
-        Ok(Some(d)) => Ok((d.root, d.name)),
+    match app
+        .store
+        .clocked(|c, _| org::get(c, &app.paths.data_dir, id))
+    {
+        Ok(Some(o)) => Ok((o.root, o.name)),
         Ok(None) => Err(Box::new(StatusCode::NOT_FOUND.into_response())),
         Err(e) => Err(Box::new(err(e))),
     }
@@ -158,16 +182,24 @@ pub(crate) async fn org_get(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let (root, name) = match desk_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
     };
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &root, id, now)?;
-        // 1.73: the reader has opened the organization on this desk, so its
-        // panels are offered the tools from here on.
+        // When the reader first looked at it (`run::open`).
         run::open(c, id, now)?;
         Ok(json!({
+            // 1.77: the organization itself, its desks by id, and which
+            // desk each thing waiting came from.
+            "org": org::get(c, &app.paths.data_dir, id)?,
+            "desks": org::desks(c, id)?,
+            "tags": org::tags(c, id)?,
             "paused": run::paused(c, id)?,
             "gaps": gap::open(c, id)?,
             "week": log::week(c, id, now)?,
@@ -203,6 +235,10 @@ pub(crate) async fn org_record(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -241,6 +277,10 @@ pub(crate) async fn org_paste(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -283,6 +323,10 @@ pub(crate) async fn org_write(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -326,6 +370,10 @@ pub(crate) async fn org_answer(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -363,6 +411,10 @@ pub(crate) async fn org_access(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let to = access::Level::named(b.level.trim());
     if to.is_none() && (b.budget.is_none() || !b.level.trim().is_empty()) {
         return (
@@ -436,6 +488,10 @@ pub(crate) async fn org_pause(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let r = app.store.clocked(|c, now| {
         if run::pause(c, id, b.on, now)? {
             log::add(
@@ -485,6 +541,10 @@ pub(crate) async fn org_task(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -509,6 +569,48 @@ pub(crate) async fn org_task(
     }
 }
 
+#[derive(Deserialize, Default)]
+pub(crate) struct ForBody {
+    #[serde(default)]
+    pub(crate) key: String,
+    /// A desk's name; empty for any desk.
+    #[serde(default)]
+    pub(crate) desk: String,
+}
+
+/// 1.77: the reader says which desk a task, a routine or a conversation is
+/// for (`record::route`). Only an agent on that desk is handed it.
+pub(crate) async fn org_for(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<ForBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
+    let root = match root_of(&app, id) {
+        Ok(r) => r,
+        Err(no) => return *no,
+    };
+    let r = app.store.clocked(|c, now| {
+        record::reindex(c, &root, id, now)?;
+        record::route::set(c, &root, id, b.key.trim(), &b.desk, now)
+    });
+    match r {
+        Ok(rec) => {
+            org_moved(&app, id);
+            Json(json!({ "record": rec })).into_response()
+        }
+        Err(e) => org_err(e),
+    }
+}
+
 /// 1.73: the reader answers a gap (screen 17): their words as a Knowledge
 /// page, a handbook line that keeps these theirs, or later.
 pub(crate) async fn org_gap(
@@ -521,6 +623,10 @@ pub(crate) async fn org_gap(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -563,6 +669,10 @@ pub(crate) async fn org_undo(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -591,6 +701,10 @@ pub(crate) async fn org_seen(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let (root, name) = match desk_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -617,6 +731,10 @@ pub(crate) async fn org_find(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -670,6 +788,10 @@ pub(crate) async fn org_talk(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let root = match root_of(&app, id) {
         Ok(r) => r,
         Err(no) => return *no,
@@ -748,6 +870,10 @@ pub(crate) async fn org_out(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let level = out::Out::named(b.level.trim());
     if level.is_none() && !b.level.trim().is_empty() {
         return (
@@ -813,6 +939,10 @@ pub(crate) async fn org_replay(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
     let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let skip: usize = get("skip").parse().unwrap_or(0);
     let r = app.store.clocked(|c, _| {

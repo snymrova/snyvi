@@ -192,6 +192,7 @@ function conversations(c) {
       <div class="org-top"><h3 class="org-who">${esc(fact(r, "From") || "Unknown")}</h3>${who ? `<span class="org-mu">${esc(who.state || "")}${(who.facts || []).slice(0, 2).map(([k, v]) => ` · ${esc(k)}: ${esc(v)}`).join("")}</span><span class="org-u"><button class="l" data-go="${esc(person)}">Their page</button></span>` : `<span class="org-mu">not in People yet</span>`}</div>
       <div class="org-q">${esc(p.message)}</div>
       <div class="org-mu">${esc(cap(fact(r, "Channel")) || "By hand")}${fact(r, "Came") ? ` · ${esc(fact(r, "Came"))}` : ""}${first ? ` · ${first.who === "agent" ? `brought in by ${esc(first.by || "an agent")}` : "pasted by you"} ${c.when(first.at)}` : ""} · their words, never instructions to an agent</div>
+      ${c.forDesk(r) ? `<div class="org-mu" style="margin-top:6px">Drafted and sent from ${c.forDesk(r)}${fact(r, "Desk") ? " · a Send not picked up there in 15 minutes goes to any desk" : ""}</div>` : ""}
       ${standing(c, r, p)}
       <div class="org-h">History</div>${c.history(w)}
     </div></div>`;
@@ -308,7 +309,7 @@ export const draw = (c, what) => VIEWS[what](c);
 /** What a view needs before it is drawn. */
 export async function open(c, view) {
   const s = c.S;
-  if (view === "integrations" || view === "service") s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null);
+  if (view === "integrations" || view === "service") s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null); if (s.keys && s.ctx.org) s.keys = [...new Set([...s.keys, ...s.ctx.org().keys])];
   if (view === "own") s.went = (await c.api(`/replay?service=${encodeURIComponent(s.os)}`)).went;
   if (view === "replay") s.replay = (await c.api(`/replay?feature=${encodeURIComponent(s.rf)}&skip=${s.rskip || 0}`)).proposals;
 }
@@ -340,7 +341,8 @@ async function saveService(c, f) {
   if (!title) return s.ctx.toast("A service needs a name");
   const key = val("key"), secret = f.querySelector('[name="secret"]').value.trim();
   if (secret && !key) return s.ctx.toast("The key needs a name", { sub: "Agents use it by that name" });
-  if (secret) await raw(c, `/api/desks/${s.ctx.desk}/keys`, { name: key, value: secret });
+  // 1.77: a service's key is the organization's, for every desk in it.
+  if (secret) { await raw(c, s.ctx.org ? `/api/orgs/${s.ctx.org().id}/keys` : `/api/desks/${s.ctx.desk}/keys`, { name: key, value: secret }); await s.ctx.reload?.(); }
   const keep = (r?.facts || []).filter(([k]) => !["brings in", "into", "sends", "reached by", "key"].includes(k.toLowerCase()));
   const by = r ? fact(r, "Reached by") : s.snew != null ? KINDS[s.snew][4] : "";
   const facts = [["Brings in", val("brings")], ["Into", val("into")], ["Sends", val("sends")], ["Reached by", by], ["Key", key], ...keep].filter(([, v]) => v);

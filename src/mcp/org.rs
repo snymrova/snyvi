@@ -6,8 +6,8 @@
 //! which the access table turns into a wait for the user or a write.
 //!
 //! 1.73: a sixth, `org_gap`, for the question no record answers. The
-//! tools are listed in a panel whose desk has an organization (the daemon
-//! says, `org/on`), or anywhere `SNYVI_ORG` is set. What each prints is
+//! tools are listed in a panel whose desk is in an organization the reader
+//! named (the daemon says, `org/on`; 1.77). What each prints is
 //! written by the daemon (`record::say`), so the reader's "You · Agent"
 //! switch shows the same text.
 

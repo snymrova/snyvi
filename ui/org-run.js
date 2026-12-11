@@ -140,7 +140,7 @@ function routineSheet(c, w) {
         <div class="org-fl" style="margin:6px 0 0"><input name="when" value="${esc(wn)}" aria-label="When it is due" placeholder="by hand" style="margin:0;width:200px"><button class="b" data-wsave>Set</button><span class="org-mu">${x.valid ? (x.next_at && st === "on" ? `next ${c.when(x.next_at)}` : "") : `<span class="org-wn">not a time it knows</span>`}</span></div>
         ${x.valid ? "" : `<small class="org-mu" style="display:block">every 30 min · daily 08:00 · weekdays 08:00 · weekly fri 07:00 · monthly 1 08:00 · on message</small>`}</div>
       <div>If you are away</div><div>No agent on the desk at its time: it runs once when one next reads its brief, and says it ran late. Nothing queues. Agents paused: it waits and shows as held.</div>
-      <div>Starts</div><div>The first agent on this desk to read its brief once it is due. snyvi starts no agent itself.</div>
+      <div>Starts</div><div>${c.forDesk(r) ? `${c.forDesk(r)} ` : ""}The first agent ${fact(r, "Desk") ? "on that desk" : "on a desk of this organization"} to read its brief once it is due. snyvi starts no agent itself.</div>
       <div>Steps</div><div>${c.md(steps, "")}<small class="org-mu" style="display:block">org/${esc(r.key)}.md · the agent reads this file, the same words you see · <button class="l" data-edit>Edit</button></small></div>
       <div>How far</div><div>${esc(fact(r, "How far") || "As far as the access table lets any agent go.")} <button class="l" data-view="access">Access</button></div>
       <div>Done means</div><div>${means.length ? means.map(m => esc(m)).join("<br>") : `<span class="org-mu">Not said yet. Add a “## Done means” list to the steps.</span>`}</div>
@@ -323,7 +323,7 @@ export const draw = (c, what) => VIEWS[what](c);
 export async function open(c, view) {
   const s = c.S;
   if (view === "all") s.orgs = (await raw(c, "/api/org/all")).orgs;
-  if (view === "settings") { s.leave = false; s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null); }
+  if (view === "settings") { s.leave = false; s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null); if (s.keys && s.ctx.org) s.keys = [...new Set([...s.keys, ...s.ctx.org().keys])]; }
   if (view === "rule") s.redit = false;
 }
 

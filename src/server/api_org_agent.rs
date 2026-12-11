@@ -1,5 +1,8 @@
 //! 1.71: an organization's records, the agent's side (`crate::record`).
 //!
+//! 1.77: each pane is placed in its desk's organization first (`org_pane`),
+//! and what it files is tagged with the desk it came from.
+//!
 //! Seven routes behind the token and a running pane (`agent_pane`), each
 //! about the pane's own desk and no other: the brief, a search or an index,
 //! one record, what changed, a proposal, and since 1.73 a gap and whether
@@ -84,7 +87,7 @@ pub(crate) async fn pane_org_brief(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -92,7 +95,8 @@ pub(crate) async fn pane_org_brief(
         record::reindex(c, &placed.root, placed.desk_id, now)?;
         // A run starts with its brief: what was read before is not counted.
         run::start(c, placed.desk_id, &id)?;
-        record::brief(c, &placed.root, placed.desk_id, &placed.desk_name, now)
+        let on = desk_name(c, from_desk)?;
+        record::brief_on(c, &placed.root, placed.desk_id, &placed.desk_name, &on, now)
     });
     match r {
         Ok(text) => Json(json!({ "text": text })).into_response(),
@@ -132,7 +136,7 @@ pub(crate) async fn pane_org_find(
     Path(id): Path<String>,
     Query(q): Query<OrgQ>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, _) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -163,7 +167,7 @@ pub(crate) async fn pane_org_read(
     Path(id): Path<String>,
     Query(q): Query<OrgQ>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, _) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -221,7 +225,7 @@ pub(crate) async fn pane_org_changed(
     Path(id): Path<String>,
     Query(q): Query<OrgQ>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, _) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -256,7 +260,7 @@ pub(crate) async fn pane_org_propose(
     Path(id): Path<String>,
     Json(b): Json<ProposeBody>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -271,7 +275,9 @@ pub(crate) async fn pane_org_propose(
     };
     let r = app.store.clocked(|c, now| {
         org_opened(c, desk)?;
-        propose::propose(c, &placed.root, desk, &d, &from, now)
+        let out = propose::propose(c, &placed.root, desk, &d, &from, now)?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
     });
     match r {
         Ok(propose::Outcome::Waiting(n)) => {
@@ -286,15 +292,46 @@ pub(crate) async fn pane_org_propose(
     }
 }
 
-/// 1.73: an agent writes nothing to a desk that has no organization. Its
-/// tools are not listed there, and a call made anyway is refused in words:
-/// what it filed would wait where the reader never looks.
-pub(crate) fn org_opened(c: &rusqlite::Connection, desk: i64) -> anyhow::Result<()> {
-    if run::on(c, desk)? {
+/// 1.77: the pane an agent's call names, placed in its desk's organization.
+/// What comes back as `Placed` has the **organization's** folder, id and name
+/// in `root`, `desk_id` and `desk_name`, so every route below hands
+/// `crate::record` what it takes; the desk the pane is really on is the
+/// second value, and is what its proposals are tagged with (`org::tag`).
+pub(crate) fn org_pane(
+    app: &App,
+    headers: &HeaderMap,
+    id: &str,
+) -> Result<(crate::desk::Placed, i64), Box<Response>> {
+    let mut placed = agent_pane(app, headers, id)?;
+    let desk = placed.desk_id;
+    let org = app
+        .store
+        .clocked(|c, now| crate::org::of(c, &app.paths.data_dir, desk, now))
+        .map_err(|e| Box::new(err(e)))?;
+    placed.desk_id = org.id;
+    placed.desk_name = org.name;
+    placed.root = org.root;
+    Ok((placed, desk))
+}
+
+/// The name of the desk a pane is on, for work that names a desk
+/// (`record::route`). Empty when the desk is gone.
+pub(crate) fn desk_name(c: &rusqlite::Connection, desk: i64) -> anyhow::Result<String> {
+    Ok(crate::desk::get(c, desk)?
+        .map(|d| d.name)
+        .unwrap_or_default())
+}
+
+/// An agent writes nothing to a desk in no named organization (Personal,
+/// until the reader renames it). Its tools are not listed there, and a call
+/// made anyway is refused in words: what it filed would wait where the
+/// reader never looks.
+pub(crate) fn org_opened(c: &rusqlite::Connection, org: i64) -> anyhow::Result<()> {
+    if run::on(c, org)? {
         return Ok(());
     }
     crate::record::refuse(
-        "this desk has no organization yet, so nothing was filed. The user opens Organization on the desk first; tell them what you would have written",
+        "this desk is in no organization yet, so nothing was filed. The user names one first (the ▾ at the top of the left side, New organization); tell them what you would have written",
     )
 }
 
@@ -307,14 +344,16 @@ pub(crate) async fn pane_org_gap(
     Path(id): Path<String>,
     Json(b): Json<GapBody>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
     let desk = placed.desk_id;
     let r = app.store.clocked(|c, now| {
         org_opened(c, desk)?;
-        gap::report(c, desk, &b.question, &b.looked, &b.by, &id, now)
+        let out = gap::report(c, desk, &b.question, &b.looked, &b.by, &id, now)?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
     });
     match r {
         Ok((gap, asked)) => {
@@ -360,7 +399,7 @@ pub(crate) async fn pane_org_task(
     Path(id): Path<String>,
     Json(b): Json<TaskBody>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -389,12 +428,16 @@ pub(crate) async fn pane_org_task(
         // A panel that is gone holds nothing: its task can be taken.
         let holder = task::panel(c, desk, &key)?;
         let gone = !holder.is_empty() && holder != id && crate::desk::pane(c, &holder)?.is_none();
+        let on = desk_name(c, from_desk)?;
         let from = task::Agent {
             by: &b.by,
             pane: &id,
             gone,
+            desk: &on,
         };
-        task::act(c, &placed.root, desk, &key, &act, &from, now)
+        let out = task::act(c, &placed.root, desk, &key, &act, &from, now)?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
     });
     match r {
         Ok(text) => {
@@ -445,7 +488,7 @@ pub(crate) async fn pane_org_reply(
     Path(id): Path<String>,
     Json(b): Json<ReplyBody>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -476,12 +519,16 @@ pub(crate) async fn pane_org_reply(
     let r = app.store.clocked(|c, now| {
         org_opened(c, desk)?;
         record::reindex(c, &placed.root, desk, now)?;
+        let on = desk_name(c, from_desk)?;
         let from = task::Agent {
             by: &b.by,
             pane: &id,
             gone: false,
+            desk: &on,
         };
-        talk::act(c, &placed.root, desk, b.key.trim(), &act, &from, now)
+        let out = talk::act(c, &placed.root, desk, b.key.trim(), &act, &from, now)?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
     });
     match r {
         Ok(text) => {
@@ -524,7 +571,7 @@ pub(crate) async fn pane_org_send(
     Path(id): Path<String>,
     Json(b): Json<SendBody>,
 ) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
         Ok(p) => p,
         Err(no) => return *no,
     };
@@ -562,13 +609,17 @@ pub(crate) async fn pane_org_send(
                 now,
             );
         };
+        let on = desk_name(c, from_desk)?;
         let from = task::Agent {
             by: &b.by,
             pane: &id,
             gone: false,
+            desk: &on,
         };
         let gone = |pane: &str| Ok(pane.is_empty() || crate::desk::pane(c, pane)?.is_none());
-        talk::send(c, &placed.root, desk, act, &from, &gone, now)
+        let out = talk::send(c, &placed.root, desk, act, &from, &gone, now)?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
     });
     match r {
         Ok(text) => {
@@ -590,7 +641,11 @@ pub(crate) async fn pane_org_on(
         Ok(p) => p,
         Err(no) => return *no,
     };
-    match app.store.clocked(|c, _| run::on(c, placed.desk_id)) {
+    let r = app.store.clocked(|c, now| {
+        let org = crate::org::of(c, &app.paths.data_dir, placed.desk_id, now)?;
+        run::on(c, org.id)
+    });
+    match r {
         Ok(on) => Json(json!({ "on": on })).into_response(),
         Err(e) => org_err(e),
     }

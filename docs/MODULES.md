@@ -25,6 +25,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/propose.rs` | 520 | an agent's change: refused, waiting for the reader's yes, or written, as the table says; the answer told once; what a feature's agents earned |
 | `src/record/gap.rs` | 270 | 1.73: a question no record answered, filed by an agent, answered once by the reader as a page or a handbook line |
 | `src/record/run.rs` | 205 | 1.73: whether a desk has an organization, Pause, and the words a panel has read of a feature against its budget |
+| `src/record/route.rs` | 102 | 1.77: work that names a desk: the `Desk` fact on a task, a routine or a conversation, held for that desk's agents while it is open; a pressed Send goes to any desk after 15 minutes |
 | `src/record/undo.rs` | 150 | 1.73: a log line's change taken back: the file put back, or a record a line made put away |
 | `src/record/task.rs` | 440 | 1.74: Work. A task's holder, its done-means lines and their proof; an agent takes, checks, finishes or hands back, and only the reader closes |
 | `src/record/talk.rs` | 940 | 1.75: Conversations. A message kept as it came, its reply drafted by an agent, and the states of sending: the reader's press is a request an agent picks up and reports on |
@@ -32,6 +33,8 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/routine.rs` | 800 | 1.76: routines and skills as records. A routine's `When`, when it is next due, a run an agent starts and ends with one line, the reader's switch, Run now and Pause; skills counted as they are read; the starting ones |
 | `src/record/review.rs` | 530 | 1.76: the week counted by the daemon and its review, corrections, a rule proposed from two of them, and one organization's card among all |
 | `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
+| `src/org.rs` | 520 | 1.77: organizations above desks -- `orgs`, `org_desks`, migration 48 (a 1.76 organization carried over with its desk's id, the rest in Personal), the folder, an organization's keys, the desk a proposal or gap came from |
+| `src/server/api_orgs.rs` | 320 | 1.77: the organizations for the page: the list, make, name, a desk moved in, an empty one removed, its keys; capability only |
 | `src/server/api_org.rs` | 590 | the records for the page: the list, one record, the reader's save, their yes or no to a proposal, a level and a budget, Pause, a gap answered, Undo, the agent's view, a search; behind `refuse_desk` |
 | `src/server/api_org_agent.rs` | 400 | the records for an agent in a panel: brief, find or index, read, changed, propose, gap, and whether there is an organization (token + running pane, its own desk only) |
 | `src/server/api_org_run.rs` | 315 | 1.76: routines, skills, rules, the week, Settings and all organizations for the page; a routine's run and the review for an agent |

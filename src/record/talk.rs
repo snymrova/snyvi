@@ -463,6 +463,12 @@ pub fn act(
     }
     let w = message(conn, root, desk, key)?;
     let st = w.record.state.as_str();
+    if let Some(other) = route::held(conn, desk, &w.record.facts, from.desk)? {
+        return refuse(format!(
+            "this conversation is for the desk {other}, and you are on {}; an agent there drafts it",
+            from.desk
+        ));
+    }
     if matches!(st, WAITING | SENDING) {
         return refuse(
             "the user pressed Send on this reply: it is locked as written until it is sent or they take it back",
@@ -591,6 +597,11 @@ fn next(
         let w = message(conn, root, desk, &r.key)?;
         let mut facts = r.facts.clone();
         let channel = fact(&facts, "Channel").to_string();
+        // Its own desk first; any desk once it has waited `route::ANY_AFTER`.
+        let pressed = epoch(&facts, "Pressed");
+        if route::held_send(conn, desk, &facts, from.desk, pressed, now)?.is_some() {
+            continue;
+        }
         if r.state == SENDING && fact(&facts, "Panel") != from.pane {
             let holder = fact(&facts, "Panel").to_string();
             if !gone(&holder)? && now - epoch(&facts, "Picked") < PICK_SECS {
@@ -932,15 +943,32 @@ pub fn mine(
 
 /// Conversations in a brief: where they stand, and what to do first.
 /// `None` when there is none open.
-pub fn brief(conn: &Connection, desk: i64) -> Result<Option<String>> {
-    let all: Vec<Record> = list(conn, desk)?
-        .into_iter()
-        .filter(|r| r.kind == "message")
-        .collect();
+pub fn brief(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Option<String>> {
+    let mut all: Vec<Record> = Vec::new();
+    let mut elsewhere = 0;
+    for r in list(conn, desk)? {
+        if r.kind != "message" {
+            continue;
+        }
+        // One that names another desk is that desk's, except a pressed Send
+        // that has waited long enough (`route`).
+        let other = if r.state == WAITING {
+            route::held_send(conn, desk, &r.facts, me, epoch(&r.facts, "Pressed"), now)?
+        } else {
+            route::held(conn, desk, &r.facts, me)?
+        };
+        if other.is_none() {
+            all.push(r);
+        } else if matches!(r.state.as_str(), NEW | WAITING) {
+            elsewhere += 1;
+        }
+    }
     let n = |s: &str| all.iter().filter(|r| r.state == s).count();
     let (new, drafted, waiting) = (n(NEW), n(DRAFTED) + n(GAP), n(WAITING));
     if new + drafted + waiting == 0 {
-        return Ok(None);
+        return Ok((elsewhere > 0).then(|| {
+            format!("{elsewhere} wait for an agent on another desk of this organization. None is yours here.\n")
+        }));
     }
     let mut out = format!(
         "{new} need a draft · {drafted} drafted, waiting for the user · {waiting} to send now.\n"

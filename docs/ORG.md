@@ -119,7 +119,20 @@ desk that holds a record. From then a panel started on that desk is
 offered the `org_` tools (`tools/list` asks the daemon, `org/on`) and is
 handed the organization's brief after the desk's at SessionStart. A desk
 whose organization was never opened is told nothing of any of it.
-`SNYVI_ORG` in a panel's environment still lists the tools anywhere.
+Since 1.77 an organization is above desks (`src/org.rs`, `orgs` and
+`org_desks`): every desk is in one, the records folder is the
+organization's own (`<data>/orgs/<id>/`; one carried over from 1.76 keeps
+`<desk>/org`), and every `org_*` table is keyed by the organization. A
+panel is offered the `org_` tools when its desk is in a named organization;
+Personal, until it is named, has Today only. `SNYVI_ORG` is gone. A
+database a 1.77 daemon has opened cannot be read by a 1.76 binary.
+
+Work may name a desk (`src/record/route.rs`): the fact `Desk` on a task, a
+routine or a conversation, set by the reader (`POST
+/api/desks/{id}/org/for`). An agent on another open desk of the
+organization is not handed it and may not take it; a reply whose Send was
+pressed goes to any desk after 15 minutes. A name no open desk has holds
+nothing. Work's Notes are every desk's, each tagged with its desk.
 
 ## The screens (release 2)
 

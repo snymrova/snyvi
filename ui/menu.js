@@ -179,6 +179,10 @@ export async function make(ctx, f, welcome, fresh) {
       const p = await api(`/api/desks/${j.desk.id}/panes`, claude ? { cmd: "claude", held: true } : {});
       if (!claude) await api(`/api/panes/${p.pane.id}/start`, { cmd: "" });
     } catch (e) { toast(claude ? "Could not open Claude's panel" : "Could not start the new desk's shell", { sub: e }); }
+    // 1.77: a new desk is in the organization on screen. One made with
+    // nothing on screen, or from the command line, is in Personal.
+    const o = ctx.orgNow?.();
+    if (o && !o.personal) await api(`/api/orgs/${o.id}/desks`, { desk: j.desk.id }).catch(e => toast(`Could not put it in ${o.name}`, { sub: e }));
     await ctx.load();
     // Made from Welcome: Got another one? first, the desk one click on.
     await landed(j.desk.id);
@@ -560,7 +564,7 @@ function entries(ctx, el, byKey = false) {
       RULE,
       // Where it is in the list; what cannot move it is not offered.
       ...(here ? [] : moves(ctx, id, byKey)),
-      files({ desk: id }), copyIt(d.root, "Copy path"), RULE,
+      files({ desk: id }), copyIt(d.root, "Copy path"), (ctx.state.desks.orgs || []).length > 1 && { label: "Move to organization…", about: "it says what that hands over first", run: () => orgSheet(ctx, "move", d) }, RULE,
       // Not red: red reads as delete, and a closed desk comes back (1.56, audit B9).
       { label: "Close desk", sure: ends(ctx, id), run: () => dropDesk(ctx, id) },
     ] };
@@ -583,6 +587,23 @@ function entries(ctx, el, byKey = false) {
     ] };
   }
   return ctx.desk && ctx.desk.actions ? ctx.desk.actions(el) : null;
+}
+
+/** The organization's name at the head of the left side (1.77): every
+ *  organization with what waits in it, and the ways to make and name one. */
+function orgEntries(ctx) {
+  const os = ctx.state.desks?.orgs || [], now = ctx.orgNow();
+  const open = o => ctx.state.desks.desks.filter(d => o.desks.includes(d.id)).length;
+  return { head: "Organizations", items: [
+    ...os.map(o => ({ label: o.name, hint: [`${open(o)} ${open(o) === 1 ? "desk" : "desks"}`, o.waiting ? `${o.waiting} yours` : ""].filter(Boolean).join(" · "), on: !!now && o.id === now.id, moves: 1, run: () => ctx.showOrg("today", o.id) })),
+    RULE,
+    { label: "New organization…", about: "a name above some of your desks", run: () => orgSheet(ctx, "new") },
+    now && { label: now.personal ? "Name Personal…" : `Rename ${now.name}…`, about: now.personal ? "named, it keeps records its desks share" : "", run: () => orgSheet(ctx, "name", now) },
+    // Only an empty one goes, closed desks counted: the daemon says why not.
+    now && !now.personal && !now.desks.length && { label: `Remove ${now.name}`, sure: "Its records stay on disk, in its folder.", run: async () => {
+      try { await ctx.api(`/api/orgs/${now.id}/remove`, {}); await ctx.load(); ctx.showOrg("today"); } catch (e) { ctx.toast("Could not remove it", { sub: e }); }
+    } },
+  ] };
 }
 
 /** How many places New desk in… lists before More folders…: a menu that fits
@@ -782,7 +803,8 @@ export function dragDesk(ctx, a, e) {
  *  when a key asked. Returns false when `el` has nothing to offer, so the
  *  caller can leave the browser's own menu alone. */
 export function open(ctx, el, x, y, byKey = false) {
-  const m = entries(ctx, el, byKey);
+  // 1.77: the organization's name is its own list (`orgEntries`).
+  const m = el.matches("[data-orgs]") ? ctx.capability && orgEntries(ctx) : entries(ctx, el, byKey);
   // Rules only between two entries: none leading, trailing or doubled.
   const items = m ? m.items.filter(Boolean).filter((e, i, a) => e !== RULE || (i > 0 && a[i - 1] !== RULE && a.slice(i + 1).some(x => x !== RULE))) : [];
   if (!items.some(e => e !== RULE)) return false;
@@ -897,6 +919,7 @@ const CSS = `
 #another .an-path { font-family: var(--mono); font-size: var(--fs-small); font-weight: 500; }
 #another .an-had, #another .an-under { font-size: var(--fs-small); color: var(--fg-3); }
 #another input { width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--rule-2); border-radius: var(--r-sm); padding: 7px 10px; }
+#another input[type="checkbox"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
 #another .an-where input { width: auto; flex: 1 1 180px; }
 #another .an-fine { margin: 8px 0 14px; font-size: var(--fs-small); color: var(--fg-3); }
 #another .an-err { margin: 0 0 12px; font-size: var(--fs-small); color: var(--danger); }
@@ -1180,4 +1203,65 @@ export function anotherSheet(ctx) {
     if (anOpen) go.disabled = false;
   });
   f.querySelector('[data-an="pick"]').focus();
+}
+
+/* ---------- Organizations (1.77, plan d97a1140ca; frames you-0, in-settings) ----------
+ * Three small sheets in Another project…'s clothes. `new`: a name and the
+ * desks to put in it, every desk listed and none ticked: snyvi does not
+ * guess which belong together. It is what the first start of 1.77 shows
+ * once, and Later leaves everything in Personal. `name`: an organization's
+ * name; naming Personal makes it one like any other. `move`: a desk into
+ * another organization, saying what that hands over before it does. */
+export function orgSheet(ctx, which, arg) {
+  const { capability, toast, esc } = ctx;
+  if (!capability || anOpen) return;
+  sheet();
+  const back = document.activeElement, st = ctx.state.desks || { desks: [], orgs: [] };
+  const orgOf = id => st.orgs.find(o => o.desks.includes(id)), others = which === "move" ? st.orgs.filter(o => o !== orgOf(arg.id)) : [];
+  const box = Object.assign(document.createElement("div"), { id: "another" });
+  const name = v => `<label class="an-l" for="og-name">Its name</label><input id="og-name" name="name" maxlength="60" autocomplete="off" value="${esc(v)}" placeholder="OhMyDog, the studio, a client" style="width:100%;box-sizing:border-box;margin:0 0 14px">`;
+  box.innerHTML = `<form class="an-box" role="dialog" aria-modal="true" aria-labelledby="an-title" tabindex="-1" novalidate>` + (
+    which === "new" ? `<h2 id="an-title">New organization</h2>${name("")}<span class="an-l">Its desks <i>move any of them later, from a desk's menu</i></span><div style="max-height:38vh;overflow:auto;margin:0 0 6px">${st.desks.map(d => { const o = orgOf(d.id); return `<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" name="desk" value="${d.id}"><span>${esc(d.name)}</span>${o && !o.personal ? `<small style="color:var(--fg-3)">now in ${esc(o.name)}</small>` : ""}</label>`; }).join("")}</div><p class="an-fine">An organization keeps what its desks share: people, knowledge, keys, and what agents may do. A desk's own files stay where they are.</p>`
+    : which === "name" ? `<h2 id="an-title">${arg.personal ? "Name Personal" : "Rename"}</h2>${name(arg.personal ? "" : arg.name)}<p class="an-fine">${arg.personal ? "Named, it is an organization like any other: Work, People, Knowledge and Settings appear, and its agents read its records." : "Its folder and its records stay as they are."}</p>`
+    : `<h2 id="an-title">Move ${esc(arg.name)}</h2><label class="an-l" for="og-to">Into</label><select id="og-to" name="to" style="width:100%;margin:0 0 14px">${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select><p class="an-fine" data-og-says></p>`) +
+    `<p class="an-err" role="alert" hidden></p><div class="an-go"><button type="button" class="text" data-an="cancel">${which === "new" ? "Later" : "Cancel"}</button><button type="submit" class="w-btn">${which === "new" ? "Make it" : which === "name" ? "Keep it" : "Move"}</button></div></form>`;
+  document.body.append(box);
+  anOpen = box;
+  const f = box.querySelector("form"), go = f.querySelector('[type="submit"]');
+  const say = why => { const e = f.querySelector(".an-err"); e.textContent = why || ""; e.hidden = !why; };
+  const shut = () => { box.remove(); anOpen = null; removeEventListener("keydown", onKey, true); document.removeEventListener("focusin", inside); back?.focus?.({ preventScroll: true }); };
+  const onKey = e => { if (e.key === "Escape" && anOpen) { e.preventDefault(); e.stopPropagation(); shut(); } };
+  const inside = e => { if (anOpen && !box.contains(e.target)) f.querySelector("input, select, button")?.focus(); };
+  addEventListener("keydown", onKey, true);
+  document.addEventListener("focusin", inside);
+  box.addEventListener("pointerdown", e => { if (e.target === box) shut(); });
+  f.addEventListener("click", e => { if (e.target.closest('[data-an="cancel"]')) shut(); });
+  // What a move hands over, said before the press (audit B6): the records
+  // its agents will read, and the keys they can use, by name.
+  const says = () => {
+    const o = st.orgs.find(x => x.id === +f.elements.to.value), from = orgOf(arg.id);
+    f.querySelector("[data-og-says]").textContent = !o ? "" : o.personal
+      ? `Its agents stop reading ${from ? from.name : "the organization"}'s records and lose its keys. Its own files stay where they are.`
+      : `Its agents will read ${o.name}'s records${o.keys.length ? ` and can use its ${o.keys.length === 1 ? "key" : `${o.keys.length} keys`} (${o.keys.join(", ")})` : ""}. Its own files stay where they are.`;
+  };
+  if (which === "move") { f.elements.to.addEventListener("change", says); says(); }
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    say(""); go.disabled = true;
+    try {
+      if (which === "move") { await ctx.api(`/api/orgs/${f.elements.to.value}/desks`, { desk: arg.id }); await ctx.load(); shut(); ctx.drawDesks(); return; }
+      const n = f.elements.name.value.trim();
+      if (!n) { say("Give it a name."); go.disabled = false; f.elements.name.focus(); return; }
+      const j = which === "name" ? await ctx.api(`/api/orgs/${arg.id}`, { name: n })
+        : await ctx.api("/api/orgs", { name: n, desks: [...f.querySelectorAll('[name="desk"]:checked')].map(c => +c.value) });
+      await ctx.load(); shut();
+      ctx.showOrg("today", j.org.id);
+    } catch (err) { say(ctx.sayErr(err).why); go.disabled = false; }
+  });
+  f.querySelector("input, select").focus();
+}
+/** The ▾ from somewhere that is not its button: the list, under the button. */
+export function orgList(ctx) {
+  const b = document.querySelector("#desk-nav [data-orgs]");
+  if (b) { const r = b.getBoundingClientRect(); open(ctx, b, r.left, r.bottom + 4, true); }
 }

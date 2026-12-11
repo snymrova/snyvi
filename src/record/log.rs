@@ -28,7 +28,7 @@ pub struct Entry<'a> {
 
 pub fn add(conn: &Connection, e: &Entry<'_>, now: i64) -> Result<i64> {
     conn.execute(
-        "INSERT INTO org_log(desk_id, at, who, by, act, key, title, why, before, after, proposal)
+        "INSERT INTO org_log(org_id, at, who, by, act, key, title, why, before, after, proposal)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             e.desk, now, e.who, e.by, e.act, e.key, e.title, e.why, e.before, e.after, e.proposal
@@ -78,7 +78,7 @@ pub fn of(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<L
 fn lines(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Line>> {
     let mut st = conn.prepare(
         "SELECT id, at, who, by, act, key, title, why, before IS NOT NULL, after IS NOT NULL, undone_at > 0 FROM org_log
-         WHERE desk_id = ?1 AND (?3 = '' OR key = ?3) ORDER BY id DESC LIMIT ?2",
+         WHERE org_id = ?1 AND (?3 = '' OR key = ?3) ORDER BY id DESC LIMIT ?2",
     )?;
     let rows = st.query_map(params![desk, limit as i64, key], |r| {
         let (act, key): (String, String) = (r.get(4)?, r.get(5)?);
@@ -122,19 +122,19 @@ pub fn week(conn: &Connection, desk: i64, now: i64) -> Result<Week> {
     let n =
         |sql: &str| -> Result<i64> { Ok(conn.query_row(sql, params![desk, since], |r| r.get(0))?) };
     Ok(Week {
-        by_agents: n("SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND at > ?2
+        by_agents: n("SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND at > ?2
                       AND ((who = 'agent' AND act = 'wrote') OR act = 'accepted')")?,
         answered: n(
-            "SELECT COUNT(*) FROM org_proposals WHERE desk_id = ?1 AND answered_at > ?2
+            "SELECT COUNT(*) FROM org_proposals WHERE org_id = ?1 AND answered_at > ?2
                      AND answer IN ('yes', 'no')",
         )?,
         unchanged: n(
-            "SELECT COUNT(*) FROM org_proposals WHERE desk_id = ?1 AND answered_at > ?2
+            "SELECT COUNT(*) FROM org_proposals WHERE org_id = ?1 AND answered_at > ?2
                       AND answer = 'yes' AND changed = 0",
         )?,
         undone: n(
-            "SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND undone_at > 0 AND undone_at > ?2",
+            "SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND undone_at > 0 AND undone_at > ?2",
         )?,
-        gaps: n("SELECT COUNT(*) FROM org_gaps WHERE desk_id = ?1 AND created_at > ?2")?,
+        gaps: n("SELECT COUNT(*) FROM org_gaps WHERE org_id = ?1 AND created_at > ?2")?,
     })
 }
