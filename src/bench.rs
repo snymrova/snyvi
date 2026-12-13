@@ -738,8 +738,12 @@ fn wav_f32(b: &[u8]) -> Result<(u32, Vec<u8>)> {
 /// the Organization (src/record.rs and src/record/, its three api_org
 /// files and their routes, eleven org tools, migrations 43 to 47, six
 /// lazy org chunks and the org skill compiled in) took the musl build to
-/// 25.0 MB and the installer's to 25.1, with no crate added.
-const BINARY_MB: f64 = 25.5;
+/// 25.0 MB and the installer's to 25.1, with no crate added. 25.5 until
+/// 1.78.0: organizations above desks, fields and organization keys, and
+/// Numbers (figures, watches, dashboards, collector scripts; migrations 48
+/// to 50, a seventh lazy org chunk) took the musl build to 25.6 MB and the
+/// installer's to 25.7, with no crate added.
+const BINARY_MB: f64 = 26.0;
 
 /// Returns whether any row was over budget.
 ///
