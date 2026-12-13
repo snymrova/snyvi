@@ -595,3 +595,12 @@ fn a_script_routine_runs_only_as_allowed_and_never_for_an_agent() {
     let s = script::sheet(&c, 1, &rec).unwrap().unwrap();
     assert!(s.changed && !s.allowed && s.head.contains("echo changed"));
 }
+
+#[test]
+fn a_panel_of_0_days_or_all_draws_every_value() {
+    let days = |d: &str| dashboard::panels(&format!("```panel\nline: a\ndays: {d}\n```\n"))[0].days;
+    assert_eq!(
+        ["0", "all", "ALL", "30", "99999", "soon"].map(days),
+        [0, 0, 0, 30, 3650, 90]
+    );
+}

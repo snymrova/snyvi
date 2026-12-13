@@ -194,7 +194,8 @@ a line of prose, then a panel, and so on. A panel is a fenced block:
 
 Its first line names its kind and what it draws: `tile` (figures, each a
 number with its 30 days), `line` (figures over time; `plan` a plan figure;
-`events` a goal whose `- 2026-11-02: …` lines are drawn), `bars` (one figure
+`events` a goal whose `- 2026-11-02: …` lines are drawn; `days: all` draws
+every value and its plan to its end, a number of days only that window), `bars` (one figure
 `by` day, week or month, `how` last or sum; or several figures side by side),
 `funnel` (figures in order; `plan: 10%, 50%` each step's planned rate;
 `watch: weakest`), `table` (figures; or a goal's key for its tasks and

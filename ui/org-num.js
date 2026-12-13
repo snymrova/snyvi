@@ -30,8 +30,8 @@ const STYLE = `
 .org-pn h4 small { margin-left: auto; font-weight: 400; }
 .org-pn svg { display: block; width: 100%; height: auto; overflow: visible; }
 .org-pn svg text { font-size: 11px; fill: var(--fg-3); font-family: inherit; }
-.org-pn .ln { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.org-pn .pl { fill: none; stroke: var(--fg-3); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.org-main svg .ln, .org-nt svg .ln { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.org-main svg .pl { fill: none; stroke: var(--fg-3); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .org-pn .ev { stroke: var(--rule-2); stroke-width: 1; }
 .org-pn .gl { stroke: var(--ok); stroke-width: 1; stroke-dasharray: 2 3; }
 .org-key { display: flex; gap: 12px; flex-wrap: wrap; margin: 6px 0 0; font-size: var(--fs-micro); color: var(--fg-3); }
@@ -50,6 +50,7 @@ const STYLE = `
 .org-fl2 > * { padding: 7px 0; border-top: 1px solid var(--rule); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
 .org-fl2 > .w { white-space: normal; overflow-wrap: anywhere; }
 .org-fl2 small { display: block; font-size: var(--fs-micro); }
+.org-fl2 .cl { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .org-fl2 > .t { border-top: 0; font-size: var(--fs-micro); color: var(--fg-3); text-transform: uppercase; letter-spacing: .05em; }
 .org-fl2 svg { width: 80px; height: 22px; display: block; }
 @keyframes org-draw { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
@@ -177,11 +178,14 @@ function clip(series, d0, d1) {
 function line(c, p, open) {
   const { esc } = c.S.ctx, W = 600, H = 170;
   const own = p.figures.flatMap(f => f.series || []);
-  const span = (own.length ? own : p.planned?.series || []).map(s => s[0]).sort();
+  // Every day (`days: all`): the plan runs to its end, as far as the goal. A window: the plan is cut to it.
+  const whole = p.days === 0, plan0 = p.planned?.series || [];
+  const span = [...(own.length ? own : plan0), ...(whole ? plan0 : [])].map(s => s[0]).sort();
   if (!span.length) return `<div class="org-em">No values in this window yet.</div>`;
   const d0 = span[0], d1 = span.at(-1);
-  const planned = p.planned?.series?.length ? clip(p.planned.series, d0, d1) : [];
+  const planned = plan0.length ? (whole ? plan0 : clip(plan0, d0, d1)) : [];
   const all = [...own, ...planned];
+  const last = own.length ? own.map(s => s[0]).sort().at(-1) : d1, planNow = plan0.length ? planAt(plan0, last) : null;
   const goals = p.figures.map(f => f.goal).filter(g => g != null);
   const vs = [...all.map(s => s[1]), ...goals.filter(g => g <= Math.max(...all.map(s => s[1])) * 1.5)];
   let lo = Math.min(...vs), hi = Math.max(...vs);
@@ -193,7 +197,7 @@ function line(c, p, open) {
   const gl = goals.filter(g => g >= lo && g <= hi).map(g => `<line class="gl" x1="0" x2="${W}" y1="${y(g)}" y2="${y(g)}"/><text x="${W}" y="${y(g) - 3}" text-anchor="end">goal ${fmt(g)}</text>`).join("");
   const plan = planned.length > 1 ? `<path class="pl" d="${path(scale(planned, W, H, lo, hi, d0, d1))}"/>` : "";
   const lines = p.figures.map((f, i) => f.series?.length ? `<path class="ln" style="stroke:${COLORS[i % COLORS.length]}" d="${path(scale(f.series, W, H, lo, hi, d0, d1))}"/>` : "").join("");
-  const key = [...p.figures.map((f, i) => `<span><i style="background:${COLORS[i % COLORS.length]}"></i>${esc(f.title)} ${num(c, f, undefined, `@${p.i}`)}</span>`), ...(planned.length ? [`<span><i style="background:var(--fg-3)"></i>plan: ${esc(p.planned.title)} ${num(c, p.planned, planned.at(-1)[1], `@${p.i}`)} on ${esc(d1)}</span>`] : [])].join("");
+  const key = [...p.figures.map((f, i) => `<span><i style="background:${COLORS[i % COLORS.length]}"></i>${esc(f.title)} ${num(c, f, undefined, `@${p.i}`)}</span>`), ...(planned.length ? [`<span><i style="background:var(--fg-3)"></i>plan: ${esc(p.planned.title)} ${planNow == null ? "starts later" : `${num(c, p.planned, planNow, `@${p.i}`)} on ${esc(last)}`}</span>`] : [])].join("");
   const opened = [...p.figures, p.planned].find(f => f && open === `${f.key}@${p.i}`);
   return `<svg viewBox="-34 -6 ${W + 40} ${H + 22}" role="img" aria-label="${esc(p.title || "A line of figures")}">
       <text x="-6" y="${y(hi - pad) + 4}" text-anchor="end">${fmt(hi - pad)}</text><text x="-6" y="${H}" text-anchor="end">${fmt(lo)}</text>
@@ -242,7 +246,7 @@ function table(c, p, open) {
   }
   const opened = p.figures.find(f => open === `${f.key}@${p.i}`);
   return `<div class="org-fl2"><span class="t">Figure</span><span class="t">Value</span><span class="t">Goal</span><span class="t">Source</span><span class="t">Age</span><span class="t">7 days</span>
-    ${p.figures.map(f => `<div class="w"><button class="l t" data-go="${f.key}">${esc(f.title)}</button></div><div>${num(c, f, undefined, `@${p.i}`)}</div><div>${f.goal != null ? fmt(f.goal) : "—"}</div><div class="org-mu w">${esc(f.latest?.source || f.source || "—")}</div><div class="org-mu">${f.latest ? ageOf(f.latest.at) : "waiting"}</div><div>${esc(delta(f).replace(" in 7 days", "")) || "—"}</div>${opened === f ? `<div class="org-srow">${source(c, f)}</div>` : ""}`).join("")}</div>`;
+    ${p.figures.map(f => `<div class="w"><button class="l t" data-go="${f.key}">${esc(f.title)}</button></div><div>${num(c, f, undefined, `@${p.i}`)}</div><div>${f.goal != null ? fmt(f.goal) : "—"}</div><div class="org-mu w"><span class="cl">${esc(f.latest?.source || f.source || "—")}</span></div><div class="org-mu">${f.latest ? ageOf(f.latest.at) : "waiting"}</div><div>${esc(delta(f).replace(" in 7 days", "")) || "—"}</div>${opened === f ? `<div class="org-srow">${source(c, f)}</div>` : ""}`).join("")}</div>`;
 }
 
 /** One panel drawn, with its title and its age. */
@@ -311,7 +315,7 @@ function numbers(c) {
   const rows = nd.figures.map(f => `<div class="w"><button class="l t" data-go="${f.key}">${esc(f.title)}</button>${f.pinned ? ` <span class="org-tag">pinned</span>` : ""}</div>
       <div>${num(c, f, undefined, "@list")}</div>
       <div>${f.goal != null ? fmt(f.goal) : "—"}${f.state && f.state !== "waiting" ? ` <small class="${f.state === "behind plan" ? "org-wn" : f.state === "goal met" ? "org-ok" : "org-mu"}">${esc(f.state)}</small>` : ""}</div>
-      <div class="org-mu w">${esc(f.latest?.source || f.source || "—")}</div><div class="org-mu">${f.latest ? ageOf(f.latest.at) : "waiting"}</div><div>${spark(f.series)}</div>${open === `${f.key}@list` ? `<div class="org-srow">${source(c, f)}</div>` : ""}`).join("");
+      <div class="org-mu w"><span class="cl">${esc(f.latest?.source || f.source || "—")}</span></div><div class="org-mu">${f.latest ? ageOf(f.latest.at) : "waiting"}</div><div>${spark(f.series)}</div>${open === `${f.key}@list` ? `<div class="org-srow">${source(c, f)}</div>` : ""}`).join("");
   return `${head}<div class="org-fl2"><span class="t">Figure</span><span class="t">Value</span><span class="t">Goal</span><span class="t">Source</span><span class="t">Age</span><span class="t">30 days</span>${rows}</div>
     ${(nd.crossings || []).length ? `<div class="org-h">Crossed this week</div><div class="org-card">${nd.crossings.map(x => `<div class="org-li"><div>${esc(x.line)}<small>${c.when(x.at)}${x.cleared_at ? " · back since" : ""}</small></div></div>`).join("")}</div>` : ""}`;
 }

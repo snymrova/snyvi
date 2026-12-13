@@ -117,10 +117,12 @@ fn block(lines: &[&str]) -> Panel {
             "plan" => p.plan = v.to_string(),
             "events" => p.events = name_key(v),
             "days" => {
-                p.days = if v.eq_ignore_ascii_case("all") {
-                    0
-                } else {
-                    v.parse().unwrap_or(DAYS).clamp(1, 3650)
+                // `all`, or 0, is every value there is.
+                p.days = match v.parse::<i64>() {
+                    _ if v.eq_ignore_ascii_case("all") => 0,
+                    Ok(0) => 0,
+                    Ok(n) => n.clamp(1, 3650),
+                    Err(_) => DAYS,
                 }
             }
             "by" => p.by = v.to_lowercase(),
