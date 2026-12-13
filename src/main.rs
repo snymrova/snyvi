@@ -29,6 +29,7 @@ mod mcp;
 mod music;
 mod news;
 mod onyou;
+mod org;
 mod page;
 mod pane;
 mod peer;

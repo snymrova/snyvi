@@ -76,7 +76,9 @@
    * tab left open all day over long files is the tab this project promises
    * stays small. Summed at each fetch rather than kept, since a dozen places
    * drop an entry; the oldest go first, and never the one just fetched.
- * Eight megabytes of rendered html. */
+ * Two million characters of rendered html (memory audit 2026-12-13: eight
+ * was up to 16 MB of strings, filled by a pointer resting on rows; a
+ * document fetched again is a request to this machine). */
   async function fetchDoc(id) {
     if (state.cache.has(id)) return state.cache.get(id);
     const r = await fetch(`/api/docs/${id}`);
@@ -86,7 +88,7 @@
     let n = 0;
     for (const v of state.cache.values()) n += v.html?.length || 0;
     for (const [k, v] of state.cache) {
-      if (n <= 8 << 20 || k === id) break;
+      if (n <= 2 << 20 || k === id) break;
       state.cache.delete(k);
       n -= v.html?.length || 0;
     }
@@ -405,7 +407,7 @@
     if (state.view !== "home") return;
     if (push) main.scrollTo({ top: 0, behavior: "instant" });
     await homeMod.show({ view: () => state.view, esc, who: whoIco, rel, relShort, plural, capability, deskApi, docEl, card: panelMod, updCtx, checkUpdates, peerCtx,
-      next: openNext, newDesk: b => askWhere(b, b.matches(":focus-visible")), corner: cornerUse, lately: LATELY_SHOWN });
+      next: openNext, newDesk: b => askWhere(b, b.matches(":focus-visible")), corner: cornerUse, lately: LATELY_SHOWN, orgs: () => state.desks && state.desks.orgs || [] });
     if (push) swapIn();
     afterRender();
   }

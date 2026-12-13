@@ -86,7 +86,9 @@ export function today(c) {
   rd.rules.filter(r => r.state === "waiting").forEach(r => rows.push(["yes", `<div class="org-li"><b class="k">Rule</b><div>For the handbook: “${esc(r.line)}”<small>from ${r.from.length} replies you changed the same way · ${esc(r.by || "an agent")}</small></div><span class="org-u"><button class="l" data-rule="${r.id}">Open</button></span></div>`]));
   routines(c).forEach(r => {
     const x = rowOf(c, r.key), last = x.runs[0];
-    if (last && last.state === "failed" && last.ended_at > day) rows.push(["back", `<div class="org-li"><b class="k">Routine</b><div>${esc(r.title)} could not run<small>${esc(last.by || "An agent")}: ${esc(last.line)}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
+    const sc = (rd.scripts || {})[r.key];
+    if (sc && last && ["failed", "held"].includes(last.state) && last.ended_at > day && !sc.back) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} ${last.state === "held" ? "is held" : "could not run"}<small>${esc(last.line)}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
+    else if (last && last.state === "failed" && last.ended_at > day) rows.push(["back", `<div class="org-li"><b class="k">Routine</b><div>${esc(r.title)} could not run<small>${esc(last.by || "An agent")}: ${esc(last.line)}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
     else if (last && last.state === "done" && last.ended_at > day) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} ran ${at(c, last.started_at)}${last.late ? ", late" : ""}: ${esc(last.line)}</div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
     if (x.due && !x.running && Date.now() / 1000 - x.due > 3600 && !c.S.data.paused) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} has been due since ${at(c, x.due)}<small>No agent has read its brief on this desk since. It runs once, late, when one does.</small></div><span class="org-u"><button class="l" data-view="agents">Open Agents</button></span></div>`]);
   });
@@ -106,7 +108,7 @@ function said(c, r) {
   if (st === "paused") return `paused by ${fact(r, "Paused by") || "you"}`;
   if (c.S.data.paused && x.due) return "held · agents are paused";
   if (x.running) return "running now";
-  if (x.due) return `due since ${at(c, x.due)} · waits for an agent`;
+  if (x.due) return `due since ${at(c, x.due)} · ${fact(r, "Script") ? "snyvi runs it" : "waits for an agent"}`;
   const bits = [];
   if (last) bits.push(last.state === "done" ? `ran ${at(c, last.started_at)}` : last.state === "failed" ? "could not run" : last.state === "no report" ? "no report" : "");
   if (x.next_at) bits.push(`next ${at(c, x.next_at)}`);
@@ -132,15 +134,20 @@ function routineSheet(c, w) {
     : st === "paused" ? `<button class="b p" data-ract="resume">Resume</button><button class="b" data-ract="off">Switch off</button>`
     : `<button class="b p" data-ract="on">Switch on</button>`;
   if (c.S.edit) return `<div class="org-top"><h3>${esc(r.title)}</h3></div>${c.editor(r)}`;
+  // 1.78: a routine that names a script is snyvi's to run, as the reader allowed the file.
+  const sc = (c.S.rd?.scripts || {})[r.key];
+  const script = sc ? `<div class="org-card pad" style="margin-bottom:12px"><div class="org-top" style="margin:0"><b>Script</b><code>${esc(sc.path)}</code><span class="org-u">${sc.missing ? `<span class="org-wn">no file there</span>` : sc.allowed ? `<span class="org-tag org-ok">allowed ${c.ago(sc.allowed_at)}</span><button class="l" data-rallow>Allow again</button>` : `<span class="org-tag org-wn">${sc.changed ? "changed since you allowed it" : "not allowed yet"}</span><button class="b p" data-rallow>Allow it as it is</button>`}</span></div>
+      <small class="org-mu" style="display:block;margin:4px 0">snyvi runs this file at its time, with no agent: a cleared environment, only this organization's keys it names, its own folder for what it keeps, five minutes at most. A file that changes waits until you allow it again.${sc.back ? ` <b class="org-wn">It failed ${sc.fails} times in a row.</b>` : ""}</small>
+      ${sc.head ? `<div class="org-pre">${esc(sc.head)}</div>` : ""}</div>` : "";
   return `<div class="org-top"><h3>${esc(r.title)}</h3><span class="org-tag${st === "on" ? " org-ok" : ""}">${esc(st)}</span><span class="org-u">${acts}</span></div>
-    ${c.proposed(r.key, w.body)}
-    ${x.due && st === "on" ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> The next agent on this desk that reads its brief runs it. To have it now, open Agents and say: <b>run what is due</b>. <button class="l" data-view="agents">Open Agents</button>`}</div>` : ""}
+    ${c.proposed(r.key, w.body)}${script}
+    ${x.due && st === "on" && !sc ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> The next agent on this desk that reads its brief runs it. To have it now, open Agents and say: <b>run what is due</b>. <button class="l" data-view="agents">Open Agents</button>`}</div>` : ""}
     <div class="org-card pad"><div class="org-kv">
       <div>When</div><div><div class="org-fl" style="margin:0">${WHENS.map(([v, n]) => `<button class="org-tag" data-wset="${v}" aria-pressed="${wn.trim().toLowerCase() === v}">${n}</button>`).join("")}</div>
         <div class="org-fl" style="margin:6px 0 0"><input name="when" value="${esc(wn)}" aria-label="When it is due" placeholder="by hand" style="margin:0;width:200px"><button class="b" data-wsave>Set</button><span class="org-mu">${x.valid ? (x.next_at && st === "on" ? `next ${c.when(x.next_at)}` : "") : `<span class="org-wn">not a time it knows</span>`}</span></div>
         ${x.valid ? "" : `<small class="org-mu" style="display:block">every 30 min · daily 08:00 · weekdays 08:00 · weekly fri 07:00 · monthly 1 08:00 · on message</small>`}</div>
       <div>If you are away</div><div>No agent on the desk at its time: it runs once when one next reads its brief, and says it ran late. Nothing queues. Agents paused: it waits and shows as held.</div>
-      <div>Starts</div><div>The first agent on this desk to read its brief once it is due. snyvi starts no agent itself.</div>
+      <div>Starts</div><div>${c.forDesk(r) ? `${c.forDesk(r)} ` : ""}The first agent ${fact(r, "Desk") ? "on that desk" : "on a desk of this organization"} to read its brief once it is due. snyvi starts no agent itself.</div>
       <div>Steps</div><div>${c.md(steps, "")}<small class="org-mu" style="display:block">org/${esc(r.key)}.md · the agent reads this file, the same words you see · <button class="l" data-edit>Edit</button></small></div>
       <div>How far</div><div>${esc(fact(r, "How far") || "As far as the access table lets any agent go.")} <button class="l" data-view="access">Access</button></div>
       <div>Done means</div><div>${means.length ? means.map(m => esc(m)).join("<br>") : `<span class="org-mu">Not said yet. Add a “## Done means” list to the steps.</span>`}</div>
@@ -284,15 +291,15 @@ const LATER = [
   ["Content", "Do", "Ideas, drafts, what is scheduled, what went out.", "Turns one piece into the others; checks voice against About.", "An agent that can post, if you want it to publish."],
   ["Calendar", "Do", "What happens when: calls, launches, renewals.", "Prepares a page before a call; warns before a date.", "An agent that can read your calendar."],
   ["Money", "Count", "What came in, went out, is owed, renews.", "Matches a payment to a person; drafts an invoice. Never pays.", "A payments export, or an agent that can read the provider."],
-  ["Numbers", "Count", "The few figures you watch, each with a goal.", "Fetches each one; says what moved and the likely why.", "Where each figure comes from."],
 ];
 
 function features(c) {
   const on = c.S.data.access.length + 3;
   return `<div class="org-top"><h3>Features</h3><span class="org-mu">${on} on · ${LATER.length} not in this version</span></div>
-    <div class="org-mu">The organization grows when there is something to put in it. These five are planned and not here yet: each card says what it would hold, what an agent would do there, and what it needs first.</div>
+    <div class="org-mu">The organization grows when there is something to put in it. These four are planned and not here yet: each card says what it would hold, what an agent would do there, and what it needs first.</div>
     <div class="org-fx2">${LATER.map(([n, g, holds, agent, needs]) => `<div class="org-card pad"><div class="org-top" style="margin:0"><b>${n}</b><span class="org-tag">${g}</span><span class="org-u org-mu">later</span></div>
       <div class="org-kv"><div>Holds</div><div>${holds}</div><div>Agent</div><div>${agent}</div><div>Needs</div><div>${needs}</div></div></div>`).join("")}
+      <div class="org-card pad"><div class="org-top" style="margin:0"><b>Numbers</b><span class="org-tag">Count</span><span class="org-u org-ok">on</span></div><div class="org-mu">The few figures you watch, each with a goal and where it comes from, and dashboards drawn from them. <button class="l" data-view="numbers">Open</button></div></div>
       <div class="org-card pad"><div class="org-top" style="margin:0"><b>Routines</b><span class="org-tag">Run</span><span class="org-u org-ok">on</span></div><div class="org-mu">Repeatable work with a time is here, under Run. <button class="l" data-view="routines">Open</button></div></div>
     </div>
     <p class="org-mu">Until one of these is built, what it would hold can live in Knowledge as a page. Nothing is deleted when a feature arrives.</p>`;
@@ -323,7 +330,7 @@ export const draw = (c, what) => VIEWS[what](c);
 export async function open(c, view) {
   const s = c.S;
   if (view === "all") s.orgs = (await raw(c, "/api/org/all")).orgs;
-  if (view === "settings") { s.leave = false; s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null); }
+  if (view === "settings") { s.leave = false; s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null); if (s.keys && s.ctx.org) s.keys = [...new Set([...s.keys, ...s.ctx.org().keys])]; }
   if (view === "rule") s.redit = false;
 }
 
@@ -339,6 +346,7 @@ export async function click(c, b) {
   const act = async body => { await c.api("/routine", body); await c.load(); };
   if (ds.rtab) { s.rtab = ds.rtab; await c.go("routines"); }
   else if (ds.starters) { await act({ act: "starters", what: ds.starters }); }
+  else if (ds.rallow !== undefined) { await act({ act: "allow", key }); s.ctx.toast("Allowed as it is now", { sub: "It runs at its time while it is switched on" }); }
   else if (ds.ract) {
     await act({ act: ds.ract, key });
     if (ds.ract === "now") s.ctx.toast("It is due now", { sub: "The next agent on this desk that reads its brief runs it" });

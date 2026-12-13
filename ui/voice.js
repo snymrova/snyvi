@@ -196,7 +196,9 @@ async function microphone() {
   mute.gain.value = 0;
   src.connect(node).connect(mute).connect(ac.destination);
   return { rate: ac.sampleRate, node, label: stream.getAudioTracks()[0]?.label || "the microphone",
-    stop() { src.disconnect(); node.disconnect(); mute.disconnect(); node.port.onmessage = null; stream.getTracks().forEach(t => t.stop()); } };
+    // Asleep between takes: a running context keeps the engine's audio
+    // pipeline and its thread up for the page's life. The next take wakes it.
+    stop() { src.disconnect(); node.disconnect(); mute.disconnect(); node.port.onmessage = null; stream.getTracks().forEach(t => t.stop()); ac.suspend().catch(() => {}); } };
 }
 
 /** Voice is on, the daemon said so (ui/app/09-answers.js), and the page is idle:

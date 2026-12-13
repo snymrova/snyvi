@@ -85,13 +85,18 @@ pub fn open_url(url: &str) -> bool {
     #[cfg(not(target_os = "windows"))]
     {
         for opener in ["xdg-open", "open"] {
-            if Command::new(opener)
+            if let Ok(mut child) = Command::new(opener)
                 .arg(url)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .is_ok()
             {
+                // Waited on, or each link opened left a zombie under the
+                // daemon until it stopped. The opener hands off and exits
+                // in a moment, so the thread is as short.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
                 return true;
             }
         }
@@ -489,13 +494,19 @@ fn notify_with(title: &str, body: &str, sound: Sound) {
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        let _ = Command::new("notify-send")
+        // Waited on, as `open_url`'s opener is: no zombie per notification.
+        if let Ok(mut child) = Command::new("notify-send")
             .args(["-a", "snyvi", "-i", "snyvi"])
             .args(sound_hint(sound))
             .args([title, body])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn();
+            .spawn()
+        {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
 }
 

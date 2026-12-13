@@ -303,7 +303,8 @@ async function main() {
       const { sessionId: s3 } = await tab(browser3.cdp);
       const ev3 = async expr => (await browser3.cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true }, s3)).result.value;
       const go3 = async url => { const l = pageLoad(browser3.cdp, s3, url); await browser3.cdp.send("Page.navigate", { url }, s3); await l; };
-      await go3(`${base}/#cap=${cap}`);
+      // Home by name: since 1.77 a bare `/` opens on the organization's Today.
+      await go3(`${base}/?home#cap=${cap}`);
       const said = await until(() => ev3(`document.querySelector(".hm-status .hm-rs.crash")?.textContent || ""`), 40);
       const gridY = () => ev3(`Math.round(document.querySelector(".hm-grid")?.getBoundingClientRect().top ?? -1)`);
       const y0 = await gridY();

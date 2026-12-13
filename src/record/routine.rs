@@ -123,7 +123,7 @@ pub fn next_at(w: When, after: i64, off: i64) -> i64 {
         .unwrap_or(0)
 }
 
-fn next(w: When, after: i64) -> i64 {
+pub(super) fn next(w: When, after: i64) -> i64 {
     next_at(w, after, i64::from(crate::due::offset().whole_seconds()))
 }
 
@@ -143,7 +143,7 @@ pub struct Run {
 fn runs(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Run>> {
     let mut q = conn.prepare(
         "SELECT id, started_at, ended_at, state, line, by, due_at FROM org_runs
-         WHERE desk_id = ?1 AND key = ?2 ORDER BY id DESC LIMIT ?3",
+         WHERE org_id = ?1 AND key = ?2 ORDER BY id DESC LIMIT ?3",
     )?;
     let rows = q
         .query_map(params![desk, key, limit as i64], |r| {
@@ -163,10 +163,15 @@ fn runs(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Run
 }
 
 /// The run of `key` that is going now: `(id, pane)`.
-fn running(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<Option<(i64, String)>> {
+pub(super) fn running(
+    conn: &Connection,
+    desk: i64,
+    key: &str,
+    now: i64,
+) -> Result<Option<(i64, String)>> {
     Ok(conn
         .query_row(
-            "SELECT id, pane FROM org_runs WHERE desk_id = ?1 AND key = ?2 AND ended_at = 0
+            "SELECT id, pane FROM org_runs WHERE org_id = ?1 AND key = ?2 AND ended_at = 0
                AND started_at > ?3 ORDER BY id DESC LIMIT 1",
             params![desk, key, now - RUN_SECS],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -174,10 +179,10 @@ fn running(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<Option<(
         .optional()?)
 }
 
-fn armed(conn: &Connection, desk: i64, key: &str) -> Result<(i64, i64)> {
+pub(super) fn armed(conn: &Connection, desk: i64, key: &str) -> Result<(i64, i64)> {
     Ok(conn
         .query_row(
-            "SELECT next_at, asked_at FROM org_next WHERE desk_id = ?1 AND key = ?2",
+            "SELECT next_at, asked_at FROM org_next WHERE org_id = ?1 AND key = ?2",
             params![desk, key],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -185,17 +190,29 @@ fn armed(conn: &Connection, desk: i64, key: &str) -> Result<(i64, i64)> {
         .unwrap_or((0, 0)))
 }
 
-fn arm(conn: &Connection, desk: i64, key: &str, next_at: i64, asked_at: i64) -> Result<()> {
+pub(super) fn arm(
+    conn: &Connection,
+    desk: i64,
+    key: &str,
+    next_at: i64,
+    asked_at: i64,
+) -> Result<()> {
     conn.execute(
-        "INSERT INTO org_next(desk_id, key, next_at, asked_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(desk_id, key) DO UPDATE SET next_at = ?3, asked_at = ?4",
+        "INSERT INTO org_next(org_id, key, next_at, asked_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(org_id, key) DO UPDATE SET next_at = ?3, asked_at = ?4",
         params![desk, key, next_at, asked_at],
     )?;
     Ok(())
 }
 
 /// Since when a routine that is on has been due; 0 when it is not.
-fn due_since(conn: &Connection, desk: i64, r: &Record, all: &[Record], now: i64) -> Result<i64> {
+pub(super) fn due_since(
+    conn: &Connection,
+    desk: i64,
+    r: &Record,
+    all: &[Record],
+    now: i64,
+) -> Result<i64> {
     if r.state != ON {
         return Ok(0);
     }
@@ -252,7 +269,7 @@ pub fn table(conn: &Connection, desk: i64, now: i64) -> Result<Vec<Row>> {
                 running: running(conn, desk, &r.key, now)?.is_some(),
                 runs: runs(conn, desk, &r.key, 10)?,
                 today: conn.query_row(
-                    "SELECT COUNT(*) FROM org_runs WHERE desk_id = ?1 AND key = ?2 AND started_at > ?3",
+                    "SELECT COUNT(*) FROM org_runs WHERE org_id = ?1 AND key = ?2 AND started_at > ?3",
                     params![desk, r.key, day],
                     |x| x.get(0),
                 )?,
@@ -360,6 +377,7 @@ pub fn mine(
                 if w_now.is_none() {
                     return refuse("its When does not read as a time: set it first");
                 }
+                script::may_switch_on(conn, desk, &w.record)?;
                 arm(conn, desk, key, next(w_now.unwrap_or(When::ByHand), now), 0)?;
             }
             put(&mut facts, "Paused by", "");
@@ -446,13 +464,30 @@ fn gate(conn: &Connection, desk: i64) -> Result<()> {
 fn due(conn: &Connection, desk: i64, now: i64) -> Result<Vec<(Record, i64)>> {
     let all = list(conn, desk)?;
     let mut out = Vec::new();
-    for r in all.iter().filter(|r| r.kind == "routine") {
+    // 1.78: a routine that names a script is run by snyvi (`record::script`),
+    // never handed to an agent.
+    for r in all
+        .iter()
+        .filter(|r| r.kind == "routine" && fact(&r.facts, "Script").is_empty())
+    {
         let since = due_since(conn, desk, r, &all, now)?;
         if since > 0 && running(conn, desk, &r.key, now)?.is_none() {
             out.push((r.clone(), since));
         }
     }
     out.sort_by_key(|(_, since)| *since);
+    Ok(out)
+}
+
+/// The routines due now that an agent on the desk `me` may run: one that
+/// names another desk is left for it (`route`).
+fn due_here(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Vec<(Record, i64)>> {
+    let mut out = Vec::new();
+    for d in due(conn, desk, now)? {
+        if route::held(conn, desk, &d.0.facts, me)?.is_none() {
+            out.push(d);
+        }
+    }
     Ok(out)
 }
 
@@ -464,7 +499,7 @@ fn start(
     from: &Agent<'_>,
     now: i64,
 ) -> Result<String> {
-    let waiting = due(conn, desk, now)?;
+    let waiting = due_here(conn, desk, from.desk, now)?;
     let Some((r, since)) = waiting
         .iter()
         .find(|(r, _)| key.is_empty() || r.key == key)
@@ -474,6 +509,12 @@ fn start(
             return Ok("No routine is due.".into());
         }
         let w = routine(conn, root, desk, key)?;
+        if let Some(other) = route::held(conn, desk, &w.record.facts, from.desk)? {
+            return refuse(format!(
+                "{key} runs on the desk {other}, and you are on {}; an agent there starts it",
+                from.desk
+            ));
+        }
         return refuse(if w.record.state != ON {
             format!(
                 "{key} is {}: only the user switches a routine on",
@@ -490,13 +531,13 @@ fn start(
     let w = routine(conn, root, desk, &r.key)?;
     // What nobody reported on is closed, so the list of runs says so.
     conn.execute(
-        "UPDATE org_runs SET ended_at = ?3, state = 'no report' WHERE desk_id = ?1 AND key = ?2 AND ended_at = 0",
+        "UPDATE org_runs SET ended_at = ?3, state = 'no report' WHERE org_id = ?1 AND key = ?2 AND ended_at = 0",
         params![desk, r.key, now],
     )?;
     let timed = when(fact(&r.facts, "When")).unwrap_or(When::ByHand);
     let asked = armed(conn, desk, &r.key)?.1 > 0;
     conn.execute(
-        "INSERT INTO org_runs(desk_id, key, due_at, started_at, by, pane) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO org_runs(org_id, key, due_at, started_at, by, pane) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![desk, r.key, if asked { 0 } else { since }, now, from.by, from.pane],
     )?;
     arm(conn, desk, &r.key, next(timed, now), 0)?;
@@ -607,8 +648,8 @@ pub fn act(
 /// A skill was loaded: counted, for its page.
 pub fn used(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<()> {
     conn.execute(
-        "INSERT INTO org_used(desk_id, key, n, last_at) VALUES (?1, ?2, 1, ?3)
-         ON CONFLICT(desk_id, key) DO UPDATE SET n = n + 1, last_at = ?3",
+        "INSERT INTO org_used(org_id, key, n, last_at) VALUES (?1, ?2, 1, ?3)
+         ON CONFLICT(org_id, key) DO UPDATE SET n = n + 1, last_at = ?3",
         params![desk, key, now],
     )?;
     Ok(())
@@ -616,7 +657,7 @@ pub fn used(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<()> {
 
 /// How often each skill was loaded, and when last: `(key, n, last_at)`.
 pub fn uses(conn: &Connection, desk: i64) -> Result<Vec<(String, i64, i64)>> {
-    let mut q = conn.prepare("SELECT key, n, last_at FROM org_used WHERE desk_id = ?1")?;
+    let mut q = conn.prepare("SELECT key, n, last_at FROM org_used WHERE org_id = ?1")?;
     let rows = q
         .query_map(params![desk], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -625,7 +666,7 @@ pub fn uses(conn: &Connection, desk: i64) -> Result<Vec<(String, i64, i64)>> {
 
 /// Routines and skills in a brief: what is due, and one sentence a skill.
 /// `None` when the desk has neither.
-pub fn brief(conn: &Connection, desk: i64, now: i64) -> Result<Option<String>> {
+pub fn brief(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Option<String>> {
     let all = list(conn, desk)?;
     let mut out = String::new();
     let on = all
@@ -633,7 +674,7 @@ pub fn brief(conn: &Connection, desk: i64, now: i64) -> Result<Option<String>> {
         .filter(|r| r.kind == "routine" && r.state == ON)
         .count();
     if on > 0 {
-        let waiting = due(conn, desk, now)?;
+        let waiting = due_here(conn, desk, me, now)?;
         out.push_str("ROUTINES\n");
         if run::paused(conn, desk)? > 0 {
             out.push_str(&format!("{on} on. Agents are paused, so none runs.\n"));

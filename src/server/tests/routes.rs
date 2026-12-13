@@ -509,6 +509,13 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     (
         "POST",
+        "/api/desks/1/org/for",
+        Some(r#"{"key":"work/x","desk":"Site"}"#),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
         "/api/desks/1/org/talk",
         Some(r#"{"key":"conversations/x","act":"send"}"#),
         Gate::Desk,
@@ -563,6 +570,52 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     ("POST", "/api/desks/1/org/leave", None, Gate::Desk, true),
     ("GET", "/api/org/all", None, Gate::Desk, true),
+    ("GET", "/api/desks/1/org/numbers", None, Gate::Desk, true),
+    (
+        "POST",
+        "/api/org/measure",
+        Some(r#"{"org":"nope","key":"x","values":[["2026-12-13",1]],"source":"t"}"#),
+        Gate::Token,
+        true,
+    ),
+    // 1.77: organizations above desks (`api_orgs`). The ids are made up.
+    ("GET", "/api/orgs", None, Gate::Desk, true),
+    (
+        "POST",
+        "/api/orgs",
+        Some(r#"{"name":"Routes"}"#),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
+        "/api/orgs/999",
+        Some(r#"{"name":"x"}"#),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
+        "/api/orgs/999/desks",
+        Some(r#"{"desk":1}"#),
+        Gate::Desk,
+        true,
+    ),
+    ("POST", "/api/orgs/999/remove", None, Gate::Desk, true),
+    (
+        "POST",
+        "/api/orgs/999/keys",
+        Some(r#"{"name":"X_KEY","value":""}"#),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
+        "/api/orgs/999/keys/X_KEY/remove",
+        None,
+        Gate::Desk,
+        true,
+    ),
     (
         "POST",
         "/api/panes/nope/org/routine",
@@ -592,6 +645,23 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         "/api/panes/nope/org/propose",
         Some(r#"{"kind":"page","title":"x","why":"y"}"#),
         Gate::Token,
+        true,
+    ),
+    // 1.78: a desk's own key becomes its organization's.
+    ("POST", "/api/desks/1/keys/X/share", None, Gate::Desk, true),
+    // 1.78: one field of one record: an agent's set, the reader's own hand.
+    (
+        "POST",
+        "/api/panes/nope/org/set",
+        Some(r#"{"key":"about","field":"Website","value":"https://x.test","source":"y"}"#),
+        Gate::Token,
+        true,
+    ),
+    (
+        "POST",
+        "/api/desks/1/org/field",
+        Some(r#"{"key":"about","field":"Website"}"#),
+        Gate::Desk,
         true,
     ),
     // 1.67: the line (`api_line`).
@@ -1357,4 +1427,5 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     ("GET", "/desks", None, Gate::Open, true),
     ("GET", "/desk/1", None, Gate::Open, true),
+    ("GET", "/org/1", None, Gate::Open, true),
 ];

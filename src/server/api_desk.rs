@@ -499,6 +499,7 @@ pub(crate) async fn desks(
     match (app.store.desks(), app.store.panes_open()) {
         (Ok(desks), Ok(panes)) => Json(json!({
             "desks": with_status(&app, &desks),
+            "orgs": super::api_orgs::listed(&app), // 1.77: each with its desks
             // Each desk's views, by id: Folder, and a board per design/*/ (1.58).
             "views": super::api_board::views_by_desk(&desks),
             // And their names (1.62): the menu and switcher say a board's
@@ -1446,14 +1447,17 @@ pub(crate) async fn add_desk_key(
         return StatusCode::NOT_FOUND.into_response();
     }
     let desk_id = if b.every { crate::desk::EVERY_DESK } else { id };
+    let Ok(owner) = key_home(&app, id, b.every, None) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let secrets = app.secrets.clone();
     let (n, v) = (name.clone(), value);
-    let kept = match tokio::task::spawn_blocking(move || secrets.keep(desk_id, &n, &v)).await {
+    let kept = match tokio::task::spawn_blocking(move || secrets.keep(owner, &n, &v)).await {
         Ok(Ok(kept)) => kept,
         Ok(Err(e)) => return err(e),
         Err(e) => return err(anyhow::anyhow!("keeping the key: {e}")),
     };
-    if let Err(e) = app.store.add_desk_key(desk_id, &name, b.provider.trim()) {
+    if let Err(e) = app.store.add_desk_key(owner, &name, b.provider.trim()) {
         return err(e);
     }
     // A key an agent handed over by name is in now: its turn is settled,
@@ -1483,8 +1487,9 @@ pub(crate) async fn remove_desk_key(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    let every = b.every;
-    let desk_id = if every { crate::desk::EVERY_DESK } else { id };
+    let Ok(desk_id) = key_home(&app, id, b.every, Some(&name)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     match app.store.remove_desk_key(desk_id, &name) {
         Ok(true) => {
             let secrets = app.secrets.clone();

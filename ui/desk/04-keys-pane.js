@@ -204,7 +204,7 @@ function makeView(p) {
   start.querySelector(".pn-resume").addEventListener("click", () => run(v, "", false, true));
   el.querySelector(".pn-offer").addEventListener("click", e => offerClick(v, e));
   el.querySelector(".pn-switch").addEventListener("click", e => switchClick(v, e));
-  new ResizeObserver(() => fit(v)).observe(body);
+  (v.ro = new ResizeObserver(() => fit(v))).observe(body);
   header(v);
   return v;
 }

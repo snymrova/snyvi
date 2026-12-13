@@ -905,7 +905,8 @@ jobs:
           set -e
           cd dist
           name=snyvi-0.0.0-ci-x86_64-pc-windows-msvc
-          files=$(unzip -Z1 "$name.zip")
+          # The runner image no longer has unzip (December 2026); Python lists a zip on every image.
+          files=$(python -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$name.zip" | tr -d '\r')
           echo "$files"
           echo "$files" | grep -qx "$name/snyvi.exe"
           echo "$files" | grep -qx "$name/snyvi-app.exe"

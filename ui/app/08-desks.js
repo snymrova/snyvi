@@ -63,6 +63,8 @@
     places: () => deskPlaces(),
     // The desks moved in the reader's order (menu.js, `moveDesk`).
     drawDesks: () => renderDesks(),
+    // 1.77: the organization on screen, and the way into one's section.
+    orgNow: () => orgNow(), showOrg: (v, id) => showOrg(v, true, id),
     focusDesk: id => deskNav.querySelector(`a[data-desk="${id}"]`)?.focus({ preventScroll: false }),
     deskSaid: (id, text, e) => { clearTimeout(deskSaid?.timer); deskSaid = { id, text, why: e ? sayErr(e).why : "", timer: setTimeout(() => { deskSaid = null; renderDesks(); }, 4000) }; renderDesks(); },
   };
@@ -129,9 +131,12 @@
   function renderDesks() {
     // A page's foot reads the same panels: a desk's change is its change too.
     turnLine();
-    const list = state.desks ? state.desks.desks : [];
+    // The left side is one organization's (1.77, 11-orgs.js): its rows, then
+    // its desks. The rail's badge counts every desk's blocked panels still.
+    const all = state.desks ? state.desks.desks : [], org = orgNow(), [orgTop, orgFoot] = orgBlock(org);
+    const list = org ? all.filter(d => org.desks.includes(d.id)) : all;
     let blocked = 0;
-    for (const d of list) for (const p of d.panes) if (p.status && p.status.blocked) blocked++;
+    for (const d of all) for (const p of d.panes) if (p.status && p.status.blocked) blocked++;
     const on = state.view === "desk" || state.deskBehind != null;   // a document read over a desk is still the desk
     // The focus (`snyvi.focus`, Home's Focus): its desks, and the one on screen.
     let fz = []; try { fz = (JSON.parse(localStorage.getItem("snyvi.focus")) || []).filter(id => list.some(d => d.id === id)); } catch {}
@@ -190,14 +195,15 @@
     // row and let go on the new one would not be a click. So what changed
     // is written, and only that -- the mark column, the head -- and the list
     // is drawn whole only when a row itself is different.
-    const lis = deskNav.querySelectorAll(".t-desk"), same = deskNav.$top === top && lis.length === rows.length && rows.every((r, i) => lis[i].$r === r[0] + r[2]);
+    const lis = deskNav.querySelectorAll(".t-desk"), same = deskNav.$org === orgTop + orgFoot && deskNav.$top === top && lis.length === rows.length && rows.every((r, i) => lis[i].$r === r[0] + r[2]);
     if (!same) {
-      deskNav.innerHTML = head + top + rows.map(r => r.join("")).join("") + `</ul>`;
-      deskNav.$top = top; deskNav.$head = head;
+      deskNav.innerHTML = head + top + rows.map(r => r.join("")).join("") + `</ul>` + orgFoot;
+      deskNav.firstElementChild.insertAdjacentHTML("beforebegin", orgTop);
+      deskNav.$top = top; deskNav.$head = head; deskNav.$org = orgTop + orgFoot;
       deskNav.querySelectorAll(".t-desk").forEach((li, i) => { li.$r = rows[i][0] + rows[i][2]; li.$e = rows[i][1]; });
       return;
     }
-    if (deskNav.$head !== head) { deskNav.firstElementChild.outerHTML = head; deskNav.$head = head; }
+    if (deskNav.$head !== head) { deskNav.querySelector(".sec-head").outerHTML = head; deskNav.$head = head; }
     rows.forEach((r, i) => { if (lis[i].$e !== r[1]) { lis[i].querySelector(".end").outerHTML = r[1]; lis[i].$e = r[1]; } });
   }
   /** A desk's folder, read over it (#214): its row's folder button. Since
@@ -271,6 +277,7 @@
   function cameFrom() {
     if (state.view === "doc" || (state.view === "browse" && state.browsePath)) return (history.state && history.state.back) || null;
     if (state.view === "home") return { home: true };
+    if (state.view === "org") return { org: state.org, v: state.orgView };
     if (state.view === "inbox") return { inbox: true };
     if (state.view === "browse" && state.browseRoot) return { browse: state.browseRoot.id, path: "" };
     if (state.view === "connect") return { connect: true };
@@ -651,7 +658,7 @@
     es.addEventListener("deskdocs", deskDocs);
     // A desk was made, renamed, closed, or a pane opened or closed. The event
     // is empty on purpose -- it reaches tabs too -- so a window asks again.
-    es.addEventListener("desks", () => loadDesks()); es.addEventListener("org", orgMoved);
+    es.addEventListener("desks", () => loadDesks()); es.addEventListener("org", orgMoved); es.addEventListener("orgs", () => loadDesks());
     // A widget changed: a global one here, a desk's in its rail.
     es.addEventListener("widget", ev => { const j = parse(ev); if (!j) return; if (j.desk_id === 0) widgetSaid(j); else desk?.widgetSaid?.(j); });
     // The reader arranged the sidebars, here or in another window.

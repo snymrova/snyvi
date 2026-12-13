@@ -171,6 +171,7 @@ const CSS = `
 .hm-fz { position: absolute; top: 30px; right: 0; z-index: 5; width: min(340px, 100%); max-height: 60vh; overflow-y: auto; padding: 6px 0; border: 1px solid var(--rule-2); border-radius: var(--r-sm); background: var(--bg-raise, var(--bg)); box-shadow: var(--shadow); font-size: var(--fs-small); }
 .hm-fz-h { display: flex; align-items: center; gap: 10px; padding: 4px 14px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--rule); font-weight: 600; }
 .hm-fz-h span { flex: 1; }
+.hm-fz-g { padding: 8px 14px 2px; font-size: var(--fs-micro); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-3); }
 .hm-fz-r { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 14px; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .hm-fz-r:hover, .hm-fz-r:focus-visible { background: var(--rule); }
 .hm-fz-r.off { opacity: .55; }
@@ -945,10 +946,24 @@ function floor(j) {
       (at ? `<span class="hm-fl-a fact">${age(at)}</span>` : "") +
       `<a class="hm-fl-b" href="/desk/${d.id}" data-desk="${d.id}"${p ? ` data-slot="${p.slot}"${p.grp ? ` data-grp="${p.grp}"` : ""} data-carry="${esc(p.id)}"` : ""} data-tip="Carry on" data-tip-sub="opens the desk${p ? ", and brings its last conversation back" : ""}">Carry on</a></li>`;
   };
-  return box(head + onyou +
+  return box(head + onyou + orgsBox(live) +
     (rang.length ? `<ul class="hm-fl-l">${rang.map(x => row(x, "rang for you", `<a class="hm-fl-b" href="/desk/${x.d.id}" data-desk="${x.d.id}" data-slot="${x.p.slot}"${x.p.grp ? ` data-grp="${x.p.grp}"` : ""}>Go to panel</a>`)).join("")}</ul>` : "") +
     (rest.length ? group("rest", "Where you left off", rest, restRow) : "") +
     group("work", "Working", of("work"), x => row(x, [esc((x.p.title || "").trim()) || "working", threadFact(j, x.d)].filter(Boolean).join(" · "), since(x))));
+}
+
+/* 1.77: the organizations, each with its desks. The name opens its Today;
+ * a desk's name opens the desk. Shown once one has a name: with Personal
+ * alone the floor already is the list of desks. */
+function orgsBox(live) {
+  const { esc } = c, os = c.orgs?.() || [];
+  if (!os.some(o => !o.personal)) return "";
+  return `<h3 class="hm-fl-g">Organizations · ${os.length}</h3><ul class="hm-fl-l">${os.map(o => {
+    const ds = live.filter(d => o.desks.includes(d.id));
+    return `<li class="hm-fl-r"><a class="hm-fl-n" href="/org/${o.id}?v=today" data-org="today" data-oid="${o.id}" data-tip="Open its Today"><b>${esc(o.name)}</b></a>` +
+      `<span class="hm-fl-x">${ds.map(d => `<a href="/desk/${d.id}" data-desk="${d.id}">${esc(d.name)}</a>`).join(" · ") || "No open desk"}</span>` +
+      (o.waiting ? `<span class="hm-fl-a hm-fl-w">${o.waiting} yours</span>` : "") + `</li>`;
+  }).join("")}</ul>`;
 }
 
 /** The panel Carry on goes back to: the one an agent was in last. */
@@ -985,12 +1000,18 @@ const live2 = t => `<span class="hm-live" data-t="${t}">${ago(t)}</span>`;
 /** The focus zone's list, under its button: a check per desk, and what the
  *  desk is doing. None checked is every desk. */
 function focusMenu(live, foc) {
-  const { esc } = c;
+  const { esc } = c, os = c.orgs?.() || [];
+  const row = d => {
+    const on = foc.includes(d.id), [word, warn] = deskWord(d);
+    return `<button type="button" role="menuitemcheckbox" aria-checked="${on}" class="hm-fz-r${foc.length && !on ? " off" : ""}" data-hm="fz" data-k="${d.id}"><i class="hm-fz-c" aria-hidden="true"></i><span class="hm-fz-n">${esc(d.name)}</span><span class="hm-s${warn ? " hm-fl-w" : ""}">${word}</span></button>`;
+  };
   return `<div class="hm-fz" role="menu" aria-label="Focus"><div class="hm-fz-h"><span>${foc.length ? `Focus · ${foc.length} of ${live.length} desks` : `Focus · all ${live.length} desks`}</span>` +
     (foc.length ? `<button type="button" class="hm-link" data-hm="fzall">All desks</button>` : "") + `</div>` +
-    live.map(d => {
-      const on = foc.includes(d.id), [word, warn] = deskWord(d);
-      return `<button type="button" role="menuitemcheckbox" aria-checked="${on}" class="hm-fz-r${foc.length && !on ? " off" : ""}" data-hm="fz" data-k="${d.id}"><i class="hm-fz-c" aria-hidden="true"></i><span class="hm-fz-n">${esc(d.name)}</span><span class="hm-s${warn ? " hm-fl-w" : ""}">${word}</span></button>`;
+    // 1.77: under each organization's name when there is more than one, so
+    // a focus is picked inside the one the reader is working in.
+    (os.length > 1 ? os : [null]).map(o => {
+      const ds = o ? live.filter(d => o.desks.includes(d.id)) : live;
+      return (o && ds.length ? `<div class="hm-fz-g">${esc(o.name)}</div>` : "") + ds.map(row).join("");
     }).join("") +
     `<p class="hm-fz-f">The sidebar, the Inbox, On you and this list show only the desks you pick. An agent stuck on another is still counted.</p></div>`;
 }

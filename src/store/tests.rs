@@ -178,10 +178,15 @@ const OLD_1_47: &str =
 
 /// 1.71's step, taken back (step 43, `record::SCHEMA_1_71`): an
 /// organization's records, links, search, access table, log and proposals.
+/// With it 1.77's (step 48, `org::SCHEMA_1_77`): the organizations and each
+/// desk's place in one; the renamed columns go with their tables. And
+/// 1.78's (step 49): the fields table; its columns go with theirs.
 const OLD_1_71: &str = "DROP TABLE org_records; DROP TABLE org_links; DROP TABLE org_fts;
   DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;
   DROP TABLE org_state; DROP TABLE org_gaps; DROP TABLE org_reads; DROP TABLE org_out;
-  DROP TABLE org_next; DROP TABLE org_runs; DROP TABLE org_used; DROP TABLE org_rules;";
+  DROP TABLE org_next; DROP TABLE org_runs; DROP TABLE org_used; DROP TABLE org_rules;
+  DROP TABLE orgs; DROP TABLE org_desks; DROP TABLE org_fields;
+  DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;";
 
 /// 1.67's steps, taken back (step 41, `desk::line::COLUMNS_1_67`): a desk's
 /// goal, and a note's place in the queue, its done-when, claim and worktree;
@@ -2362,4 +2367,93 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
             keep
         )]
     );
+}
+
+/// 1.77's step back to 1.76: the organizations gone, every `org_*` table
+/// keyed by the desk again, and no desk tag.
+/// What step 49 (1.78, `record::fields`) added, taken away again.
+const OLD_1_77: &str = "DROP TABLE org_fields;
+  DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;
+  ALTER TABLE org_proposals DROP COLUMN field; ALTER TABLE org_proposals DROP COLUMN source;
+  ALTER TABLE org_gaps DROP COLUMN about; ALTER TABLE org_gaps DROP COLUMN field;";
+
+const OLD_1_76: &str = "DROP TABLE orgs; DROP TABLE org_desks;
+  ALTER TABLE org_proposals DROP COLUMN from_desk; ALTER TABLE org_gaps DROP COLUMN from_desk;
+  ALTER TABLE org_log DROP COLUMN from_desk; ALTER TABLE org_runs DROP COLUMN from_desk;
+  ALTER TABLE org_records RENAME COLUMN org_id TO desk_id; ALTER TABLE org_access RENAME COLUMN org_id TO desk_id;
+  ALTER TABLE org_log RENAME COLUMN org_id TO desk_id; ALTER TABLE org_proposals RENAME COLUMN org_id TO desk_id;
+  ALTER TABLE org_state RENAME COLUMN org_id TO desk_id; ALTER TABLE org_gaps RENAME COLUMN org_id TO desk_id;
+  ALTER TABLE org_reads RENAME COLUMN org_id TO desk_id; ALTER TABLE org_out RENAME COLUMN org_id TO desk_id;
+  ALTER TABLE org_next RENAME COLUMN org_id TO desk_id; ALTER TABLE org_runs RENAME COLUMN org_id TO desk_id;
+  ALTER TABLE org_used RENAME COLUMN org_id TO desk_id; ALTER TABLE org_rules RENAME COLUMN org_id TO desk_id;";
+
+/// A database 1.76 wrote opens in 1.77 (step 48) with what it had: the desk
+/// whose Organization was opened is an organization of that name with its
+/// records, its access level and its waiting proposal; the desk that never
+/// had one is in Personal; and what an agent files next is under the
+/// organization.
+#[test]
+fn a_1_76_database_opens_with_its_organization_and_the_rest_in_personal() {
+    let dir = crate::store::tempdir::Dir::new("snyvi-orgs-1-77");
+    let paths = crate::config::Paths {
+        data_dir: dir.path.clone(),
+        config_dir: dir.path.clone(),
+        docs_dir: dir.path.join("docs"),
+        db_path: dir.path.join("t.db"),
+        token_path: dir.path.join("token"),
+    };
+    let (omd, plain) = {
+        let s = Store::open(&paths).unwrap();
+        let root = dir.path.to_str().unwrap();
+        (
+            s.create_desk(root, Some("OMD")).unwrap().id,
+            s.create_desk(root, Some("plain")).unwrap().id,
+        )
+    };
+    let conn = Connection::open(&paths.db_path).unwrap();
+    conn.execute_batch(&format!("{OLD_1_77} {OLD_1_76} PRAGMA user_version = 47;"))
+        .unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO org_state (desk_id, opened_at) VALUES ({omd}, 50);
+         INSERT INTO org_records (desk_id, key, kind, title, updated_at) VALUES ({omd}, 'about', 'about', 'About', 60);
+         INSERT INTO org_access (desk_id, feature, level) VALUES ({omd}, 'people', 3);
+         INSERT INTO org_proposals (desk_id, key, kind, title, body, why, created_at) VALUES ({omd}, 'people/a', 'person', 'A', '', 'w', 70);"
+    ))
+    .unwrap();
+    drop(conn);
+
+    let s = Store::open(&paths).unwrap();
+    let conn = s.conn.lock().unwrap();
+    let v: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert!(v >= 48);
+    let org = crate::org::of(&conn, &paths.data_dir, omd, 100).unwrap();
+    assert_eq!(
+        (org.id, org.name.as_str(), org.personal),
+        (omd, "OMD", false)
+    );
+    assert_eq!(crate::org::waiting(&conn, org.id).unwrap(), 1);
+    assert_eq!(
+        crate::record::access::level(&conn, org.id, "people").unwrap(),
+        crate::record::access::Level::Do
+    );
+    let rest = crate::org::of(&conn, &paths.data_dir, plain, 100).unwrap();
+    assert!(rest.personal && rest.id != org.id);
+    // What an agent on the desk files now is the organization's, tagged.
+    crate::record::gap::report(
+        &conn,
+        org.id,
+        "What is the refund rule?",
+        "about",
+        "claude-code",
+        "p1",
+        110,
+    )
+    .unwrap();
+    crate::org::tag(&conn, org.id, "p1", omd, 110).unwrap();
+    assert!(crate::org::tags(&conn, org.id)
+        .unwrap()
+        .iter()
+        .any(|(kind, _, desk)| *kind == "g" && *desk == omd));
 }

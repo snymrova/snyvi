@@ -47,7 +47,9 @@ pub fn week(conn: &Connection, desk: i64, to: i64) -> Result<Week> {
     let from = to - WEEK;
     let acts = |sql: &str| -> Result<i64> {
         Ok(conn.query_row(
-            &format!("SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND at > ?2 AND at <= ?3 AND {sql}"),
+            &format!(
+                "SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND at > ?2 AND at <= ?3 AND {sql}"
+            ),
             params![desk, from, to],
             |r| r.get(0),
         )?)
@@ -55,7 +57,7 @@ pub fn week(conn: &Connection, desk: i64, to: i64) -> Result<Week> {
     let gaps = |col: &str| -> Result<i64> {
         Ok(conn.query_row(
             &format!(
-                "SELECT COUNT(*) FROM org_gaps WHERE desk_id = ?1 AND {col} > ?2 AND {col} <= ?3"
+                "SELECT COUNT(*) FROM org_gaps WHERE org_id = ?1 AND {col} > ?2 AND {col} <= ?3"
             ),
             params![desk, from, to],
             |r| r.get(0),
@@ -82,7 +84,7 @@ pub fn week(conn: &Connection, desk: i64, to: i64) -> Result<Week> {
         back: acts("act = 'handed back'")?,
         wrote: acts("who = 'agent' AND act = 'wrote'")?,
         undone: conn.query_row(
-            "SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND undone_at > ?2 AND undone_at <= ?3",
+            "SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND undone_at > ?2 AND undone_at <= ?3",
             params![desk, from, to],
             |r| r.get(0),
         )?,
@@ -107,7 +109,7 @@ fn reply_in(file: &str) -> String {
 /// The corrections no proposed rule has named yet, newest first.
 pub fn corrections(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<Vec<Fix>> {
     let mut named: Vec<String> = Vec::new();
-    let mut q = conn.prepare("SELECT from_keys FROM org_rules WHERE desk_id = ?1")?;
+    let mut q = conn.prepare("SELECT from_keys FROM org_rules WHERE org_id = ?1")?;
     for row in q.query_map(params![desk], |r| r.get::<_, String>(0))? {
         let fixes: Vec<Fix> = serde_json::from_str(&row?).unwrap_or_default();
         named.extend(fixes.into_iter().map(|f| f.key));
@@ -125,7 +127,7 @@ pub fn corrections(conn: &Connection, root: &str, desk: i64, now: i64) -> Result
         // The first change's "before" is the draft as the agent left it.
         let before: Option<String> = conn
             .query_row(
-                "SELECT before FROM org_log WHERE desk_id = ?1 AND key = ?2 AND act = 'changed'
+                "SELECT before FROM org_log WHERE org_id = ?1 AND key = ?2 AND act = 'changed'
                    AND before IS NOT NULL ORDER BY id LIMIT 1",
                 params![desk, r.key],
                 |x| x.get(0),
@@ -172,7 +174,7 @@ pub fn material(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<St
         w.came, w.sent, w.unchanged, w.gaps, w.answered, w.back, w.wrote, w.undone
     );
     let mut q = conn.prepare(
-        "SELECT act, COUNT(*) FROM org_log WHERE desk_id = ?1 AND at > ?2 GROUP BY act ORDER BY 2 DESC LIMIT 12",
+        "SELECT act, COUNT(*) FROM org_log WHERE org_id = ?1 AND at > ?2 GROUP BY act ORDER BY 2 DESC LIMIT 12",
     )?;
     let acts: Vec<String> = q
         .query_map(params![desk, w.from], |r| {
@@ -367,7 +369,7 @@ pub fn rule(
         anyhow::bail!("a rule was written without a yes");
     };
     conn.execute(
-        "INSERT INTO org_rules(desk_id, line, from_keys, why, by, proposal, created_at)
+        "INSERT INTO org_rules(org_id, line, from_keys, why, by, proposal, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             desk,
@@ -406,7 +408,7 @@ pub fn rules(conn: &Connection, desk: i64) -> Result<Vec<Rule>> {
                 COALESCE((SELECT l.id FROM org_log l WHERE l.proposal = r.proposal AND l.act = 'accepted' ORDER BY l.id DESC LIMIT 1), 0),
                 COALESCE((SELECT l.undone_at FROM org_log l WHERE l.proposal = r.proposal AND l.act = 'accepted' ORDER BY l.id DESC LIMIT 1), 0)
          FROM org_rules r LEFT JOIN org_proposals p ON p.id = r.proposal
-         WHERE r.desk_id = ?1 ORDER BY r.id DESC LIMIT 100",
+         WHERE r.org_id = ?1 ORDER BY r.id DESC LIMIT 100",
     )?;
     let rows = q
         .query_map(params![desk], |r| {
@@ -451,11 +453,13 @@ pub struct Card {
     pub agent_at: i64,
 }
 
-/// What needs the reader in one desk's organization. `None` for a desk
-/// that has none and never had.
+/// What needs the reader in one organization (`desk` is its id). `None` for
+/// Personal, which has nothing of its own.
 pub fn card(conn: &Connection, desk: i64, name: &str, folder: &str) -> Result<Option<Card>> {
-    let left = run::left(conn, desk)? > 0;
-    if !left && !run::on(conn, desk)? {
+    // 1.77: one taken out of view is removed (`org::remove`) and is not
+    // listed at all, so a card is never of one that was left.
+    let left = false;
+    if !run::on(conn, desk)? {
         return Ok(None);
     }
     let all = list(conn, desk)?;
@@ -497,7 +501,7 @@ pub fn card(conn: &Connection, desk: i64, name: &str, folder: &str) -> Result<Op
         paused: run::paused(conn, desk)? > 0,
         lines,
         agent_at: conn.query_row(
-            "SELECT COALESCE(MAX(at), 0) FROM org_log WHERE desk_id = ?1 AND who = 'agent'",
+            "SELECT COALESCE(MAX(at), 0) FROM org_log WHERE org_id = ?1 AND who = 'agent'",
             params![desk],
             |r| r.get(0),
         )?,
@@ -507,7 +511,7 @@ pub fn card(conn: &Connection, desk: i64, name: &str, folder: &str) -> Result<Op
 /// How many files the records folder holds and their size: `(files, bytes)`.
 /// Counted to a limit; a folder past it says "more than".
 pub fn holds(root: &str) -> (usize, u64) {
-    let mut stack = vec![Path::new(root).join(DIR)];
+    let mut stack = vec![PathBuf::from(root)];
     let (mut files, mut bytes) = (0usize, 0u64);
     while let Some(dir) = stack.pop() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };

@@ -1018,23 +1018,36 @@ pub(crate) async fn pane_brief(
         &desk,
         placed.pane.slot,
         &work,
-        &desk.keys,
+        // 1.77: with the organization's keys, as a panel is started with.
+        &app.store
+            .desk_keys(desk.id)
+            .unwrap_or_else(|_| desk.keys.clone()),
         &friends,
         last,
         now,
     );
-    // 1.73: on a desk with an organization the panel is handed its brief
-    // too (screen 46), and its run starts here: what the reader answered is
-    // told once, and the words it reads are counted from now.
+    // 1.73: the panel is handed its organization's brief too (screen 46),
+    // and its run starts here: what the reader answered is told once, and
+    // the words it reads are counted from now. 1.77: the organization is the
+    // one the desk is in (`org::of`), shared with its other desks, and
+    // Personal has none, so a desk nobody sorted gets no more than before.
     let org = app
         .store
         .clocked(|c, now| {
-            if !crate::record::run::on(c, desk.id)? {
+            let o = crate::org::of(c, &app.paths.data_dir, desk.id, now)?;
+            if !crate::record::run::on(c, o.id)? {
                 return Ok(None);
             }
-            crate::record::reindex(c, &desk.root, desk.id, now)?;
-            crate::record::run::start(c, desk.id, &id)?;
-            crate::record::brief(c, &desk.root, desk.id, &desk.name, now).map(Some)
+            crate::record::reindex(c, &o.root, o.id, now)?;
+            crate::record::run::start(c, o.id, &id)?;
+            let others = crate::org::desks(c, o.id)?.len().saturating_sub(1);
+            let text = crate::record::brief_on(c, &o.root, o.id, &o.name, &desk.name, now)?;
+            Ok(Some(format!(
+                "This desk, {}, is one of {} in the organization {}: its records are shared by them all, and what you propose is tagged with this desk.\n{text}",
+                desk.name,
+                others + 1,
+                o.name
+            )))
         })
         .ok()
         .flatten();

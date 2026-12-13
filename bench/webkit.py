@@ -737,11 +737,16 @@ def desk_tabs_row(env, base):
             return (name, False, "not exactly one new web process")
         v.js(DESK_WATCH)
         m = measure(v, pid, dpid)
+        # And what the web process holds with eight panels out of sight: each
+        # used to keep a canvas the pane's size in device pixels (memory
+        # audit 2026-12-13). A record, held to nothing.
+        gb = resident_gb(pid)
+        held = f", web process {gb * 1000:.0f} MB resident" if gb else ""
         if not PLAIN:
-            return (name, None, f"recorded, the plain desk row did not measure: {cost(m)}")
+            return (name, None, f"recorded, the plain desk row did not measure: {cost(m)}{held}")
         extra = m["mean"] - PLAIN[0]["mean"]
         return (name, extra <= TABS_EXTRA,
-                f"{extra:+.1f} points on the desk of 4 (at most {TABS_EXTRA:.0f}): {cost(m)}")
+                f"{extra:+.1f} points on the desk of 4 (at most {TABS_EXTRA:.0f}): {cost(m)}{held}")
     finally:
         v.win.destroy()
         stop(base, H, panes)

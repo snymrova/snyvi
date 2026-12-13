@@ -236,7 +236,7 @@ function keysSheet(d) {
       <label><span>Name</span><input name="name" list="dk-key-names" required spellcheck="false" placeholder="e.g. OPENROUTER_API_KEY" pattern="[A-Z][A-Z0-9_]*" maxlength="64" title="capitals, digits and underscores"></label>
       <datalist id="dk-key-names">${PROVIDERS.map(([p, n]) => `<option value="${n}">${p}</option>`).join("")}</datalist>
       <label><span>Value</span><input name="value" type="password" autocomplete="new-password" required placeholder="paste it here"></label>
-      <div class="dk-keys-w"><span>For</span><label><input type="radio" name="every" value="" checked> this desk</label><label><input type="radio" name="every" value="1"> every desk</label><button type="submit">Add</button></div>
+      <div class="dk-keys-w"><span>For</span><label><input type="radio" name="every" value="" checked> this desk's organization</label><label><input type="radio" name="every" value="1"> every organization</label><button type="submit">Add</button></div>
       <p class="dk-keys-say" role="status">Only you can read it, and it is never shown again. Use it as $(snyvi key NAME).</p>
     </form></details>`;
   sheet.querySelector(".dk-key-add").addEventListener("submit", e => keyAdd(d, e));
@@ -273,7 +273,7 @@ function keysRows(d) {
   // redraw of the desk.
   const html = ks.length ? ks.map(k => gone(k)
     ? `<div class="dk-key" role="status"><span class="dk-key-n">${esc(k.name)}</span><span class="dk-key-m">Removed · its value is gone in a moment</span><button type="button" class="dk-undo" data-a="key-back">Undo</button></div>`
-    : `<div class="dk-key${lit(k)}"><span class="dk-key-n">${esc(k.name)}</span><span class="dk-key-m">${k.provider ? esc(k.provider) + " · " : ""}${k.desk_id ? "this desk" : "every desk"} · ${usedSay(k.used_at)}</span><button type="button" class="icon dk-key-x" data-a="key-x" data-n="${esc(k.name)}" data-every="${k.desk_id ? "" : "1"}" data-tip="Take it off ${k.desk_id ? "this desk" : "every desk"}" aria-label="Remove ${esc(k.name)}">${ctx.glyph("x")}</button></div>`).join("")
+    : `<div class="dk-key${lit(k)}"><span class="dk-key-n">${esc(k.name)}</span><span class="dk-key-m">${k.provider ? esc(k.provider) + " · " : ""}${k.desk_id > 0 ? "this desk only · differs from its organization's" : k.desk_id ? "its organization" : "every organization"} · ${usedSay(k.used_at)}</span>${k.desk_id > 0 ? `<button type="button" class="dk-undo" data-a="key-share" data-n="${esc(k.name)}" data-tip="Make this one the organization's" data-tip-sub="every desk in it then starts with this value">Use for all</button>` : ""}<button type="button" class="icon dk-key-x" data-a="key-x" data-n="${esc(k.name)}" data-every="${k.desk_id ? "" : "1"}" data-tip="${k.desk_id > 0 ? "Use the organization's instead" : k.desk_id ? "Take it off the organization" : "Take it off every organization"}" aria-label="Remove ${esc(k.name)}">${ctx.glyph("x")}</button></div>`).join("")
     : `<p class="dk-keys-none">None yet. A key goes into the environment of every panel here, and Claude is told its name, never its value.</p>`;
   if (rows.$html !== html) { rows.innerHTML = html; rows.$html = html; }
 }
@@ -309,7 +309,7 @@ async function keyAdd(d, e) {
     setTimeout(() => { if (keyNew && keyNew.name === name) keyNew = null; }, 1600);
     const b = ctx.docEl.querySelector(".dk-keys-b");
     if (b) { b.classList.remove("kept"); void b.offsetWidth; b.classList.add("kept"); b.addEventListener("animationend", () => b.classList.remove("kept"), { once: true }); }
-    say.textContent = `${name} is kept in ${j.kept === "file" ? "a file only you can read" : "your keychain"}. Panels here can use it now, as $(snyvi key ${name}).`;
+    say.textContent = `${name} is kept in ${j.kept === "file" ? "a file only you can read" : "your keychain"}. ${every ? "Every panel" : "Panels in this organization"} can use it now, as $(snyvi key ${name}).`;
     f.name.focus();
   } catch (err) { say.textContent = `Could not keep it · ${ctx.sayErr(err).why}`; }
   btn.disabled = false;
@@ -437,6 +437,7 @@ function keysAct(a, b, d) {
   if (a === "keys") keysSheet(d);
   else if (a === "key-x") keyRemove(d, b.dataset.n, !!b.dataset.every);
   else if (a === "key-back") keyBack(d);
+  else if (a === "key-share") ctx.api(`/api/desks/${d.id}/keys/${encodeURIComponent(b.dataset.n)}/share`, {}).catch(e => ctx.toast(`Could not move ${b.dataset.n}`, e));
   else if (a === "acc-x") accRemove(d, +b.dataset.n);
   else if (a === "acc-back") accBack(d);
   else if (a === "acc-renew") accSignIn(d, +b.dataset.n);

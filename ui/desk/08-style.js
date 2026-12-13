@@ -341,6 +341,9 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
  * spinner's frame repaints its row, not the pane or the panes beside it
  * (docs/DESK-PAINT.md, Phase 2). */
 .pn-live { position: relative; will-change: transform; }
+/* Out of sight, no layer: a tab not shown and the back's panels each kept
+ * a compositing layer the size of the pane while hidden. */
+.dk-gbox .pn-live, .dk-drawer:not(.open) .pn-live, .dk-dr-body > .pn:not(.cur) .pn-live { will-change: auto; }
 .pn-scr > div { contain: strict; }
 /* Phase 3: the live rows are drawn on the canvas; the text over it is the same
  * rows, unstyled and unseen, for selection, copy and the caret's reading. */

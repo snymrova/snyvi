@@ -25,20 +25,32 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/propose.rs` | 520 | an agent's change: refused, waiting for the reader's yes, or written, as the table says; the answer told once; what a feature's agents earned |
 | `src/record/gap.rs` | 270 | 1.73: a question no record answered, filed by an agent, answered once by the reader as a page or a handbook line |
 | `src/record/run.rs` | 205 | 1.73: whether a desk has an organization, Pause, and the words a panel has read of a feature against its budget |
+| `src/record/route.rs` | 102 | 1.77: work that names a desk: the `Desk` fact on a task, a routine or a conversation, held for that desk's agents while it is open; a pressed Send goes to any desk after 15 minutes |
 | `src/record/undo.rs` | 150 | 1.73: a log line's change taken back: the file put back, or a record a line made put away |
 | `src/record/task.rs` | 440 | 1.74: Work. A task's holder, its done-means lines and their proof; an agent takes, checks, finishes or hands back, and only the reader closes |
 | `src/record/talk.rs` | 940 | 1.75: Conversations. A message kept as it came, its reply drafted by an agent, and the states of sending: the reader's press is a request an agent picks up and reports on |
 | `src/record/out.rs` | 545 | 1.75: the services a business reaches and how far a reply may go through each: nothing, when I ask, or on its own inside the reader's limits; a service's test |
+| `src/record/number.rs` | 866 | 1.78: a figure, its values an append-only CSV beside it, indexed in `org_values`; `measure` the one door; a goal's Progress filled from its Measure |
+| `src/record/watch.rs` | 269 | 1.78: below goal, behind plan, falls N%, stale Nh, a funnel's weakest; a crossing once, cleared when it holds no more; the brief's NUMBERS |
+| `src/record/dashboard.rs` | 512 | 1.78: a dashboard is prose with ```panel blocks; parsed, checked, drawn into numbers for the page and words for an agent |
+| `src/record/script.rs` | 271 | 1.78: a routine's Script: its file allowed by hash, held when it changes, its runs and failures in a row |
 | `src/record/routine.rs` | 800 | 1.76: routines and skills as records. A routine's `When`, when it is next due, a run an agent starts and ends with one line, the reader's switch, Run now and Pause; skills counted as they are read; the starting ones |
 | `src/record/review.rs` | 530 | 1.76: the week counted by the daemon and its review, corrections, a rule proposed from two of them, and one organization's card among all |
 | `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
+| `src/record/fields.rs` | 825 | 1.78: a kind's fields (`collections/<kind>.md` or the defaults), observed or decided, each value's source in `org_fields`; `set` for an agent, `mine` for the reader, a desk's record |
+| `src/org/keys.rs` | 277 | 1.78: a desk's own keys become its organization's at daemon start, value first and read back; one that differs stays until the reader shares it |
+| `src/org.rs` | 520 | 1.77: organizations above desks -- `orgs`, `org_desks`, migration 48 (a 1.76 organization carried over with its desk's id, the rest in Personal), the folder, an organization's keys, the desk a proposal or gap came from |
+| `src/server/api_orgs.rs` | 320 | 1.77: the organizations for the page: the list, make, name, a desk moved in, an empty one removed, its keys; capability only |
 | `src/server/api_org.rs` | 590 | the records for the page: the list, one record, the reader's save, their yes or no to a proposal, a level and a budget, Pause, a gap answered, Undo, the agent's view, a search; behind `refuse_desk` |
 | `src/server/api_org_agent.rs` | 400 | the records for an agent in a panel: brief, find or index, read, changed, propose, gap, and whether there is an organization (token + running pane, its own desk only) |
 | `src/server/api_org_run.rs` | 315 | 1.76: routines, skills, rules, the week, Settings and all organizations for the page; a routine's run and the review for an agent |
-| `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
+| `src/server/api_org_num.rs` | 179 | 1.78: Numbers for the page (figures, a dashboard drawn, a figure's values) and `POST /api/org/measure` for `snyvi measure` |
+| `src/server/script_run.rs` | 211 | 1.78: a collector routine's script, run at its time with no agent on the routine gate's ground, as the reader allowed it |
+| `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
 | `ui/org.js`, `ui/org-setup.js`, `ui/org-loop.js` | 580, 200, 290 | the organization's shell, Today, About, People, Knowledge, a record's page, a paste; Setup as a form or an interview; and 1.73's loop: Access, the Log, a proposal and a gap opened, Pause, the box, "You · Agent". Lazy chunks |
 | `ui/org-talk.js` | 385 | 1.75: Conversations with a reply in every state of being sent, Integrations and a service's sheet, "on its own", and Replay |
 | `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features, All organizations |
+| `ui/org-num.js` | 359 | 1.78: Numbers, a dashboard drawn as SVG, the pinned tiles on Today, the source behind every number |
 | `ui/org-do.js` | 330 | 1.74's Do: Work with goals and tasks, a task opened, the desk's notes as a tab, Documents, and Agents: the shell as a left side over the desk, with an edge notes and documents peek from |
 | `src/skill/org.md` | 205 | what an agent reads before a setup interview, filing a paste, a task, a reply, a send, a routine or the week |
 | `src/server/api_browse.rs` | 378 | browse mode over HTTP, ranged file serving |
@@ -88,6 +100,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/desk.rs` | 2935 | **over.** desks, panes rows, panes_closed, desk_notes, desk_keys names, the brief's data; shared ops the UI and the agent path both call |
 | `src/desk/groups.rs` | 560 | 1.57: a desk's tabs, which the code calls groups: `desk_groups`, the `panes` rebuild for `UNIQUE(desk_id, grp, slot)`, the first tab's split, close and restore, a panel to another tab (#217) |
 | `src/pane.rs` | 2175 | a PTY and the process on it; `SNYVI_SESSION` and key values into the env |
+| `src/pane/idle.rs` | 50 | a pane with no process, no page watching and nothing unsaved, let go of after 10 quiet minutes; `get` reads it back from disk |
 | `src/screen.rs` | 1995 | vte → cells → frames the page paints |
 | `src/prompt.rs` | 571 | snyvi's own shell prompt |
 | `src/routine.rs` | 1187 | routines (1.50): the table, a line read as one, Save, Start, the acts, what is due, a run's start and end, History with a day's quiet runs folded |

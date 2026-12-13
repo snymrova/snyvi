@@ -2115,3 +2115,60 @@ fn an_ask_reaches_the_desktop_only_when_no_page_is_in_front() {
     );
     assert!(super::ask_notifies(false, false, 900, 1_000));
 }
+
+/// An agent's event stream is its presence and nothing more: a `doc` that a
+/// page's stream carries never goes down it (memory audit 2026-12-13). Eight
+/// sessions open used to mean every event serialized eight more times.
+#[tokio::test]
+async fn an_agents_stream_carries_no_events_a_pages_does() {
+    use tokio_stream::StreamExt as _;
+    let (_tmp, app, router, leaves) = gated_app_with("snyvi-agent-stream", |_| {});
+    let open = |path: &'static str| {
+        let router = router.clone();
+        let host = leaves.host.clone();
+        async move {
+            let req = axum::http::Request::builder()
+                .uri(path)
+                .header("host", host)
+                .body(Body::empty())
+                .unwrap();
+            router
+                .oneshot(req)
+                .await
+                .unwrap()
+                .into_body()
+                .into_data_stream()
+        }
+    };
+    let mut page = open("/api/events").await;
+    let mut agent = open("/api/events?agent=claude").await;
+    // Both begin with the updater's line.
+    for s in [&mut page, &mut agent] {
+        let first = s.next().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&first).contains("event: update"));
+    }
+    super::emit(&app, "doc", serde_json::json!({ "id": "x" }));
+    // The page heard the agent come in (`agents`) before the doc.
+    let mut heard = String::new();
+    while let Some(said) = next_within(&mut page).await {
+        heard += &said;
+        if heard.contains("event: doc") {
+            break;
+        }
+    }
+    assert!(heard.contains("event: doc"), "{heard}");
+    assert_eq!(
+        next_within(&mut agent).await,
+        None,
+        "nothing but keep-alives"
+    );
+}
+
+/// The next piece of an event stream, if one comes within 300 ms.
+async fn next_within(s: &mut axum::body::BodyDataStream) -> Option<String> {
+    use tokio_stream::StreamExt as _;
+    let n = tokio::time::timeout(std::time::Duration::from_millis(300), s.next()).await;
+    n.ok()
+        .flatten()
+        .map(|b| String::from_utf8_lossy(&b.unwrap()).into_owned())
+}

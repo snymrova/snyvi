@@ -602,6 +602,9 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (45, crate::record::SCHEMA_1_73), // 1.73: pause, gaps, a run's words, undo, a proposal changed
     (46, crate::record::SCHEMA_1_75), // 1.75: how far a reply may go through each service
     (47, crate::record::SCHEMA_1_76), // 1.76: routines' runs, skills used, learned rules
+    (48, crate::org::SCHEMA_1_77), // 1.77: organizations above desks, the org tables keyed by them
+    (49, crate::record::fields::SCHEMA_1_78), // 1.78: where a field's value came from; a proposal or a gap that is one field's
+    (50, crate::record::number::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
 ];
 
 /// 1.23's column, named so the old-database tests can take it away again.
@@ -1769,12 +1772,24 @@ impl Store {
     // Every read of the library goes through `live_docs` and none of these
     // touch it, which is what "a desk is not a document" means in practice.
 
+    /// 1.78: each desk's keys are its organization's too (`org::keys_for`),
+    /// which is where a key is kept now.
     pub fn desks(&self) -> Result<Vec<Desk>> {
-        desk::list(&self.conn.lock().unwrap())
+        let conn = self.conn.lock().unwrap();
+        let mut desks = desk::list(&conn)?;
+        for d in &mut desks {
+            d.keys = crate::org::keys_for(&conn, d.id, std::mem::take(&mut d.keys))?;
+        }
+        Ok(desks)
     }
 
     pub fn desk(&self, id: i64) -> Result<Option<Desk>> {
-        desk::get(&self.conn.lock().unwrap(), id)
+        let conn = self.conn.lock().unwrap();
+        let Some(mut d) = desk::get(&conn, id)? else {
+            return Ok(None);
+        };
+        d.keys = crate::org::keys_for(&conn, d.id, std::mem::take(&mut d.keys))?;
+        Ok(Some(d))
     }
 
     /// What the panes on a desk have sent, newest first. The desk is named
@@ -2080,6 +2095,7 @@ impl Store {
         desk::clear(&conn)?;
         peer::clear(&conn)?;
         crate::record::clear(&conn)?;
+        crate::org::clear(&conn)?;
         conn.execute_batch("VACUUM;")?;
         drop(conn);
         if let Ok(entries) = fs::read_dir(&self.docs_dir) {

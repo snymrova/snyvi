@@ -22,60 +22,31 @@ pub const BUDGET: i64 = 6000;
 /// The most a row's budget can be set to.
 pub const BUDGET_MOST: i64 = 200_000;
 
-/// The reader opened the organization on this desk: from here its panels
-/// are offered the tools and handed the brief.
+/// The reader opened the organization: when it was first looked at. (Through
+/// 1.76 this was what switched its tools on; `on` says what does now.)
 pub fn open(conn: &Connection, desk: i64, now: i64) -> Result<()> {
-    // 1.76: opening one taken out of view brings it back.
     conn.execute(
-        "INSERT INTO org_state(desk_id, opened_at) VALUES (?1, ?2)
-         ON CONFLICT(desk_id) DO UPDATE SET left_at = 0",
+        "INSERT INTO org_state(org_id, opened_at) VALUES (?1, ?2)
+         ON CONFLICT(org_id) DO NOTHING",
         params![desk, now],
     )?;
     Ok(())
 }
 
-/// The reader takes the organization out of view (screen 31): its panels
-/// lose the tools and the brief. Nothing is deleted; opening it again is
-/// how it comes back.
-pub fn leave(conn: &Connection, desk: i64, now: i64) -> Result<()> {
-    conn.execute(
-        "INSERT INTO org_state(desk_id, opened_at, left_at) VALUES (?1, ?2, ?2)
-         ON CONFLICT(desk_id) DO UPDATE SET left_at = ?2",
-        params![desk, now],
-    )?;
-    Ok(())
-}
-
-/// When it was taken out of view; 0 when it is in view or was never opened.
-pub fn left(conn: &Connection, desk: i64) -> Result<i64> {
-    Ok(conn
-        .query_row(
-            "SELECT left_at FROM org_state WHERE desk_id = ?1",
-            params![desk],
-            |r| r.get(0),
-        )
-        .optional()?
-        .unwrap_or(0))
-}
-
-/// Whether a desk has an organization: it was opened, or it holds a record.
-pub fn on(conn: &Connection, desk: i64) -> Result<bool> {
-    if left(conn, desk)? > 0 {
-        return Ok(false);
-    }
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM org_state WHERE desk_id = ?1)
-             OR EXISTS (SELECT 1 FROM org_records WHERE desk_id = ?1 AND removed_at = 0)",
-        params![desk],
-        |r| r.get(0),
-    )?)
+/// Whether an organization's agents are handed its tools and its brief.
+/// Through 1.76 this was "the desk was opened as an organization, or holds a
+/// record". From 1.77 every desk is in an organization, so it is the
+/// organization being one the reader named (`crate::org::live`): Personal
+/// hands its agents nothing until it is renamed.
+pub fn on(conn: &Connection, org: i64) -> Result<bool> {
+    crate::org::live(conn, org)
 }
 
 /// When the reader paused this desk's agents; 0 when they are not paused.
 pub fn paused(conn: &Connection, desk: i64) -> Result<i64> {
     Ok(conn
         .query_row(
-            "SELECT paused_at FROM org_state WHERE desk_id = ?1",
+            "SELECT paused_at FROM org_state WHERE org_id = ?1",
             params![desk],
             |r| r.get(0),
         )
@@ -90,7 +61,7 @@ pub fn pause(conn: &Connection, desk: i64, on: bool, now: i64) -> Result<bool> {
     }
     open(conn, desk, now)?;
     conn.execute(
-        "UPDATE org_state SET paused_at = ?2 WHERE desk_id = ?1",
+        "UPDATE org_state SET paused_at = ?2 WHERE org_id = ?1",
         params![desk, if on { now } else { 0 }],
     )?;
     Ok(true)
@@ -100,7 +71,7 @@ pub fn pause(conn: &Connection, desk: i64, on: bool, now: i64) -> Result<bool> {
 pub fn budget(conn: &Connection, desk: i64, feature: &str) -> Result<i64> {
     Ok(conn
         .query_row(
-            "SELECT budget FROM org_access WHERE desk_id = ?1 AND feature = ?2",
+            "SELECT budget FROM org_access WHERE org_id = ?1 AND feature = ?2",
             params![desk, feature],
             |r| r.get(0),
         )
@@ -134,9 +105,15 @@ pub fn set_budget(
     let was = budget(conn, desk, feature)?;
     let level = access::level(conn, desk, feature)?;
     conn.execute(
-        "INSERT INTO org_access(desk_id, feature, level, budget, set_at) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(desk_id, feature) DO UPDATE SET budget = ?4",
-        params![desk, feature, level as i64, words.clamp(0, BUDGET_MOST), now],
+        "INSERT INTO org_access(org_id, feature, level, budget, set_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(org_id, feature) DO UPDATE SET budget = ?4",
+        params![
+            desk,
+            feature,
+            level as i64,
+            words.clamp(0, BUDGET_MOST),
+            now
+        ],
     )?;
     Ok(Some(was))
 }
@@ -144,7 +121,7 @@ pub fn set_budget(
 /// A panel's run starts over: what it read before its brief is not counted.
 pub fn start(conn: &Connection, desk: i64, pane: &str) -> Result<()> {
     conn.execute(
-        "DELETE FROM org_reads WHERE desk_id = ?1 AND pane = ?2",
+        "DELETE FROM org_reads WHERE org_id = ?1 AND pane = ?2",
         params![desk, pane],
     )?;
     Ok(())
@@ -164,7 +141,7 @@ pub struct Read {
 fn used(conn: &Connection, desk: i64, pane: &str, feature: &str) -> Result<i64> {
     Ok(conn
         .query_row(
-            "SELECT words FROM org_reads WHERE desk_id = ?1 AND pane = ?2 AND feature = ?3",
+            "SELECT words FROM org_reads WHERE org_id = ?1 AND pane = ?2 AND feature = ?3",
             params![desk, pane, feature],
             |r| r.get(0),
         )
@@ -198,8 +175,8 @@ pub fn charge(
     now: i64,
 ) -> Result<(i64, i64)> {
     conn.execute(
-        "INSERT INTO org_reads(desk_id, pane, feature, words, records, since) VALUES (?1, ?2, ?3, ?4, 1, ?5)
-         ON CONFLICT(desk_id, pane, feature) DO UPDATE SET words = words + ?4, records = records + 1",
+        "INSERT INTO org_reads(org_id, pane, feature, words, records, since) VALUES (?1, ?2, ?3, ?4, 1, ?5)
+         ON CONFLICT(org_id, pane, feature) DO UPDATE SET words = words + ?4, records = records + 1",
         params![desk, pane, feature, words, now],
     )?;
     Ok((
@@ -211,7 +188,7 @@ pub fn charge(
 /// What every panel has read on a desk in its run, the latest run first.
 pub fn reads(conn: &Connection, desk: i64) -> Result<Vec<Read>> {
     let mut st = conn.prepare(
-        "SELECT pane, feature, words, records, since FROM org_reads WHERE desk_id = ?1
+        "SELECT pane, feature, words, records, since FROM org_reads WHERE org_id = ?1
          ORDER BY since DESC, feature LIMIT 40",
     )?;
     let rows: Vec<(String, String, i64, i64, i64)> = st

@@ -452,7 +452,12 @@ pub(crate) async fn events(
     State(app): S,
     Query(q): Query<EventsQ>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
-    let rx = app.events.subscribe();
+    // An agent's stream is its presence, not its news: `snyvi mcp` reads
+    // nothing off it (`client::hold_presence`). So it is not subscribed, and
+    // carries the first line and keep-alives only -- with eight sessions
+    // open, every event was serialized eight more times and woke eight
+    // processes, for a sink.
+    let rx = q.agent().is_none().then(|| app.events.subscribe());
     let stop = BroadcastStream::new(app.shutdown.subscribe()).map(|_| None);
     let page = q.page.clone().filter(|p| !p.is_empty() && p.len() <= 64);
     let mark = StreamMark::new(
@@ -468,8 +473,12 @@ pub(crate) async fn events(
     let first = tokio_stream::once(Some(Ok(Event::default()
         .event("update")
         .data(update_json(&app).to_string()))));
+    let news = match rx {
+        Some(rx) => futures_util::future::Either::Left(BroadcastStream::new(rx)),
+        None => futures_util::future::Either::Right(tokio_stream::pending()),
+    };
     let stream = first
-        .chain(BroadcastStream::new(rx).filter_map(move |m| {
+        .chain(news.filter_map(move |m| {
             // Captured so that the mark lives exactly as long as the stream does.
             let _keep = &mark;
             let ev = match m {

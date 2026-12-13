@@ -24,6 +24,14 @@
   else if (state.view === "start") { history.replaceState({ start: true }, "", "/start" + location.hash); showStart(false); }
   else if (state.view === "welcome") { history.replaceState({ welcome: true }, "", "/welcome"); showWelcome(false); }
   else if (state.view === "desk") { history.replaceState({ desk: boot.desk }, "", location.pathname + (location.hash.startsWith("#view=") ? location.hash : "")); showDesk(boot.desk, false); }
+  // snyvi opens on Today of the organization last in (1.77), unless a link
+  // or a notification asked for something: `/` with nothing after it is
+  // neither, and `/?home` asks for Home by name (the benches' walks of Home
+  // do). With no desk yet, showOrg hands on to Home, which asks for one.
+  // A reload of Home, or Back to it, is Home still: its history entry says
+  // so, and a fresh open has none.
+  else if (state.view === "org") showOrg(new URLSearchParams(location.search).get("v"), false, boot.org);
+  else if (state.view === "home" && capability && !location.hash && !location.search && !history.state?.home) { history.replaceState({ home: true }, "", "/"); showOrg("today", false); }
   else if (state.view === "home") { history.replaceState({ home: true }, "", "/"); showHome(false); }
   else if (state.view === "friend") { history.replaceState({ friend: boot.friend }, "", location.pathname); showFriend(boot.friend, false); }
   else { const recent = location.pathname === "/inbox" && location.search === "?recent"; showInbox(false, recent); history.replaceState({ inbox: true }, "", location.pathname === "/" ? "/" : recent ? "/inbox?recent" : "/inbox"); }

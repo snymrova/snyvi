@@ -171,7 +171,7 @@
     palMod.open(palDeps(lk));
   }
   const palDeps = ({ THEMES, slot, previewTheme, setTheme, loadThemes }) => ({ pal, input: $("#palette-input"), list: $("#palette-list"), state, capability, root, esc, rel, mascotHead, browsing, codePre,
-    openDialog, closeDialog, THEMES, slot, previewTheme, setTheme, loadThemes, toggleQuiet, checkUpdates, panel, showHome, showInbox, act, gotoLine, showDesk, showBrowse, showDoc, showConnect, showStart, showWelcome, showSidebars, openHelp, peerCtx, places: deskPlaces, openCorner: () => corner(m => m.open()), desk: () => desk,
+    openDialog, closeDialog, THEMES, slot, previewTheme, setTheme, loadThemes, toggleQuiet, checkUpdates, panel, showHome, showInbox, act, gotoLine, showDesk, showOrg, showBrowse, showDoc, showConnect, showStart, showWelcome, showSidebars, openHelp, peerCtx, places: deskPlaces, openCorner: () => corner(m => m.open()), desk: () => desk,
     voice: () => chunk("voice").then(m => m.sheet(voiceCtx)) });
   /* Voice (1.70) is ui/voice.js, fetched on the first hold of ⌃⌥M or the
    * first Voice… in the palette. It is handed the palette's own pick, so a

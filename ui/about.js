@@ -1103,6 +1103,9 @@ function tourPlay(tb) {
  *  shows them at once. */
 let tourNext = null;
 function tourAhead(i) {
+  // The clip fetched for this step has done its work: let it go, or the
+  // last one stayed buffered for the page's life after the tour ended.
+  if (tourNext) { tourNext.removeAttribute("src"); tourNext.load(); tourNext = null; }
   if (i + 1 >= TOUR.length) return;
   for (const pic of TOUR[i + 1][1]) new Image().src = tourPic(pic, tourDark());
   if (tourCalm()) return;
@@ -1266,6 +1269,10 @@ export function another(made, { esc, tilde, first, mascot }) {
     `<p class="w-root">${esc(tilde(made[0].root))}</p>` +
     `<form class="w-goal" data-w-goal><label for="w-goal-in">What is it, in a sentence? <i>optional</i></label>` +
     `<input id="w-goal-in" maxlength="120" autocomplete="off" placeholder="A book about dog breeds, one chapter per breed">` +
+    // 1.77 (frame new-d): the second question, after the one a person can
+    // always answer. Empty, the desk is in Personal, which takes a name later.
+    `<label for="w-org-in" style="margin-top:14px">Is it part of something bigger? <i>optional</i></label>` +
+    `<input id="w-org-in" maxlength="60" autocomplete="off" placeholder="A business, a club, a family of projects">` +
     `<div class="w-go"><span class="w-fine">Your agent reads this first. You can change it later.</span><button type="submit" class="w-btn">Open its desk →</button></div></form>` +
     `<p class="w-priv">No account. Nothing leaves this machine. Nothing is ever deleted.</p></div>`;
   return `<div class="connect welcome"><h1 class="w-done">✓ ${esc(made.map(d => d.name).join(", "))} ${made.length === 1 ? "has a desk" : "have desks"}.</h1>` +
@@ -1287,6 +1294,10 @@ function firstGoal(c, id) {
     const goal = f.querySelector("input").value.trim();
     f.querySelector("button").disabled = true;
     if (goal) try { await c.deskApi(`/api/desks/${id}/line`, { goal }); } catch (err) { c.toast("Could not keep that sentence", { sub: err }); }
+    // The organization it is part of, made with this desk in it. It opens
+    // the desk all the same: the first loop happens there, not on Today.
+    const org = f.querySelector("#w-org-in").value.trim();
+    if (org) try { await c.deskApi("/api/orgs", { name: org, desks: [id] }); await c.loadDesks(); } catch (err) { c.toast("Could not make the organization", { sub: err }); }
     c.go(id);
   });
   f.querySelector("input").focus();

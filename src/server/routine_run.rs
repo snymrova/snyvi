@@ -62,6 +62,12 @@ const START_S: i64 = 90;
 const EVENT_HOLD_S: i64 = 300;
 /// A five-hour reading older than this is not kept on a run (R12).
 const FRESH_S: i64 = 300;
+/// How long a finished run's session stays open before it is ended (memory
+/// audit 2026-12-13): a Claude session and its MCP servers held 670 MB at
+/// its prompt in the back for as long as the panel lasted -- seen 2.5 hours
+/// after a run that took 18 seconds. Long enough to glance at; answers do
+/// not need it, they start `claude --resume` anew (`Begin::Resume`).
+const END_AFTER_DONE: Duration = Duration::from_secs(120);
 
 /// The last time any hook spoke from each panel, in memory (R9), and
 /// whether one ever has since the daemon started: on a machine whose hook
@@ -790,7 +796,7 @@ async fn process(
 /// What the hook said at a turn's end in a routine's panel: the session's
 /// run is over, with its last line. A turn that failed ends it too.
 pub(crate) fn heard(
-    app: &App,
+    app: &Arc<App>,
     pane: &str,
     stopped: Option<&str>,
     stop: Option<&super::turn_end::StopBody>,
@@ -823,6 +829,32 @@ pub(crate) fn heard(
         routine::five_after(c, r.id, five)
     });
     changed(app, r.desk_id);
+    end_soon(app, &r, app.panes.status(pane).pid);
+}
+
+/// After `END_AFTER_DONE`, stop the finished run's session -- the same
+/// process, if the reader has not taken the panel over (pressed Enter in it
+/// since the run began) and no run of the routine has started since. The
+/// panel keeps its text, as any process that ends does.
+fn end_soon(app: &Arc<App>, r: &Routine, pid: Option<u32>) {
+    let Some(pid) = pid else { return };
+    let (app, id, pane, since) = (app.clone(), r.id, r.pane.clone(), r.running_since);
+    tokio::spawn(async move {
+        tokio::time::sleep(END_AFTER_DONE).await;
+        let again = app.store.clocked(|c, _| routine::get(c, id)).ok().flatten();
+        if again.is_none_or(|r| !r.running.is_empty() || r.pane != pane) {
+            return;
+        }
+        if ends_now(&app.panes.status(&pane), pid, since) {
+            app.panes.get(&pane).stop();
+        }
+    });
+}
+
+/// Whether a finished run's session is still the run's to end: the process
+/// it ran as, and nobody has typed a line into it since the run began.
+fn ends_now(status: &crate::pane::Status, pid: u32, since: i64) -> bool {
+    status.running && status.pid == Some(pid) && status.entered_at <= since
 }
 
 /// The last line a reply said, without its Markdown marks.
@@ -1261,6 +1293,29 @@ mod tests {
     /// The clock and a watch's batch came due in one moment on the 1.63
     /// stage, and the second start stopped the first's panel: one start of
     /// a routine at a time.
+    #[test]
+    fn a_finished_runs_session_is_ended_unless_taken_over_or_replaced() {
+        let st = |running, pid, entered_at| crate::pane::Status {
+            running,
+            pid,
+            entered_at,
+            ..Default::default()
+        };
+        assert!(
+            ends_now(&st(true, Some(7), 100), 7, 100),
+            "the run's own, untouched"
+        );
+        assert!(
+            !ends_now(&st(true, Some(7), 101), 7, 100),
+            "the reader typed into it"
+        );
+        assert!(
+            !ends_now(&st(true, Some(8), 0), 7, 100),
+            "another process now"
+        );
+        assert!(!ends_now(&st(false, None, 0), 7, 100), "already gone");
+    }
+
     #[test]
     fn a_routine_starts_once_at_a_time() {
         let first = Starting::claim(-41).expect("free");

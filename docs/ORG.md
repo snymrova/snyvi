@@ -119,7 +119,20 @@ desk that holds a record. From then a panel started on that desk is
 offered the `org_` tools (`tools/list` asks the daemon, `org/on`) and is
 handed the organization's brief after the desk's at SessionStart. A desk
 whose organization was never opened is told nothing of any of it.
-`SNYVI_ORG` in a panel's environment still lists the tools anywhere.
+Since 1.77 an organization is above desks (`src/org.rs`, `orgs` and
+`org_desks`): every desk is in one, the records folder is the
+organization's own (`<data>/orgs/<id>/`; one carried over from 1.76 keeps
+`<desk>/org`), and every `org_*` table is keyed by the organization. A
+panel is offered the `org_` tools when its desk is in a named organization;
+Personal, until it is named, has Today only. `SNYVI_ORG` is gone. A
+database a 1.77 daemon has opened cannot be read by a 1.76 binary.
+
+Work may name a desk (`src/record/route.rs`): the fact `Desk` on a task, a
+routine or a conversation, set by the reader (`POST
+/api/desks/{id}/org/for`). An agent on another open desk of the
+organization is not handed it and may not take it; a reply whose Send was
+pressed goes to any desk after 15 minutes. A name no open desk has holds
+nothing. Work's Notes are every desk's, each tagged with its desk.
 
 ## The screens (release 2)
 
@@ -269,9 +282,73 @@ names the review in `read`.
 folder stays, opening Organization on the desk brings it back), Features
 (14, the five later ones drawn as later), and All organizations (15).
 
-## An agent's eleven tools
+## Fields (1.78)
 
-`org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`,
+A kind has fields: the facts every record of it should carry (`src/record/fields.rs`).
+The list is a record, `collections/<kind>.md`, one line each (`- Renewal:
+date, decided`); with no file the defaults in code stand. A field is
+**observed** (what happened; an agent's `org_set` writes it at once, logged
+as `set`, undoable) or **decided** (the business's choice; `org_set` leaves
+a one-field proposal, and its yes moves that field alone on the record as
+it is then). Each value's source is a row in `org_fields`, believed only
+while its value matches the file. A desk has a record, `desks/<slug>.md`;
+snyvi fills only its Repo, from the checkout's git config, and agents fill
+the rest (Last release included). A gap may name a `key` and a `field`: the
+field shows "asked" until the reader sets it. The reader sets or confirms a
+field at `POST /api/desks/{id}/org/field`.
+
+Keys are the organization's from 1.78 (`src/org/keys.rs`): at daemon start
+each desk's own key is copied to its organization, read back, then moved.
+One that differs from the organization's stays on its desk, wins there, and
+has "Use for all" in the desk's Keys sheet (`/keys/{name}/share`).
+
+## Numbers (1.78)
+
+A figure is a record, `numbers/<slug>.md` (kind `number`, feature
+`numbers`), with fields Unit, Goal, Plan (a plan figure's key), Source,
+Watch and Pin. Its values are `numbers/<slug>.csv`, `date,value,source,at`,
+only ever added to: the newest line of a date wins, and an undo is a line
+`date,,undo,at` (`src/record/number.rs`). One door, `number::measure`,
+appends, refreshes `org_values` from the file, logs one `measured` line,
+fills the Progress of any goal whose Measure names the figure, and checks
+its watches. Its ways in: `snyvi measure <name> <value> [--date] [--source]`
+or `--csv` (token, `POST /api/org/measure`, the figure made if new), and an
+agent's `org_set numbers/<slug> Value 1234 [on 2026-12-12]` (at propose or
+above, 60 an hour). Undo of a `measured` line appends undo lines, refused
+once the date was measured again.
+
+A watch (`src/record/watch.rs`) is `below goal`, `behind plan`, `falls 20%`,
+`stale 36h`; a dashboard's funnel may carry `watch: weakest`. A crossing is
+a row in `org_crossings`, one line under Watched once per crossing, cleared
+when it holds no more; the brief's NUMBERS block carries at most two from
+the last 14 days, and tells the agent to answer with a proposed task.
+
+A dashboard is a record, `dashboards/<name>.md`: prose with ```panel blocks
+(`src/record/dashboard.rs`). A panel's first line is its kind and what it
+names (`tile`, `line`, `bars`, `funnel`, `table`, `text`), then `title`,
+`plan`, `events`, `days`, `by`, `how`, `watch`. A name that is no figure
+draws the panel as waiting; so does a figure with no value.
+
+A collector is an org routine with fact `Script` (a full path) in place of
+steps (`src/record/script.rs`, `src/server/script_run.rs`). snyvi runs it at
+its When, with no agent, on the routine gate's ground: a cleared
+environment, only the org keys whose names appear in the script or the
+files beside it, `SNYVI_STATE`, `SNYVI_ORG`, `SNYVI_ROUTINE`, its own
+process group, 5 minutes, 4 KB of output read. It runs only as the reader
+allowed it (blake3 of the file, `act: allow`); a changed or missing file is
+held once and waits. Its last line is the run's line under Watched; three
+failures in a row go to Handed back.
+
+The page: Organization → Numbers (`ui/org-num.js`, lazy): every figure, and
+each dashboard as a tab; every number is a button that says its source and
+age. Pinned figures are a row of fixed height on Today, there only when one
+is pinned; a new value counts up once and its line draws its last point,
+both still under `prefers-reduced-motion`. `GET /api/desks/{id}/org/numbers`
+(capability) serves it.
+
+## An agent's twelve tools
+
+`org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`,
 `org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
 first lines, the levels, counts, what the reader answered since the agent
 last asked (told once), what waits on them, and what it was not shown.

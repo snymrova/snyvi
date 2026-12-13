@@ -24,7 +24,9 @@ mod api_media;
 mod api_news;
 mod api_org;
 mod api_org_agent;
+mod api_org_num;
 mod api_org_run;
+mod api_orgs;
 mod api_page;
 mod api_peer;
 mod api_restore;
@@ -45,6 +47,7 @@ mod routine_gate;
 mod routine_offer;
 mod routine_run;
 mod routine_watch;
+mod script_run;
 #[cfg(test)]
 mod tests;
 mod turn_end;
@@ -66,7 +69,9 @@ use api_media::*;
 use api_news::*;
 use api_org::*;
 use api_org_agent::*;
+use api_org_num::*;
 use api_org_run::*;
+use api_orgs::*;
 use api_page::*;
 use api_peer::*;
 use api_restore::*;
@@ -711,6 +716,7 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/desks/{id}/org/gaps/{gap}", post(org_gap))
         .route("/api/desks/{id}/org/log/{line}/undo", post(org_undo))
         .route("/api/desks/{id}/org/task", post(org_task))
+        .route("/api/desks/{id}/org/for", post(org_for))
         .route("/api/desks/{id}/org/talk", post(org_talk))
         .route("/api/desks/{id}/org/out", post(org_out))
         .route("/api/desks/{id}/org/replay", get(org_replay))
@@ -722,6 +728,8 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/panes/{id}/org/changed", get(pane_org_changed))
         .route("/api/panes/{id}/org/propose", post(pane_org_propose))
         .route("/api/panes/{id}/org/gap", post(pane_org_gap))
+        .route("/api/panes/{id}/org/set", post(pane_org_set))
+        .route("/api/desks/{id}/org/field", post(org_field))
         .route("/api/panes/{id}/org/task", post(pane_org_task))
         .route("/api/panes/{id}/org/reply", post(pane_org_reply))
         .route("/api/panes/{id}/org/send", post(pane_org_send))
@@ -730,8 +738,20 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/desks/{id}/org/routine", post(org_routine))
         .route("/api/desks/{id}/org/leave", post(org_leave))
         .route("/api/org/all", get(org_all))
+        // 1.78: Numbers (`api_org_num`): the window's, and a collector's on the token.
+        .route("/api/desks/{id}/org/numbers", get(org_numbers))
+        .route("/api/org/measure", post(org_measure))
         .route("/api/panes/{id}/org/routine", post(pane_org_routine))
         .route("/api/panes/{id}/org/review", post(pane_org_review))
+        // 1.77: organizations above desks (`api_orgs`), the reader's alone.
+        .route("/org/{id}", get(shell_org))
+        .route("/api/orgs", get(orgs).post(make_org))
+        .route("/api/orgs/{id}", post(set_org))
+        .route("/api/orgs/{id}/desks", post(move_desk))
+        .route("/api/orgs/{id}/remove", post(remove_org))
+        .route("/api/orgs/{id}/keys", post(add_org_key))
+        .route("/api/orgs/{id}/keys/{name}/remove", post(remove_org_key))
+        .route("/api/desks/{id}/keys/{name}/share", post(share_desk_key))
 }
 
 /// Claude accounts (`api_accounts`): the list, adding one with its token,
@@ -985,6 +1005,7 @@ fn spawn_runners(app: &Arc<App>) {
     crate::watch::spawn_ui_watcher(app.clone());
     widget_run::spawn(app.clone());
     routine_run::spawn(app.clone());
+    script_run::spawn(app.clone());
     routine_watch::spawn(app.clone());
 }
 
@@ -1238,6 +1259,27 @@ async fn whats_new_at_start(app: &Arc<App>, applied_before: Option<String>) {
             whats_new::told(&running, from.as_ref(), &entries, doc, now)
         }
     };
+    // 1.77: an organization's records in a folder inside a git repository
+    // (one carried over from 1.76, or one the reader picked) stay out of its
+    // commits: the folder is in that repository's own exclude file.
+    let _ = app.store.clocked(|c, _| crate::org::exclude_all(c));
+    // 1.78: a key a desk held of its own is its organization's from here on.
+    // Once, before a panel can start: the value is moved and read back
+    // before the name is, and what cannot move stays where it was.
+    {
+        let app = app.clone();
+        let moved =
+            tokio::task::spawn_blocking(move || crate::org::move_keys(&app.store, &app.secrets))
+                .await;
+        if let Ok(Ok(m)) = moved {
+            if m.moved + m.differ + m.failed > 0 {
+                eprintln!(
+                    "snyvi: {} desk keys are their organization's now; {} differ from it and {} could not be read, and stay on their desks",
+                    m.moved, m.differ, m.failed
+                );
+            }
+        }
+    }
     let skill = tokio::task::spawn_blocking(crate::setup::sync_skill).await;
     if let Ok(Ok(Some(dir))) = skill {
         eprintln!(

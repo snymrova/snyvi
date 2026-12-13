@@ -227,6 +227,7 @@ const TOOLS: &[(&str, Tool)] = &[
     ("org_read", Session::org_read),
     ("org_changed", Session::org_changed),
     ("org_propose", Session::org_propose),
+    ("org_set", Session::org_set),
     ("org_gap", Session::org_gap),
     // 1.74: Work (`record::task`).
     ("org_task", Session::org_task),
@@ -289,14 +290,6 @@ pub fn run(paths: Paths) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether the organization's tools are listed whatever the desk:
-/// `SNYVI_ORG` set to anything but nothing or 0, in the environment a panel
-/// hands its programs. Without it they are listed where the desk has an
-/// organization (1.73, `tools/list`).
-pub(crate) fn org_on() -> bool {
-    std::env::var("SNYVI_ORG").is_ok_and(|v| !v.is_empty() && v != "0")
-}
-
 /// What `tools/list` offers: the two any agent has, and in a panel the
 /// desk's. `offer_document` only for a reader with a friend to offer to --
 /// an agent shown a tool it can never use tries it -- and when the daemon
@@ -319,11 +312,8 @@ fn tools(panel: bool, friends: Option<bool>) -> Vec<Value> {
             .filter(|t| !taken(t))
             .filter(|t| !merged::AWAY.iter().any(|n| t["name"] == *n));
         tools.extend(rest);
-        // 1.71: the organization's records, by the setting; 1.73 lists
-        // them by the desk too, where the list is answered.
-        if org_on() {
-            tools.extend(org::specs());
-        }
+        // The organization's tools are added where the list is answered
+        // (`tools/list`), by what the daemon says of the panel's desk.
     }
     tools
 }
@@ -470,12 +460,15 @@ impl Session {
                 // tool would be listed.
                 let friends = self.pane.as_ref().and_then(|_| client::has_friends());
                 let mut listed = tools(self.pane.is_some(), friends);
-                // 1.73: the organization's tools, in a panel whose desk has
-                // one. The daemon says; a setting lists them anywhere.
+                // 1.73: the organization's tools, where the daemon says so.
+                // 1.77: that is a panel whose desk is in an organization the
+                // reader named; a desk still in Personal lists none, so its
+                // agents carry no tools they cannot use. The `SNYVI_ORG`
+                // setting that listed them anywhere is gone.
                 let has_org = self.pane.as_deref().is_some_and(|p| {
                     client::pane_org(&self.paths, p, "on").is_ok_and(|v| v["on"] == true)
                 });
-                if !org_on() && has_org {
+                if has_org {
                     listed.extend(org::specs());
                 }
                 Ok(json!({ "tools": listed }))

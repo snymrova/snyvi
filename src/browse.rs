@@ -21,6 +21,12 @@ use std::time::{Duration, Instant};
 const MAX_RENDER_BYTES: u64 = 8 * 1024 * 1024;
 /// Rendered pages held in memory across the whole browser.
 const CACHE_ENTRIES: usize = 48;
+/// And at most this much of them, oldest out first (memory audit
+/// 2026-12-13): by count alone, 48 highlighted pages of up to 8 MB of source
+/// each could hold hundreds of MB.
+const CACHE_BYTES: usize = 8 << 20;
+/// A page bigger than this is rendered again on a revisit rather than kept.
+const CACHE_ONE_AT_MOST: usize = 1 << 20;
 /// Entries scanned for quick-open, and how long that scan is reused.
 const FIND_CAP: usize = 40_000;
 const FIND_TTL: Duration = Duration::from_secs(20);
@@ -460,12 +466,11 @@ impl Browser {
         ))
         .into_owned();
 
-        let mut cache = self.cache.lock().unwrap();
-        if cache.len() >= CACHE_ENTRIES {
-            cache.remove(0);
+        if html.len() <= CACHE_ONE_AT_MOST {
+            let mut cache = self.cache.lock().unwrap();
+            cache.push((key, html.clone()));
+            keep_within(&mut cache);
         }
-        cache.push((key, html.clone()));
-        drop(cache);
 
         Ok(view(kind.as_str(), lang, html))
     }
@@ -602,10 +607,32 @@ pub(crate) fn urlencode(s: &str) -> String {
         .collect()
 }
 
+/// Drop the oldest rendered pages until the cache is within its count and
+/// its bytes.
+fn keep_within(cache: &mut Vec<(String, String)>) {
+    let mut bytes: usize = cache.iter().map(|(_, h)| h.len()).sum();
+    while cache.len() > CACHE_ENTRIES || (bytes > CACHE_BYTES && cache.len() > 1) {
+        bytes -= cache.remove(0).1.len();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::tempdir::Dir;
+
+    #[test]
+    fn the_render_cache_keeps_within_its_bytes_and_its_count() {
+        let page = |n: usize| (format!("k{n}"), "x".repeat(CACHE_ONE_AT_MOST));
+        let mut cache: Vec<(String, String)> = (0..12).map(page).collect();
+        keep_within(&mut cache);
+        assert_eq!(cache.len(), CACHE_BYTES / CACHE_ONE_AT_MOST);
+        assert_eq!(cache[0].0, "k4", "the oldest went first");
+        let mut small: Vec<(String, String)> =
+            (0..60).map(|n| (format!("s{n}"), "x".into())).collect();
+        keep_within(&mut small);
+        assert_eq!(small.len(), CACHE_ENTRIES);
+    }
 
     fn fixture() -> (Browser, Dir) {
         let d = Dir::new("snyvi-browse");

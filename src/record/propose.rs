@@ -42,6 +42,12 @@ pub struct Proposal {
     /// The facts it would set; none when it leaves them as they are.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub facts: Option<Vec<(String, String)>>,
+    /// 1.78: the one field this sets (`fields::set`); empty for a record whole.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub field: String,
+    /// What the agent read the field's value in.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source: String,
 }
 
 /// What came of a `propose`.
@@ -88,7 +94,7 @@ pub fn propose(
     if run::paused(conn, desk)? > 0 {
         // Said in the log, so the reader sees on resume what was turned away.
         let turned: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND act = 'refused' AND at > ?2",
+            "SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND act = 'refused' AND at > ?2",
             params![desk, now - 3600],
             |r| r.get(0),
         )?;
@@ -133,7 +139,7 @@ pub fn propose(
     }
     if may == access::Level::Do && !from.wait && !switched {
         let wrote: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM org_log WHERE desk_id = ?1 AND who = 'agent' AND act = 'wrote' AND at > ?2",
+            "SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND who = 'agent' AND act = 'wrote' AND at > ?2",
             params![desk, now - 3600],
             |r| r.get(0),
         )?;
@@ -162,7 +168,7 @@ pub fn propose(
         }
     }
     let waiting: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM org_proposals WHERE desk_id = ?1 AND answered_at = 0",
+        "SELECT COUNT(*) FROM org_proposals WHERE org_id = ?1 AND answered_at = 0",
         params![desk],
         |r| r.get(0),
     )?;
@@ -209,7 +215,7 @@ fn keep(
         .collect();
     let at = if answer.is_empty() { 0 } else { now };
     conn.execute(
-        "INSERT INTO org_proposals(desk_id, key, kind, title, state, body, why, read, by, pane, created_at,
+        "INSERT INTO org_proposals(org_id, key, kind, title, state, body, why, read, by, pane, created_at,
            facts, answered_at, answer, told_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?13)",
         params![
@@ -250,7 +256,7 @@ pub struct Came {
 pub fn came_of(conn: &Connection, desk: i64, key: &str) -> Result<Vec<Came>> {
     let mut st = conn.prepare(
         "SELECT p.id, p.key, p.kind, p.title, p.why, p.by, p.answer FROM org_proposals p, json_each(p.read) j
-         WHERE p.desk_id = ?1 AND j.value = ?2 ORDER BY p.id LIMIT 200",
+         WHERE p.org_id = ?1 AND j.value = ?2 ORDER BY p.id LIMIT 200",
     )?;
     let rows = st.query_map(params![desk, key], |r| {
         Ok(Came {
@@ -270,9 +276,9 @@ pub fn came_of(conn: &Connection, desk: i64, key: &str) -> Result<Vec<Came>> {
 pub fn unfiled(conn: &Connection, desk: i64, limit: usize) -> Result<Vec<(String, String)>> {
     let mut st = conn.prepare(
         "SELECT r.key, r.title FROM org_records r
-         WHERE r.desk_id = ?1 AND r.kind = 'paste' AND r.removed_at = 0
+         WHERE r.org_id = ?1 AND r.kind = 'paste' AND r.removed_at = 0
            AND NOT EXISTS (SELECT 1 FROM org_proposals p, json_each(p.read) j
-                           WHERE p.desk_id = r.desk_id AND j.value = r.key)
+                           WHERE p.org_id = r.org_id AND j.value = r.key)
          ORDER BY r.id LIMIT ?2",
     )?;
     let rows = st.query_map(params![desk, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -283,9 +289,9 @@ pub fn unfiled(conn: &Connection, desk: i64, limit: usize) -> Result<Vec<(String
 pub fn waiting(conn: &Connection, desk: i64) -> Result<Vec<Proposal>> {
     let mut st = conn.prepare(
         "SELECT p.id, p.key, p.kind, p.title, p.state, p.body, p.why, p.read, p.by, p.created_at,
-                NOT EXISTS (SELECT 1 FROM org_records r WHERE r.desk_id = p.desk_id AND r.key = p.key AND r.removed_at = 0),
-                p.facts
-         FROM org_proposals p WHERE p.desk_id = ?1 AND p.answered_at = 0 ORDER BY p.id",
+                NOT EXISTS (SELECT 1 FROM org_records r WHERE r.org_id = p.org_id AND r.key = p.key AND r.removed_at = 0),
+                p.facts, p.field, p.source
+         FROM org_proposals p WHERE p.org_id = ?1 AND p.answered_at = 0 ORDER BY p.id",
     )?;
     let rows = st.query_map(params![desk], |r| {
         Ok(Proposal {
@@ -303,6 +309,8 @@ pub fn waiting(conn: &Connection, desk: i64) -> Result<Vec<Proposal>> {
             facts: r
                 .get::<_, Option<String>>(11)?
                 .and_then(|f| serde_json::from_str(&f).ok()),
+            field: r.get(12)?,
+            source: r.get(13)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -341,7 +349,7 @@ pub fn answer_with(
     let row = conn
         .query_row(
             "SELECT kind, key, title, state, body, why, by, facts FROM org_proposals
-             WHERE id = ?1 AND desk_id = ?2 AND answered_at = 0",
+             WHERE id = ?1 AND org_id = ?2 AND answered_at = 0",
             params![id, desk],
             |r| {
                 Ok((
@@ -371,20 +379,34 @@ pub fn answer_with(
     if changed && kind == "handbook" {
         if let Some(line) = body.lines().rev().find_map(|l| l.trim().strip_prefix("- ")) {
             conn.execute(
-                "UPDATE org_rules SET line = ?3 WHERE desk_id = ?1 AND proposal = ?2",
+                "UPDATE org_rules SET line = ?3 WHERE org_id = ?1 AND proposal = ?2",
                 params![desk, id, one_line(line, 400)],
             )?;
         }
     }
     let written = if yes {
-        let d = Draft {
-            kind,
-            slug: key.rsplit('/').next().unwrap_or("").to_string(),
-            title: title.clone(),
-            state,
-            body,
-            facts: facts.and_then(|f| serde_json::from_str(&f).ok()),
+        // 1.78: a proposal that is one field's sets that field on the record
+        // as it is now, and says where the value came from.
+        let one = fields::one_field(conn, root, desk, id, &key, facts.as_deref())?;
+        let d = match &one {
+            Some((d, ..)) => d.clone(),
+            None => Draft {
+                kind,
+                slug: key.rsplit('/').next().unwrap_or("").to_string(),
+                title: title.clone(),
+                state,
+                body,
+                facts: facts.and_then(|f| serde_json::from_str(&f).ok()),
+            },
         };
+        if let Some((_, field, value, source)) = &one {
+            let src = fields::Source {
+                by: &by,
+                source,
+                confirmed: true,
+            };
+            fields::note(conn, desk, &key, (field, value), &src, now)?;
+        }
         // The record is the agent's words and the reader's yes: the row
         // names the agent, and the log names both.
         let w = write(conn, root, desk, &d, &by, now)?;
@@ -451,7 +473,7 @@ pub fn told(conn: &Connection, desk: i64, mark: Option<i64>) -> Result<Vec<Answe
     let out: Vec<Answer> = {
         let mut st = conn.prepare(
             "SELECT id, key, answer, said FROM org_proposals
-             WHERE desk_id = ?1 AND answered_at > 0 AND told_at = 0 ORDER BY answered_at LIMIT 20",
+             WHERE org_id = ?1 AND answered_at > 0 AND told_at = 0 ORDER BY answered_at LIMIT 20",
         )?;
         let rows = st.query_map(params![desk], |r| {
             Ok(Answer {
@@ -507,7 +529,7 @@ pub fn earned(conn: &Connection, desk: i64, now: i64) -> Result<Vec<Earned>> {
     {
         let mut st = conn.prepare(
             "SELECT kind, answer, changed, COUNT(*) FROM org_proposals
-             WHERE desk_id = ?1 AND answered_at > ?2 GROUP BY kind, answer, changed",
+             WHERE org_id = ?1 AND answered_at > ?2 GROUP BY kind, answer, changed",
         )?;
         for r in st.query_map(params![desk, since], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
@@ -519,7 +541,7 @@ pub fn earned(conn: &Connection, desk: i64, now: i64) -> Result<Vec<Earned>> {
     {
         let mut st = conn.prepare(
             "SELECT p.kind, COUNT(*) FROM org_log l JOIN org_proposals p ON p.id = l.proposal
-             WHERE l.desk_id = ?1 AND l.undone_at > 0 AND l.at > ?2 AND p.answer = 'do' GROUP BY p.kind",
+             WHERE l.org_id = ?1 AND l.undone_at > 0 AND l.at > ?2 AND p.answer = 'do' GROUP BY p.kind",
         )?;
         for r in st.query_map(params![desk, since], |r| Ok((r.get(0)?, r.get(1)?)))? {
             undone.push(r?);
@@ -593,7 +615,7 @@ pub fn replay(
         "SELECT p.id, p.key, p.kind, p.title, p.why, p.by, p.answered_at, p.answer, p.changed, p.said,
                 EXISTS (SELECT 1 FROM org_log l WHERE l.proposal = p.id AND l.undone_at > 0)
          FROM org_proposals p
-         WHERE p.desk_id = ? AND p.answer IN ('yes', 'no') AND p.kind IN ({marks})
+         WHERE p.org_id = ? AND p.answer IN ('yes', 'no') AND p.kind IN ({marks})
          ORDER BY p.answered_at DESC, p.id DESC LIMIT ? OFFSET ?"
     ))?;
     let mut args: Vec<rusqlite::types::Value> = vec![desk.into()];

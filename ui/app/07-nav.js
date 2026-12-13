@@ -2,7 +2,7 @@
  * one function scope (src/strip.rs `source`); SNYVI_UI_DIR serves the same join. */
   // ---------- navigation ----------
   document.addEventListener("click", e => {
-    const a = e.target.closest("a[data-id], a[data-browse], a[data-desk], [data-nav]");
+    const a = e.target.closest("a[data-id], a[data-browse], a[data-desk], a[data-org], [data-nav]");
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
     e.preventDefault();
     if (a.dataset.nav === "inbox") showInbox(true, a.getAttribute("href") === "/inbox?recent");
@@ -11,6 +11,7 @@
     else if (a.dataset.nav === "start") showStart(true, a.hash || "");
     else if (a.dataset.nav === "welcome") showWelcome(true);
     else if (a.dataset.nav === "desks") showDesk(null, true);
+    else if (a.dataset.org) showOrg(a.dataset.org, true, +a.dataset.oid || 0);
     else if (a.dataset.browse !== undefined) showBrowse(a.dataset.browse, a.dataset.path, true);
     else if (a.dataset.desk !== undefined) showDesk(+a.dataset.desk, true, +a.dataset.slot || 0, +a.dataset.grp || 0);
     else showDoc(a.dataset.id, true);
@@ -144,6 +145,9 @@
     if (location.pathname === "/inbox") return showInbox(false, location.search === "?recent");
     const f = location.pathname.match(/^\/friend\/(\d+)$/);
     if (f) return showFriend(+f[1], false);
+    // A section of an organization (1.77): a place, like any other.
+    const o = location.pathname.match(/^\/org\/(\d+)$/);
+    if (o) return showOrg(new URLSearchParams(location.search).get("v"), false, +o[1]);
     showHome(false);
   });
 
