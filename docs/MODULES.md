@@ -100,6 +100,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/desk.rs` | 2935 | **over.** desks, panes rows, panes_closed, desk_notes, desk_keys names, the brief's data; shared ops the UI and the agent path both call |
 | `src/desk/groups.rs` | 560 | 1.57: a desk's tabs, which the code calls groups: `desk_groups`, the `panes` rebuild for `UNIQUE(desk_id, grp, slot)`, the first tab's split, close and restore, a panel to another tab (#217) |
 | `src/pane.rs` | 2175 | a PTY and the process on it; `SNYVI_SESSION` and key values into the env |
+| `src/pane/idle.rs` | 50 | a pane with no process, no page watching and nothing unsaved, let go of after 10 quiet minutes; `get` reads it back from disk |
 | `src/screen.rs` | 1995 | vte → cells → frames the page paints |
 | `src/prompt.rs` | 571 | snyvi's own shell prompt |
 | `src/routine.rs` | 1187 | routines (1.50): the table, a line read as one, Save, Start, the acts, what is due, a run's start and end, History with a day's quiet runs folded |

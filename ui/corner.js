@@ -1581,7 +1581,7 @@ function chimeOn() {
 /** Made here rather than loaded: quiet, short, and only with its switch on.
  *  A page may sound only after the reader has clicked in it; before that the
  *  card still rises, silently. */
-let audio = null;
+let audio = null, hush = 0;
 function chime() {
   if (!chimeOn()) return;
   try {
@@ -1597,5 +1597,8 @@ function chime() {
       o.connect(g).connect(audio.destination);
       o.start(t + at); o.stop(t + at + 0.24);
     }
+    // Asleep once it has sounded, as voice's is between takes.
+    clearTimeout(hush);
+    hush = setTimeout(() => audio.suspend().catch(() => {}), 600);
   } catch {}
 }

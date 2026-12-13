@@ -1103,6 +1103,9 @@ function tourPlay(tb) {
  *  shows them at once. */
 let tourNext = null;
 function tourAhead(i) {
+  // The clip fetched for this step has done its work: let it go, or the
+  // last one stayed buffered for the page's life after the tour ended.
+  if (tourNext) { tourNext.removeAttribute("src"); tourNext.load(); tourNext = null; }
   if (i + 1 >= TOUR.length) return;
   for (const pic of TOUR[i + 1][1]) new Image().src = tourPic(pic, tourDark());
   if (tourCalm()) return;

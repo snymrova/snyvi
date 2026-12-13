@@ -1265,6 +1265,10 @@ function forgetNotes() {
   forgetFiled();
   noteList = []; notesAt = null; notesGet = null; noteField = null; noteDraft = ""; noteCaret = 0; cleared = null; notesAll = false; notesDone = false; agedOpen = false; notesKept.clear(); rtField = null;
   clearTimeout(imgTimer); pending = []; imgGone = null; closeLightbox();
+  // The pictures' blobs go with the list: an object URL holds its picture
+  // until it is revoked, and each one shown stayed for the page's life.
+  for (const u of imgUrls.values()) if (typeof u === "string") URL.revokeObjectURL(u);
+  imgUrls.clear();
 }
 
 /** This desk's list. Asked for once, unless a write says to look again. */
