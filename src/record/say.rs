@@ -65,7 +65,7 @@ pub fn hits(q: &str, hits: &[Hit], hidden: &[&str]) -> String {
 
 /// One kind's records, a line each, newest change first: `total` there are,
 /// `rows` shown.
-pub fn index(k: &Kind, total: i64, rows: &[Record], now: i64) -> String {
+pub fn index(k: &Kind, total: i64, rows: &[Record], figures: &[number::Figure], now: i64) -> String {
     let name = if k.plural.is_empty() {
         k.name
     } else {
@@ -83,6 +83,11 @@ pub fn index(k: &Kind, total: i64, rows: &[Record], now: i64) -> String {
         ));
     }
     for r in rows {
+        if let Some(f) = figures.iter().find(|f| f.key == r.key) {
+            out.push_str(&number::say_line(f, now));
+            out.push('\n');
+            continue;
+        }
         let facts: Vec<String> = r
             .facts
             .iter()
@@ -125,6 +130,17 @@ pub fn whole(w: &Whole, now: i64) -> String {
     }
     out.push_str(&format!("\n\n{}", w.body));
     out
+}
+
+/// 1.78: what a figure or a dashboard adds under its text: a figure's line
+/// and its last values, a dashboard's panels with each figure's line.
+/// Empty for every other kind.
+pub fn numbers(conn: &Connection, root: &str, org: i64, w: &Whole, now: i64) -> Result<String> {
+    match w.record.kind.as_str() {
+        "number" => number::say(conn, org, &w.record, now),
+        "dashboard" => dashboard::say(conn, root, org, &w.body, now),
+        _ => Ok(String::new()),
+    }
 }
 
 /// What changed, newest first.

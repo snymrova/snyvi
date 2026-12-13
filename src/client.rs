@@ -1269,6 +1269,49 @@ pub fn routine_wake(
     }
 }
 
+/// `snyvi measure` (1.78): values for a figure of a named organization.
+/// What was added, in a line.
+pub fn measure(
+    paths: &Paths,
+    org: &str,
+    cwd: &str,
+    name: &str,
+    values: &[(String, f64)],
+    source: &str,
+    by: &str,
+) -> Result<String> {
+    ensure_daemon()?;
+    let (status, j) = post(
+        paths,
+        "/api/org/measure",
+        serde_json::json!({ "org": org, "cwd": cwd, "key": name, "values": values, "source": source, "by": by }),
+        Duration::from_secs(30),
+    )?;
+    match status {
+        200 => {
+            let m = &j["measured"];
+            let at = j["org"].as_str().unwrap_or("the organization");
+            let latest = m["latest"]["value"]
+                .as_f64()
+                .map(|v| format!(", newest {} on {}", crate::record::number::fmt(v), m["latest"]["date"].as_str().unwrap_or("")))
+                .unwrap_or_default();
+            let made = if m["made"].as_bool() == Some(true) { " (made)" } else { "" };
+            let mut line = format!(
+                "{} in {at}{made}: {} added{latest}",
+                m["key"].as_str().unwrap_or(name),
+                m["n"].as_u64().unwrap_or(0)
+            );
+            for c in m["crossed"].as_array().into_iter().flatten() {
+                line.push_str(&format!("\ncrossed: {}", c.as_str().unwrap_or("")));
+            }
+            Ok(line)
+        }
+        401 => bail!("the daemon refused the token; is this the same user it runs as?"),
+        404 if j["error"].is_null() => bail!("this daemon is older than `snyvi measure`; run `snyvi restart`"),
+        _ => bail!("{}", j["error"].as_str().unwrap_or("the daemon said no")),
+    }
+}
+
 /// An agent's routine, made or updated in one call: `offer_routine` (1.66).
 pub fn offer_routine(paths: &Paths, pane: &str, body: Value) -> Result<(u16, Value)> {
     let mut resp = pane_post(paths, &format!("{pane}/routine"), body)?;

@@ -185,7 +185,8 @@ const OLD_1_71: &str = "DROP TABLE org_records; DROP TABLE org_links; DROP TABLE
   DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;
   DROP TABLE org_state; DROP TABLE org_gaps; DROP TABLE org_reads; DROP TABLE org_out;
   DROP TABLE org_next; DROP TABLE org_runs; DROP TABLE org_used; DROP TABLE org_rules;
-  DROP TABLE orgs; DROP TABLE org_desks; DROP TABLE org_fields;";
+  DROP TABLE orgs; DROP TABLE org_desks; DROP TABLE org_fields;
+  DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;";
 
 /// 1.67's steps, taken back (step 41, `desk::line::COLUMNS_1_67`): a desk's
 /// goal, and a note's place in the queue, its done-when, claim and worktree;
@@ -2372,6 +2373,7 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
 /// keyed by the desk again, and no desk tag.
 /// What step 49 (1.78, `record::fields`) added, taken away again.
 const OLD_1_77: &str = "DROP TABLE org_fields;
+  DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;
   ALTER TABLE org_proposals DROP COLUMN field; ALTER TABLE org_proposals DROP COLUMN source;
   ALTER TABLE org_gaps DROP COLUMN about; ALTER TABLE org_gaps DROP COLUMN field;";
 

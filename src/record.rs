@@ -36,9 +36,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod access;
+pub mod dashboard;
 pub mod fields;
 pub mod gap;
 pub mod log;
+pub mod number;
 pub mod out;
 pub mod propose;
 pub mod review;
@@ -46,12 +48,16 @@ pub mod route;
 pub mod routine;
 pub mod run;
 pub mod say;
+pub mod script;
 pub mod talk;
 pub mod task;
 pub mod undo;
+pub mod watch;
 
 #[cfg(test)]
 mod run_tests;
+#[cfg(test)]
+mod number_tests;
 #[cfg(test)]
 mod talk_tests;
 #[cfg(test)]
@@ -249,7 +255,8 @@ pub fn clear(conn: &Connection) -> Result<()> {
         "DELETE FROM org_fts; DELETE FROM org_links; DELETE FROM org_records; DELETE FROM org_access;
          DELETE FROM org_log; DELETE FROM org_proposals; DELETE FROM org_state; DELETE FROM org_gaps;
          DELETE FROM org_reads; DELETE FROM org_out; DELETE FROM org_next; DELETE FROM org_runs;
-         DELETE FROM org_used; DELETE FROM org_rules; DELETE FROM org_fields;",
+         DELETE FROM org_used; DELETE FROM org_rules; DELETE FROM org_fields;
+         DELETE FROM org_values; DELETE FROM org_value_files; DELETE FROM org_crossings; DELETE FROM org_scripts;",
     )?;
     Ok(())
 }
@@ -399,6 +406,23 @@ pub const KINDS: &[Kind] = &[
         feature: "about",
         dir: "desks",
         plural: "",
+        agent: true,
+    },
+    // 1.78: a figure the business watches (`record::number`): its values
+    // are a file beside it, only ever added to.
+    Kind {
+        name: "number",
+        feature: "numbers",
+        dir: "numbers",
+        plural: "figures",
+        agent: true,
+    },
+    // 1.78: figures drawn as panels between prose (`record::dashboard`).
+    Kind {
+        name: "dashboard",
+        feature: "numbers",
+        dir: "dashboards",
+        plural: "dashboards",
         agent: true,
     },
 ];
@@ -937,6 +961,8 @@ pub fn reindex(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<usi
         )?;
         changed += 1;
     }
+    // 1.78: a figure's values are a file beside it.
+    number::reindex_values(conn, root, desk)?;
     Ok(changed)
 }
 
@@ -1365,6 +1391,14 @@ fn brief_at(
             out.push_str(&format!(
                 "\nCORRECTIONS\nThe user changed {fixes} replies before sending. org_review week shows each as drafted and as sent; two of one kind make one handbook line (org_review rule).\n"
             ));
+        }
+    }
+    if may("numbers") >= access::Level::Read {
+        let at = told.unwrap_or_else(crate::store::now);
+        watch::check(conn, root, desk, at)?;
+        if let Some(lines) = watch::brief(conn, desk, at)? {
+            out.push('\n');
+            out.push_str(&lines);
         }
     }
     let waiting = propose::waiting(conn, desk)?.len();

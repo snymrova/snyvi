@@ -25,8 +25,8 @@
     if (!o) return ["", ""];
     const on = state.view === "org" ? state.orgView : "", a = (v, n, k, act = on === v) => `<a href="/org/${o.id}?v=${v}" data-org="${v}"class="s-row${act ? ' active" aria-current="page' : ""}">${n}${k ? `<span class="k">${k}</span>` : ""}</a>`;
     const row = (v, n, k) => `<li class="t-org">${a(v, n, k)}</li>`;
-    return [`<ul class="t-orgs"><li class="t-org"><button type="button" class="s-row" data-orgs aria-haspopup="menu" data-tip="Organizations">${esc(o.name)} ▾</button></li>${row("today", "Today", o.waiting ? `${o.waiting} yours` : "")}${o.personal ? "" : row("work", "Work") + row("conversations", "Conversations") + `<li class="t-org t-3">${a("people", "People")}${a("knowledge", "Knowledge")}${a("about", "About")}</li>`}</ul>`,
-      o.personal ? "" : `<ul class="t-orgs"><li class="t-org">${a("routines", "Settings", "", !!on && !/^(today|work|conv|people|know|about)/.test(on))}</li></ul>`];
+    return [`<ul class="t-orgs"><li class="t-org"><button type="button" class="s-row" data-orgs aria-haspopup="menu" data-tip="Organizations">${esc(o.name)} ▾</button></li>${row("today", "Today", o.waiting ? `${o.waiting} yours` : "")}${o.personal ? "" : row("work", "Work") + row("conversations", "Conversations") + row("numbers", "Numbers") + `<li class="t-org t-3">${a("people", "People")}${a("knowledge", "Knowledge")}${a("about", "About")}</li>`}</ul>`,
+      o.personal ? "" : `<ul class="t-orgs"><li class="t-org">${a("routines", "Settings", "", !!on && !/^(today|work|conv|num|people|know|about)/.test(on))}</li></ul>`];
   }
   /** A section of the organization, in the middle of the window: a place
    *  like a document or a desk, with the right side folded (no desk is on

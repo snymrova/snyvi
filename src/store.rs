@@ -604,6 +604,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (47, crate::record::SCHEMA_1_76), // 1.76: routines' runs, skills used, learned rules
     (48, crate::org::SCHEMA_1_77), // 1.77: organizations above desks, the org tables keyed by them
     (49, crate::record::fields::SCHEMA_1_78), // 1.78: where a field's value came from; a proposal or a gap that is one field's
+    (50, crate::record::number::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
 ];
 
 /// 1.23's column, named so the old-database tests can take it away again.

@@ -23,7 +23,7 @@ what you are not shown. About 300 words. Everything past it is a call away: org_
 const FIND: &str = "Search the organization's records (people, knowledge pages, About) by words, or pass `kind` alone for that \
 kind's index. Answers one line a record: its key, title, state and the words around the match. Read the ones \
 you need with org_read; do not answer from the line alone. A feature you have no access to is named as not \
-read: say so instead of guessing.";
+read: say so instead of guessing. `kind: number` lists every figure with its value, goal, state, source and age.";
 
 const READ: &str = "Read one record whole by its key (about, people/meera-shah, knowledge/night-routine): its facts, its text, \
 the records it links to and the ones that link to it. Its words count toward the feature's budget for this \
@@ -42,7 +42,8 @@ const SET: &str = "Set one field of one record from something you read. org_read
 whether each is observed (what happened: a last talk, a release; written now and logged) or decided (the \
 business's own choice: a plan, an owner; it waits for the user's yes). `source` is what you read it in: a \
 record's key, a file, a commit, an address. Never set a field you did not read; with nothing to read, org_gap \
-with the record's `key` and the `field`. A date is 2026-12-31.";
+with the record's `key` and the `field`. A date is 2026-12-31. A figure (numbers/app-mau) takes a value with the \
+field Value: `1234`, or `1234 on 2026-12-12`; it is added to the figure's values, never written over one.";
 
 const GAP: &str = "File a question you could not answer from the records, in place of guessing. Say the question as the user \
 would ask it, and where you looked. It waits for the user on Today; they answer once and your next org_brief \
@@ -86,7 +87,7 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_find", "title": "Search the organization's records", "description": FIND,
             "inputSchema": { "type": "object", "properties": {
                 "query": { "type": "string", "description": "A few words: a name, a topic. All must match." },
-                "kind": { "type": "string", "enum": ["person", "page", "paste", "goal", "task", "message", "service", "routine", "skill", "review", "desk", "collection"],
+                "kind": { "type": "string", "enum": ["person", "page", "paste", "goal", "task", "message", "service", "routine", "skill", "review", "desk", "collection", "number", "dashboard"],
                     "description": "With no query: this kind's index, a line a record, newest change first." }
             }, "additionalProperties": false },
             "annotations": read_only
@@ -109,8 +110,8 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_propose", "title": "Propose a record or a change", "description": PROPOSE,
             "inputSchema": { "type": "object", "properties": {
                 "key": { "type": "string", "description": "The record to change. Leave out for a new one." },
-                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook", "goal", "task", "service", "routine", "skill"],
-                    "description": "For a new record: about (the one page about the business), person, page (knowledge), handbook (the one list of how things are done here, a line each), goal, task (its body holds done-means lines, `- [ ] ` each; fact Goal names its goal's key), or service (one you ask the user to connect: state `asked for`, facts Brings in, Into, Sends, Reached by, and Key, the name of the key it needs)." },
+                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook", "goal", "task", "service", "routine", "skill", "number", "dashboard"],
+                    "description": "For a new record: about (the one page about the business), person, page (knowledge), handbook (the one list of how things are done here, a line each), goal, task (its body holds done-means lines, `- [ ] ` each; fact Goal names its goal's key), or service (one you ask the user to connect: state `asked for`, facts Brings in, Into, Sends, Reached by, and Key, the name of the key it needs), number (a figure: facts Unit, Goal, Plan, Source, Watch; its values come by org_set Value or a collector), or dashboard (prose with ```panel blocks; the skill's org.md, Numbers)." },
                 "title": { "type": "string", "description": "One line, at most 160 characters." },
                 "state": { "type": "string", "description": "Optional word or two: member, lead, quiet, draft." },
                 "body": { "type": "string", "description": "The record's text in Markdown, whole, at most 64 KB. End a line you guessed with [guess]; the user confirms it." },

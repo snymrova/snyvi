@@ -123,7 +123,7 @@ pub fn next_at(w: When, after: i64, off: i64) -> i64 {
         .unwrap_or(0)
 }
 
-fn next(w: When, after: i64) -> i64 {
+pub(super) fn next(w: When, after: i64) -> i64 {
     next_at(w, after, i64::from(crate::due::offset().whole_seconds()))
 }
 
@@ -163,7 +163,7 @@ fn runs(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Run
 }
 
 /// The run of `key` that is going now: `(id, pane)`.
-fn running(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<Option<(i64, String)>> {
+pub(super) fn running(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<Option<(i64, String)>> {
     Ok(conn
         .query_row(
             "SELECT id, pane FROM org_runs WHERE org_id = ?1 AND key = ?2 AND ended_at = 0
@@ -174,7 +174,7 @@ fn running(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<Option<(
         .optional()?)
 }
 
-fn armed(conn: &Connection, desk: i64, key: &str) -> Result<(i64, i64)> {
+pub(super) fn armed(conn: &Connection, desk: i64, key: &str) -> Result<(i64, i64)> {
     Ok(conn
         .query_row(
             "SELECT next_at, asked_at FROM org_next WHERE org_id = ?1 AND key = ?2",
@@ -185,7 +185,7 @@ fn armed(conn: &Connection, desk: i64, key: &str) -> Result<(i64, i64)> {
         .unwrap_or((0, 0)))
 }
 
-fn arm(conn: &Connection, desk: i64, key: &str, next_at: i64, asked_at: i64) -> Result<()> {
+pub(super) fn arm(conn: &Connection, desk: i64, key: &str, next_at: i64, asked_at: i64) -> Result<()> {
     conn.execute(
         "INSERT INTO org_next(org_id, key, next_at, asked_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(org_id, key) DO UPDATE SET next_at = ?3, asked_at = ?4",
@@ -195,7 +195,7 @@ fn arm(conn: &Connection, desk: i64, key: &str, next_at: i64, asked_at: i64) -> 
 }
 
 /// Since when a routine that is on has been due; 0 when it is not.
-fn due_since(conn: &Connection, desk: i64, r: &Record, all: &[Record], now: i64) -> Result<i64> {
+pub(super) fn due_since(conn: &Connection, desk: i64, r: &Record, all: &[Record], now: i64) -> Result<i64> {
     if r.state != ON {
         return Ok(0);
     }
@@ -360,6 +360,7 @@ pub fn mine(
                 if w_now.is_none() {
                     return refuse("its When does not read as a time: set it first");
                 }
+                script::may_switch_on(conn, desk, &w.record)?;
                 arm(conn, desk, key, next(w_now.unwrap_or(When::ByHand), now), 0)?;
             }
             put(&mut facts, "Paused by", "");
@@ -446,7 +447,12 @@ fn gate(conn: &Connection, desk: i64) -> Result<()> {
 fn due(conn: &Connection, desk: i64, now: i64) -> Result<Vec<(Record, i64)>> {
     let all = list(conn, desk)?;
     let mut out = Vec::new();
-    for r in all.iter().filter(|r| r.kind == "routine") {
+    // 1.78: a routine that names a script is run by snyvi (`record::script`),
+    // never handed to an agent.
+    for r in all
+        .iter()
+        .filter(|r| r.kind == "routine" && fact(&r.facts, "Script").is_empty())
+    {
         let since = due_since(conn, desk, r, &all, now)?;
         if since > 0 && running(conn, desk, &r.key, now)?.is_none() {
             out.push((r.clone(), since));

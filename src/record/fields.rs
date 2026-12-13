@@ -121,6 +121,17 @@ const DEFAULTS: &[(&str, &[Preset])] = &[
     ),
     ("task", &[("Due", "date", D), ("Goal", "link", D)]),
     (
+        "number",
+        &[
+            ("Unit", "text", D),
+            ("Goal", "number", D),
+            ("Plan", "link", D),
+            ("Source", "text", O),
+            ("Watch", "text", D),
+            ("Pin", "text", D),
+        ],
+    ),
+    (
         "service",
         &[
             ("Brings in", "text", D),
@@ -533,6 +544,12 @@ pub fn set(
             "the access table gives agents no access to {}; only the user changes a level",
             k.feature
         ));
+    }
+    // 1.78: a figure's Value is no fact of its head but a line of its values
+    // file, through the one door there is for those.
+    if k.name == "number" && field.trim().eq_ignore_ascii_case("value") {
+        let rec = number::set_value(conn, root, org, key, value, from.source, from.by, now)?;
+        return Ok(Set::Written(rec));
     }
     let Some(w) = read(conn, root, org, key)? else {
         return refuse(format!(

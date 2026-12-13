@@ -11,7 +11,7 @@
 //! The daemon starts no agent and runs no step; it says what is due.
 
 use super::*;
-use crate::record::{self, review, routine, task};
+use crate::record::{self, review, routine, script, task};
 
 /// 1.77: the organization of the desk a route names, and its folder.
 fn folder_of(app: &App, desk: i64) -> Result<(i64, String), Box<Response>> {
@@ -44,6 +44,12 @@ pub(crate) async fn org_run(
     let r = app.store.clocked(|c, now| {
         Ok(json!({
             "routines": routine::table(c, id, now)?,
+            // 1.78: each script routine's file, whether it is allowed as it is, and its first lines.
+            "scripts": record::list(c, id)?
+                .iter()
+                .filter(|r| r.kind == "routine")
+                .filter_map(|r| script::sheet(c, id, r).transpose().map(|s| s.map(|s| (r.key.clone(), s))))
+                .collect::<anyhow::Result<std::collections::BTreeMap<_, _>>>()?,
             "uses": routine::uses(c, id)?,
             "rules": review::rules(c, id)?,
             "fixes": review::corrections(c, &root, id, now)?.len(),
@@ -62,7 +68,7 @@ pub(crate) async fn org_run(
 
 #[derive(Deserialize, Default)]
 pub(crate) struct RoutineBody {
-    /// on, off, pause, resume, now, when, starters.
+    /// on, off, pause, resume, now, when, starters, and 1.78 allow (a script routine's file).
     #[serde(default)]
     pub(crate) act: String,
     #[serde(default)]
@@ -92,7 +98,7 @@ pub(crate) async fn org_routine(
         Err(no) => return *no,
     };
     let act = match b.act.as_str() {
-        "starters" => None,
+        "starters" | "allow" => None,
         "on" => Some(routine::Mine::On),
         "off" => Some(routine::Mine::Off),
         "pause" => Some(routine::Mine::Pause),
@@ -104,6 +110,9 @@ pub(crate) async fn org_routine(
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &root, id, now)?;
         let Some(act) = &act else {
+            if b.act == "allow" {
+                return Ok(json!({ "record": script::allow(c, &root, id, b.key.trim(), now)? }));
+            }
             let n = routine::starters(c, &root, id, b.what.trim(), now)?;
             return Ok(json!({ "added": n }));
         };

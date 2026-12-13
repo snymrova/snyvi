@@ -130,6 +130,9 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
             )?;
             said
         }
+        // 1.78: what a `measured` line added is taken back by a line of
+        // its own; the values file only grows.
+        ("measured", Some(after)) => measured(conn, root, desk, (&key, &title, &why), &after, now)?,
         ("level", _) => {
             // A level line's why is "propose to do": what it was, what it became.
             let Some(was) = why
@@ -162,4 +165,31 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
         params![id, now],
     )?;
     Ok(Some(done))
+}
+
+/// What a `measured` line added, taken back by a line of the values file's
+/// own, and the undo logged. What the reader is told.
+fn measured(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    (key, title, why): (&str, &str, &str),
+    after: &str,
+    now: i64,
+) -> Result<String> {
+    number::undo(conn, root, desk, key, after, now)?;
+    log::add(
+        conn,
+        &log::Entry {
+            desk,
+            who: "you",
+            act: "undid",
+            key,
+            title,
+            why,
+            ..Default::default()
+        },
+        now,
+    )?;
+    Ok(format!("{title}: those values are taken back"))
 }

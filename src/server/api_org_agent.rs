@@ -134,7 +134,7 @@ const INDEX: usize = 40;
 fn index_text(c: &rusqlite::Connection, desk: i64, kind: &str, now: i64) -> anyhow::Result<String> {
     let Some(k) = record::kind(kind).filter(|k| !k.dir.is_empty()) else {
         return record::refuse(format!(
-            "there is no index of \"{kind}\"; the kinds with one are person, page, paste, goal, task, message, service, routine, skill and review"
+            "there is no index of \"{kind}\"; the kinds with one are person, page, paste, goal, task, message, service, routine, skill, review, number and dashboard"
         ));
     };
     if access::level(c, desk, k.feature)? < access::Level::Read {
@@ -148,7 +148,15 @@ fn index_text(c: &rusqlite::Connection, desk: i64, kind: &str, now: i64) -> anyh
         .find(|(x, _)| x.name == k.name)
         .map_or(0, |(_, n)| n);
     let rows = record::newest(c, desk, k.name, INDEX)?;
-    Ok(say::index(k, total, &rows, now))
+    // 1.78: a figure's index line is its value, goal, state, source and age.
+    let figures = if k.name == "number" {
+        rows.iter()
+            .map(|r| record::number::figure(c, desk, r, 0, now))
+            .collect::<anyhow::Result<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
+    Ok(say::index(k, total, &rows, &figures, now))
 }
 
 /// A search of the records an agent may read; with no words and a kind,
@@ -219,6 +227,8 @@ pub(crate) async fn pane_org_read(
         let mut text = say::whole(&w, now);
         // 1.78: which of its fields are empty, and whose each is to fill.
         text.push_str(&fields::say(&fields::shown(c, &placed.root, desk, &w.record, now)?));
+        // 1.78: a figure's values, a dashboard's panels.
+        text.push_str(&say::numbers(c, &placed.root, desk, &w, now)?);
         // 1.76: a skill loaded is counted, for its page.
         if kind.name == "skill" {
             record::routine::used(c, desk, &key, now)?;
@@ -757,7 +767,8 @@ pub(crate) fn org_seen_text(
         let Some(w) = record::read(c, root, desk, key)? else {
             return Ok(format!("there is no record {key}\n"));
         };
-        return Ok(format!("{}\n{}", say::whole(&w, now), tail(k.feature)?));
+        let more = say::numbers(c, root, desk, &w, now)?;
+        return Ok(format!("{}{more}\n{}", say::whole(&w, now), tail(k.feature)?));
     }
     let of = |kind: &str| -> anyhow::Result<String> {
         match index_text(c, desk, kind, now) {

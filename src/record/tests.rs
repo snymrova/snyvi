@@ -18,6 +18,7 @@ pub(super) fn db() -> Connection {
     conn.execute_batch(DESKS).unwrap();
     conn.execute_batch(crate::org::SCHEMA_1_77).unwrap();
     conn.execute_batch(fields::SCHEMA_1_78).unwrap();
+    conn.execute_batch(number::SCHEMA_1_78_NUMBERS).unwrap();
     // Two named organizations, 1 and 2: what a test's numbers are.
     conn.execute_batch(
         "INSERT INTO orgs (id, name) VALUES (1, 'Ledger'); INSERT INTO orgs (id, name) VALUES (2, 'Other');",
@@ -288,7 +289,8 @@ fn the_table_starts_at_propose_and_only_set_moves_it() {
             "conversations",
             "work",
             "integrations",
-            "routines"
+            "routines",
+            "numbers",
         ]
     );
     assert!(t.iter().all(|r| r.level == Level::Propose));
@@ -1081,12 +1083,12 @@ fn an_agent_is_handed_an_index_a_record_and_what_it_may_do_as_text() {
     .unwrap();
     let rows = newest(&c, 1, "person", 40).unwrap();
     assert_eq!(rows[0].key, "people/aman-gill", "newest change first");
-    let text = say::index(kind("person").unwrap(), 2, &rows, 260);
+    let text = say::index(kind("person").unwrap(), 2, &rows, &[], 260);
     assert!(text.starts_with("# people · 2\n"), "{text}");
     assert!(text.contains("people/meera-shah · Meera Shah (member) · Plan: Group · "));
     assert!(text.contains("by claude-code · 1 guessed"));
     assert!(
-        say::index(kind("person").unwrap(), 9, &rows, 260).contains("Showing the 2 changed last")
+        say::index(kind("person").unwrap(), 9, &rows, &[], 260).contains("Showing the 2 changed last")
     );
     let w = read(&c, &root, 1, "people/meera-shah").unwrap().unwrap();
     let whole = say::whole(&w, 260);

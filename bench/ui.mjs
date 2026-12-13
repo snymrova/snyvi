@@ -320,7 +320,7 @@ async function main() {
     await section("#217: tabs in a desk, made, named, stepped, closed", () => tabRows(cdp, base));
     await section("1.70: the path, Home and another desk's question", () => pathRows(cdp, base, token));
     await section("1.70: Back to a place, Another project…'s sheet", () => placeRows(cdp, base, token));
-    await section("1.77: desks in an organization, its sections in the middle", () => orgRows(cdp, base));
+    await section("1.77: desks in an organization, its sections in the middle", () => orgRows(cdp, base, token));
     await section("#187: back from a page is back to the panel that sent it", () => senderRows(cdp, base, token));
     await section("#188: files by name in ⌘K", () => findRows(cdp, base, token, env, tmp));
     await section("#214: a desk opens its own folder", () => deskFolderRows(cdp, base, token, env, tmp));
@@ -4713,7 +4713,7 @@ async function pathRows(cdp, base, token) {
  *  screen (its name, its sections, its desks and no other's), a section
  *  opens in the middle as a place in back and forward with the right side
  *  folded, and the bare root opens on Today of the organization last in. */
-async function orgRows(cdp, base) {
+async function orgRows(cdp, base, token) {
   const rows = [];
   const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
   const H = { "x-snyvi-capability": cap, "content-type": "application/json" };
@@ -4735,7 +4735,7 @@ async function orgRows(cdp, base) {
     rows.push(["on its desk, the left side is the organization: its name, then its desks only", block && !others,
       block && !others ? "Bench Co ▾ · org-a" : `the name is "${await p.ev(name)}", the desks "${await p.ev(desks)}"`]);
     const sections = await p.ev(`[...document.querySelectorAll("#desk-nav a[data-org]")].map(e => e.dataset.org).join(" ")`);
-    rows.push(["it has Today, Work, Conversations, People, Knowledge, About and Settings", sections === "today work conversations people knowledge about routines", sections]);
+    rows.push(["it has Today, Work, Conversations, Numbers, People, Knowledge, About and Settings", sections === "today work conversations numbers people knowledge about routines", sections]);
 
     // A section opens in the middle, not over the page, and is a place.
     const top = await p.ev(`Math.round(document.querySelector("#desk-nav .t-desk")?.getBoundingClientRect().top ?? -1)`);
@@ -4791,6 +4791,30 @@ async function orgRows(cdp, base) {
     const set = drawn && await until(`/Group/.test(${fl}.find(t => t.startsWith("Plan")) || "")`);
     rows.push(["Set on an empty field writes it there, and the count moves", set,
       set ? await p.ev(`document.querySelector("#doc .org-fs").previousElementSibling.textContent.trim()`) : `Plan reads "${await p.ev(`${fl}.find(t => t.startsWith("Plan")) || ""`)}"`]);
+
+    // 1.78: Numbers. A figure measured from outside is listed with its
+    // source a press away; a dashboard is drawn, and a panel naming no
+    // figure says it waits; a pinned figure is a tile at the head of Today.
+    const TK = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const day = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const measured = await (await fetch(`${base}/api/org/measure`, { method: "POST", headers: TK, body: JSON.stringify({ org: String(org), key: "app-mau", values: [[day(2), 41000], [day(1), 43500], [day(0), 45210]], source: "counts API" }) })).json().catch(() => ({}));
+    rows.push(["snyvi measure makes a figure and adds its values", measured.measured?.n === 3 && measured.measured?.made, measured.measured?.n === 3 ? "numbers/app-mau, 3 added, made" : JSON.stringify(measured).slice(0, 120)]);
+    await post(`/api/desks/${a}/org/record`, { kind: "dashboard", title: "App", body: "How the app grows.\n\n```panel\nline: app-mau\ntitle: MAU\n```\n\n```panel\ntile: ghost\n```" });
+    await post(`/api/desks/${a}/org/field`, { key: "numbers/app-mau", field: "Pin", value: "yes" });
+    await p.goto(`${base}/org/${org}?v=numbers`);
+    const nlist = await until(`!!document.querySelector('#doc .org-fl2 button[data-go="numbers/app-mau"]')`);
+    const nval = await p.ev(`document.querySelector('#doc .org-fl2 [data-nsrc="numbers/app-mau@list"]')?.textContent || ""`);
+    rows.push(["Numbers lists the figure with its value", nlist && nval === "45,210", nlist ? `value "${nval}"` : "no row for numbers/app-mau"]);
+    if (nlist) await p.clickOn(`#doc .org-fl2 [data-nsrc="numbers/app-mau@list"]`);
+    const src = nlist && await until(`/counts API/.test(document.querySelector("#doc .org-src")?.textContent || "")`);
+    rows.push(["a number pressed says where it came from", src, src ? "counts API · today" : `the box says "${await p.ev(`document.querySelector("#doc .org-src")?.textContent || ""`)}"`]);
+    await p.clickOn(`#doc button[data-ntab="dashboards/app"]`).catch(() => {});
+    const dash = await until(`!!document.querySelector("#doc .org-pn svg path.ln") && /Waiting: /.test(document.querySelector("#doc").textContent)`);
+    rows.push(["a dashboard is drawn, and a panel naming no figure waits", dash, dash ? "a line, and Waiting: numbers/ghost" : `the tab shows "${(await p.ev(`document.querySelector("#doc .org-main")?.textContent || ""`)).slice(0, 120)}"`]);
+    await p.goto(`${base}/org/${org}?v=today`);
+    const tiled = await until(`!!document.querySelector('#doc .org-nt.today [data-nsrc="numbers/app-mau"]')`);
+    const tileH = await p.ev(`Math.round(document.querySelector("#doc .org-nt.today")?.getBoundingClientRect().height || 0)`);
+    rows.push(["a pinned figure is a tile of fixed height on Today", tiled && tileH > 0 && tileH <= 100, tiled ? `${tileH} px` : "no tile"]);
 
     // The other desk is in Personal: Today and its desks, no sections.
     await p.goto(`${base}/desk/${b}`);

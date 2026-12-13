@@ -570,6 +570,14 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     ("POST", "/api/desks/1/org/leave", None, Gate::Desk, true),
     ("GET", "/api/org/all", None, Gate::Desk, true),
+    ("GET", "/api/desks/1/org/numbers", None, Gate::Desk, true),
+    (
+        "POST",
+        "/api/org/measure",
+        Some(r#"{"org":"nope","key":"x","values":[["2026-12-13",1]],"source":"t"}"#),
+        Gate::Token,
+        true,
+    ),
     // 1.77: organizations above desks (`api_orgs`). The ids are made up.
     ("GET", "/api/orgs", None, Gate::Desk, true),
     (

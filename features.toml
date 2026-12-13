@@ -25,6 +25,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "numbers"
+since = "1.78.0"
+title = "Numbers and dashboards"
+line = "The few figures your business watches, each with a goal, a plan and where it came from, live under Numbers. A script you allow brings them in on its own time, with no agent; a dashboard is a sentence to an agent, drawn as tiles, lines, bars and a funnel. Pin a figure to Today, and say what to watch: when it falls behind plan, the next agent is told and answers with a proposal."
+
+[[feature]]
 id = "fields"
 since = "1.78.0"
 title = "Fields your agents fill"

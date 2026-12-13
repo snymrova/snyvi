@@ -302,6 +302,50 @@ each desk's own key is copied to its organization, read back, then moved.
 One that differs from the organization's stays on its desk, wins there, and
 has "Use for all" in the desk's Keys sheet (`/keys/{name}/share`).
 
+## Numbers (1.78)
+
+A figure is a record, `numbers/<slug>.md` (kind `number`, feature
+`numbers`), with fields Unit, Goal, Plan (a plan figure's key), Source,
+Watch and Pin. Its values are `numbers/<slug>.csv`, `date,value,source,at`,
+only ever added to: the newest line of a date wins, and an undo is a line
+`date,,undo,at` (`src/record/number.rs`). One door, `number::measure`,
+appends, refreshes `org_values` from the file, logs one `measured` line,
+fills the Progress of any goal whose Measure names the figure, and checks
+its watches. Its ways in: `snyvi measure <name> <value> [--date] [--source]`
+or `--csv` (token, `POST /api/org/measure`, the figure made if new), and an
+agent's `org_set numbers/<slug> Value 1234 [on 2026-12-12]` (at propose or
+above, 60 an hour). Undo of a `measured` line appends undo lines, refused
+once the date was measured again.
+
+A watch (`src/record/watch.rs`) is `below goal`, `behind plan`, `falls 20%`,
+`stale 36h`; a dashboard's funnel may carry `watch: weakest`. A crossing is
+a row in `org_crossings`, one line under Watched once per crossing, cleared
+when it holds no more; the brief's NUMBERS block carries at most two from
+the last 14 days, and tells the agent to answer with a proposed task.
+
+A dashboard is a record, `dashboards/<name>.md`: prose with ```panel blocks
+(`src/record/dashboard.rs`). A panel's first line is its kind and what it
+names (`tile`, `line`, `bars`, `funnel`, `table`, `text`), then `title`,
+`plan`, `events`, `days`, `by`, `how`, `watch`. A name that is no figure
+draws the panel as waiting; so does a figure with no value.
+
+A collector is an org routine with fact `Script` (a full path) in place of
+steps (`src/record/script.rs`, `src/server/script_run.rs`). snyvi runs it at
+its When, with no agent, on the routine gate's ground: a cleared
+environment, only the org keys whose names appear in the script or the
+files beside it, `SNYVI_STATE`, `SNYVI_ORG`, `SNYVI_ROUTINE`, its own
+process group, 5 minutes, 4 KB of output read. It runs only as the reader
+allowed it (blake3 of the file, `act: allow`); a changed or missing file is
+held once and waits. Its last line is the run's line under Watched; three
+failures in a row go to Handed back.
+
+The page: Organization → Numbers (`ui/org-num.js`, lazy): every figure, and
+each dashboard as a tab; every number is a button that says its source and
+age. Pinned figures are a row of fixed height on Today, there only when one
+is pinned; a new value counts up once and its line draws its last point,
+both still under `prefers-reduced-motion`. `GET /api/desks/{id}/org/numbers`
+(capability) serves it.
+
 ## An agent's twelve tools
 
 `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`,

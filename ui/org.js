@@ -140,8 +140,8 @@ const GUESS = "[guess]";
 /* The left side, as the frames draw it. A row with no view yet is there so
  * the shape is, and says nothing happens: its screen comes with its release. */
 /* Which list a record's page belongs under. */
-const HOME = { about: "about", collection: "knowledge", desk: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work", message: "conversations", service: "integrations", routine: "routines", skill: "routines", review: "review" };
-const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work", conversations: "Conversations", integrations: "Integrations", routines: "Routines", review: "Weekly review" };
+const HOME = { about: "about", collection: "knowledge", desk: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work", message: "conversations", service: "integrations", routine: "routines", skill: "routines", review: "review", number: "numbers", dashboard: "numbers" };
+const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work", conversations: "Conversations", integrations: "Integrations", routines: "Routines", review: "Weekly review", numbers: "Numbers" };
 
 /** Open the organization of the desk `ctx.desk`.
  *  `ctx` is { capability, desk, esc, toast, keys() }. */
@@ -160,7 +160,8 @@ export async function show(ctx) {
     loop: null, pid: 0, gid: 0, before: null, pedit: false, psay: false, agent: false, agentText: "", logf: "", ask: null,
     do: null, tab: "goals", wf: "", nf: "open", notes: [], docs: [], doc: null, docf: "", dq: "", tsay: false, nsay: 0,
     talk: null, ticks: new Set(), cedit: false, csay: false, cwhy: false, older: false, keys: null, snew: null, os: "", went: null, rf: "", rskip: 0, replay: null,
-    run: null, rd: null, rtab: "", rid: 0, redit: false, leave: false, orgs: null };
+    run: null, rd: null, rtab: "", rid: 0, redit: false, leave: false, orgs: null,
+    num: null, nd: null, ntab: "", ndash: null, nfig: null, nsrc: "" };
   el.addEventListener("click", onClick);
   el.addEventListener("input", onInput);
   el.addEventListener("keydown", onKey);
@@ -178,6 +179,8 @@ export async function show(ctx) {
   try { s.talk = await import(`/assets/org-talk.js${new URL(import.meta.url).search}`); s.talk.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   try { s.run = await import(`/assets/org-run.js${new URL(import.meta.url).search}`); s.run.style(); }
+  catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
+  try { s.num = await import(`/assets/org-num.js${new URL(import.meta.url).search}`); s.num.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   if (S !== s) return;
   await load();
@@ -230,6 +233,7 @@ async function load() {
     if (s.do) await s.do.load(doCtx());
     if (s.run) await s.run.load(runCtx());
     if (s.key) s.whole = await whole(s.key).catch(() => null);
+    if (s.num) await s.num.load(numCtx());
   } catch (e) { s.ctx.toast("Could not read the records", { sub: e }); s.data ||= { name: "", records: [], proposals: [], access: [], log: [], handbook: null }; }
   s.data = { paused: 0, gaps: [], week: { by_agents: 0, answered: 0, unchanged: 0, undone: 0, gaps: 0 }, earned: [], budgets: [], reads: [], ...s.data };
   if (S !== s) return;
@@ -277,6 +281,8 @@ async function go(view, key = "", id = 0) {
     catch (e) { return s.ctx.toast("Could not open that", { sub: e }); }
     if (S !== s) return;
   }
+  if (s.num && (view === "numbers" || /^(numbers|dashboards)\//.test(key))) await s.num.open(numCtx(), view, key);
+  if (S !== s) return;
   if (s.run && RUN.includes(view) && !key) {
     try { await s.run.open(runCtx(), view); }
     catch (e) { return s.ctx.toast("Could not open that", { sub: e }); }
@@ -305,7 +311,7 @@ const ago = at => {
   return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(at * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
 };
 const who = by => by === "you" ? "you" : by === "file" ? "a file edit" : by || "an agent";
-const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("collections/") ? "collection" : key.startsWith("desks/") ? "desk" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : key.startsWith("conversations/") ? "message" : key.startsWith("services/") ? "service" : key.startsWith("routines/") ? "routine" : key.startsWith("skills/") ? "skill" : key.startsWith("reviews/") ? "review" : "page";
+const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("collections/") ? "collection" : key.startsWith("desks/") ? "desk" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : key.startsWith("conversations/") ? "message" : key.startsWith("services/") ? "service" : key.startsWith("routines/") ? "routine" : key.startsWith("skills/") ? "skill" : key.startsWith("reviews/") ? "review" : key.startsWith("numbers/") ? "number" : key.startsWith("dashboards/") ? "dashboard" : "page";
 const recs = kind => S.data.records.filter(r => r.kind === kind);
 const titleOf = key => S.data.records.find(r => r.key === key)?.title || key;
 const waitingFor = key => S.data.proposals.filter(p => p.key === key);
@@ -379,7 +385,7 @@ function proposed(key, body, tint) {
 
 /* Today's rows from the chunks, each `[shelf, html]`, and the proposals that
  * have no sheet of their own (a rule has one). */
-const told = () => [...(S.talk ? S.talk.today(talkCtx()) : []), ...(S.run ? S.run.today(runCtx()) : [])];
+const told = () => [...(S.talk ? S.talk.today(talkCtx()) : []), ...(S.run ? S.run.today(runCtx()) : []), ...(S.num ? S.num.today(numCtx()) : [])];
 const plain = () => { const own = S.run ? S.run.ruled(runCtx()) : new Set(); return S.data.proposals.filter(p => !own.has(p.id)); };
 
 /** The access table as a sentence: features grouped by their level. */
@@ -431,6 +437,7 @@ function today() {
   const shelf = (name, rows, empty) => `<div class="org-h">${name}${rows.length ? ` · ${rows.length}` : ""}</div>${rows.length ? `<div class="org-card">${rows.join("")}</div>` : `<div class="org-em">${empty}</div>`}`;
   return `<div class="org-top"><h3>${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h3>
       <span class="org-u org-mu">${said.length ? `This week: <b>${said.filter(l => l.act === "accepted").length} of ${said.length}</b> proposals accepted` : ""}<button class="l" data-view="review">Weekly review</button>${d.paused ? ` · <span class="org-tag org-wn">Agents paused</span><button class="b p sm" data-pause="0">Resume</button>` : ` · <button class="l" data-pause="1">Pause agents</button>`}</span></div>
+    ${S.num ? S.num.tiles(numCtx()) : ""}
     <div class="org-pb${steps.length ? " first" : ""}"><textarea data-paste rows="1" aria-label="Paste a message" placeholder="Paste a message a customer sent you, or a list. It is kept whole, and an agent files it under the right person."></textarea>
       <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="b p" data-keep>Keep it</button></span></div>
     ${steps.length ? `<div class="org-st">${steps.map(([t, s, v, act], i) => `<div class="org-card pad"><span class="org-n">${i + 1}</span><b>${t}</b><small>${s}</small>${v ? `<button class="l" data-view="${v}">${act}</button>` : `<span class="org-mu">${act}</span>`}</div>`).join("")}</div>` : ""}
@@ -574,16 +581,18 @@ function fieldsBox(w, r) {
   return `${fs.length ? `<div class="org-mu" style="margin-top:14px">${fs.filter(f => f.value).length} of ${fs.length} fields · <button class="l" data-go="collections/${r.kind}">The list</button></div><div class="org-fs">${fs.map(row).join("")}</div>` : ""}${rest.length ? `<div class="org-fx">${rest.map(([k, v]) => `<div><small>${esc(k)}</small>${esc(v)}</div>`).join("")}</div>` : ""}`;
 }
 
-function record() {
+function record(above = "") {
   const { esc } = S.ctx, w = S.whole, r = w.record, home = HOME[r.kind];
   const linked = [...new Set([...w.links, ...w.linked_from])].filter(k => S.data.records.some(x => x.key === k));
   const under = r.kind === "goal" ? recs("task").filter(t => fact(t, "Goal") === r.key) : [];
   const groups = ["person", "page", "about", "handbook", "paste", "goal", "task", "message", "service"].map(k => [k, linked.filter(l => kindOf(l) === k)]).filter(([, l]) => l.length);
-  return `<div class="org-two"><div>
-      <div class="org-mu"><button class="l" data-view="${home}">‹ ${HOME_NAME[home]}</button></div>
+  // 1.78: a figure's chart wants the page's width, so its head and chart go above the two columns.
+  const top = `<div class="org-mu"><button class="l" data-view="${home}">‹ ${HOME_NAME[home]}</button></div>
       <div class="org-top"><h3>${esc(r.title)}</h3>${r.state ? `<span class="org-tag">${esc(r.state)}</span>` : ""}<span class="org-u"><button class="l" data-edit>Edit</button></span></div>
-      <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${r.guesses ? ` · ${r.guesses} still a guess` : ""}</div>
-      ${S.edit ? editor(r) : `${fieldsBox(w, r)}${md(w.body, r.key)}${proposed(r.key, w.body)}`}
+      <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${r.guesses ? ` · ${r.guesses} still a guess` : ""}</div>`;
+  const wide = above && !S.edit;
+  return `${wide ? top + above : ""}<div class="org-two"><div>
+      ${wide ? "" : top}${S.edit ? editor(r) : `${fieldsBox(w, r)}${md(w.body, r.key)}${proposed(r.key, w.body)}`}
       ${under.length ? `<div class="org-h">Tasks · ${under.filter(t => t.state === "done").length} of ${under.length} done</div><div class="org-card">${under.map(t => `<div class="org-li"><div><button class="l" data-go="${t.key}">${esc(t.title)}</button></div><span class="org-tag">${esc(t.state || "open")}</span></div>`).join("")}</div>` : ""}
       <div class="org-h">History</div>${history(w)}
     </div><div class="org-side2">
@@ -638,13 +647,26 @@ function draw() {
   const lost = `<div class="org-em">This screen did not load. Close the organization and open it again.</div>`;
   const main = s.view === "setup" && s.setupMod ? s.setupMod.draw(setupCtx())
     : s.agent && s.loop ? s.loop.draw(lc, "agent")
-    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : ["routine", "skill"].includes(s.whole.kind) && s.run ? s.run.draw(runCtx(), "routines") : s.whole.kind === "review" && s.run ? s.run.draw(runCtx(), "review") : record())
+    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : ["routine", "skill"].includes(s.whole.kind) && s.run ? s.run.draw(runCtx(), "routines") : s.whole.kind === "review" && s.run ? s.run.draw(runCtx(), "review") : s.whole.kind === "dashboard" && s.num && !s.edit ? boardPage() : s.whole.kind === "number" && s.num ? record(s.num.draw(numCtx(), "figure")) : record())
     : LOOP.includes(s.view) ? (s.loop ? s.loop.draw(lc, s.view) + (s.view === "access" && s.talk ? s.talk.draw(talkCtx(), "outrows") : "") : lost)
     : TALK.includes(s.view) ? (s.talk ? s.talk.draw(talkCtx(), s.view) : lost)
     : DO.includes(s.view) ? (s.do ? s.do.draw(doCtx(), s.view) : lost)
     : RUN.includes(s.view) ? (s.run ? s.run.draw(runCtx(), s.view) : lost)
+    : s.view === "numbers" ? (s.num ? s.num.draw(numCtx(), "numbers") : lost)
     : (VIEWS[s.view] || today)();
   s.el.innerHTML = `<div class="org-main">${head()}${main}</div>${s.ask && s.loop ? s.loop.draw(lc, "ask") : ""}`;
+  s.num?.after(numCtx());
+}
+
+/* 1.78: a dashboard's own page: drawn, with its text a press away. */
+function boardPage() {
+  const { esc } = S.ctx, w = S.whole, r = w.record, d = S.ndash;
+  return `<div class="org-mu"><button class="l" data-view="numbers">‹ Numbers</button></div>
+    <div class="org-top"><h3>${esc(r.title)}</h3><span class="org-u"><button class="l" data-edit>Edit its text</button></span></div>
+    <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}</div>
+    ${d?.problems?.length ? `<div class="org-wn" style="margin-top:8px">${d.problems.map(esc).join(" · ")}</div>` : ""}
+    ${proposed(r.key, w.body)}${S.num.draw(numCtx(), "dashboard")}
+    <div class="org-h">History</div>${history(w)}`;
 }
 
 /* What the loop chunk is handed: the lot, the ways to read and go, and the
@@ -662,6 +684,9 @@ const talkCtx = () => ({ S, api, go, load, draw, when, ago, plural, titleOf, rec
 /* What the run chunk is handed: the lot, and the pieces of a record's page
  * a routine's and a skill's are drawn with. */
 const runCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, lines, levels, recs, md, editor, history, newForm, propRow, proposed, forDesk });
+
+/* What the numbers chunk is handed: the lot, the ways to read and go, and Markdown as a page reads it. */
+const numCtx = () => ({ S, api, go, load, draw, when, md: t => md(t) });
 
 /* What the setup chunk is handed: the lot, the ways to save, and where to go. */
 const setupCtx = () => ({ S, api, go, load, draw, lines, bare, plural, LEVELS, GUESS, dock: () => { S.el.classList.add("dock"); S.el.setAttribute("aria-modal", "false"); draw(); } });
@@ -695,6 +720,7 @@ function onKey(e) {
   if (S.do?.esc(doCtx())) return;
   if (S.talk?.esc(talkCtx())) return;
   if (S.run?.esc(runCtx())) return;
+  if (S.num?.esc(numCtx())) return;
   if (S.ask) S.loop.box(loopCtx(), false);
   else if (S.edit || S.form || S.pedit || S.psay) { S.edit = S.pedit = S.psay = false; S.form = null; draw(); }
   else if (S.el.classList.contains("dock")) go("setup");
@@ -749,6 +775,7 @@ async function onClick(e) {
     if (await s.do?.click(doCtx(), b)) return;
     if (await s.talk?.click(talkCtx(), b)) return;
     if (await s.run?.click(runCtx(), b)) return;
+    if (await s.num?.click(numCtx(), b)) return;
     if (ds.close !== undefined) close();
     else if (ds.odesk) s.ctx.openDesk?.(Number(ds.odesk));
     else if (ds.keyadd !== undefined) {

@@ -24,6 +24,7 @@ mod api_media;
 mod api_news;
 mod api_org;
 mod api_org_agent;
+mod api_org_num;
 mod api_org_run;
 mod api_orgs;
 mod api_page;
@@ -43,6 +44,7 @@ mod peer_link;
 mod press;
 mod restore_run;
 mod routine_gate;
+mod script_run;
 mod routine_offer;
 mod routine_run;
 mod routine_watch;
@@ -67,6 +69,7 @@ use api_media::*;
 use api_news::*;
 use api_org::*;
 use api_org_agent::*;
+use api_org_num::*;
 use api_org_run::*;
 use api_orgs::*;
 use api_page::*;
@@ -735,6 +738,9 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/desks/{id}/org/routine", post(org_routine))
         .route("/api/desks/{id}/org/leave", post(org_leave))
         .route("/api/org/all", get(org_all))
+        // 1.78: Numbers (`api_org_num`): the window's, and a collector's on the token.
+        .route("/api/desks/{id}/org/numbers", get(org_numbers))
+        .route("/api/org/measure", post(org_measure))
         .route("/api/panes/{id}/org/routine", post(pane_org_routine))
         .route("/api/panes/{id}/org/review", post(pane_org_review))
         // 1.77: organizations above desks (`api_orgs`), the reader's alone.
@@ -999,6 +1005,7 @@ fn spawn_runners(app: &Arc<App>) {
     crate::watch::spawn_ui_watcher(app.clone());
     widget_run::spawn(app.clone());
     routine_run::spawn(app.clone());
+    script_run::spawn(app.clone());
     routine_watch::spawn(app.clone());
 }
 

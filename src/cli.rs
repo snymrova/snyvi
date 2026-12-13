@@ -197,6 +197,25 @@ enum Cmd {
         #[command(subcommand)]
         cmd: NoteCmd,
     },
+    /// Values for one of an organization's figures, for a collector script or by hand: `snyvi measure app-mau 45210 --source "counts API"`. A figure that is not there yet is made.
+    Measure {
+        /// The figure: lowercase letters, digits and dashes (app-mau).
+        name: String,
+        /// The value. Leave it out with --csv.
+        value: Option<String>,
+        /// Where it was read: an API, a store, a sheet. Shown beside the number.
+        #[arg(long)]
+        source: String,
+        /// Its date, as 2026-12-31. Today when left out.
+        #[arg(long)]
+        date: Option<String>,
+        /// A file of `date,value` lines, for a history brought in once.
+        #[arg(long, conflicts_with_all = ["value", "date"])]
+        csv: Option<PathBuf>,
+        /// The organization, by name or id. A script snyvi runs is told its own (SNYVI_ORG); otherwise the one whose desk's folder you are in.
+        #[arg(long)]
+        org: Option<String>,
+    },
     /// Show daemon status.
     Status,
     /// Say hello: the face, the version and the address. Not in the help; for whoever thought to ask.
@@ -378,6 +397,46 @@ enum UpdateCmd {
     Off,
 }
 
+/// `snyvi measure`: one value, or a history from a CSV, for a figure.
+fn measure_cmd(paths: &config::Paths, cmd: Cmd) -> Result<()> {
+    let Cmd::Measure {
+        name,
+        value,
+        source,
+        date,
+        csv,
+        org,
+    } = cmd
+    else {
+        unreachable!("measure_cmd is handed Measure")
+    };
+    let values: Vec<(String, f64)> = match (csv, value) {
+        (Some(file), _) => {
+            let text = std::fs::read_to_string(&file)
+                .with_context(|| format!("reading {}", file.display()))?;
+            crate::record::number::parse_values(&text).map_err(|e| anyhow::anyhow!("{e}"))?
+        }
+        (None, Some(v)) => {
+            let Some(n) = crate::record::number::number_in(&v) else {
+                anyhow::bail!("\"{v}\" is not a number");
+            };
+            let d = date.unwrap_or_else(|| crate::record::number::today(crate::store::now()));
+            vec![(d, n)]
+        }
+        (None, None) => anyhow::bail!("give a value, or --csv with a file of `date,value` lines"),
+    };
+    let org = org
+        .or_else(|| std::env::var("SNYVI_ORG").ok())
+        .unwrap_or_default();
+    let by = std::env::var("SNYVI_ROUTINE").unwrap_or_default();
+    let cwd = project_dir(None).unwrap_or_default();
+    println!(
+        "{}",
+        client::measure(paths, &org, &cwd, &name, &values, &source, &by)?
+    );
+    Ok(())
+}
+
 /// `snyvi routine wake`: one line to a routine, as its watch would say it.
 fn routine_cmd(paths: &config::Paths, cmd: RoutineCmd) -> Result<()> {
     let RoutineCmd::Wake { name, line, desk } = cmd;
@@ -496,6 +555,7 @@ pub(crate) fn run() -> Result<()> {
         Cmd::Gallery { cmd } => gallery_cmd(&paths, cmd),
         Cmd::Routine { cmd } => routine_cmd(&paths, cmd),
         Cmd::Note { cmd } => note_cmd(&paths, cmd),
+        c @ Cmd::Measure { .. } => measure_cmd(&paths, c),
         Cmd::Status => status(&paths),
         Cmd::Bench { check } => bench::run(check),
         Cmd::Hi => hi(),
