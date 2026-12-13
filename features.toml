@@ -25,6 +25,19 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "fields"
+since = "1.78.0"
+title = "Fields your agents fill"
+line = "A person, a goal, a task, a service and each desk now have fields: Company, Plan, Last talk, Renewal, Stage, Last release. Agents fill them as they work and say where each value came from. What happened is written at once and can be undone; what is yours to decide waits for your yes, one field at a time. An empty field says who fills it, a guess has Right and Fix beside it, and the list of fields for a kind is a page you can edit."
+
+[[feature]]
+id = "org-keys"
+since = "1.78.0"
+title = "Keys belong to the organization"
+line = "A key you kept for one desk is its organization's now, so every desk in it starts with it. Where two desks held different values under one name, the one used last became the organization's and the other stays on its desk until you choose."
+small = "yes"
+
+[[feature]]
 id = "orgs"
 since = "1.77.0"
 title = "Desks in an organization"

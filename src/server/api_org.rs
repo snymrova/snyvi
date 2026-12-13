@@ -18,7 +18,9 @@
 
 use super::*;
 use crate::org;
-use crate::record::{self, access, gap, log, out, propose, run, talk, task, undo, Draft, Refused};
+use crate::record::{
+    self, access, fields, gap, log, out, propose, run, talk, task, undo, Draft, Refused,
+};
 
 #[derive(Deserialize, Default)]
 pub(crate) struct RecordBody {
@@ -194,6 +196,8 @@ pub(crate) async fn org_get(
         record::reindex(c, &root, id, now)?;
         // When the reader first looked at it (`run::open`).
         run::open(c, id, now)?;
+        // 1.78: each kind's field list and each desk's record, where missing.
+        org::lay_fields(c, &root, id, now)?;
         Ok(json!({
             // 1.77: the organization itself, its desks by id, and which
             // desk each thing waiting came from.
@@ -255,6 +259,8 @@ pub(crate) async fn org_record(
             "file": w.raw,
             "history": log::of(c, id, &key, 30)?,
             "came": propose::came_of(c, id, &key)?,
+            // 1.78: its kind's fields, filled or not, and who filled each.
+            "fields": fields::shown(c, &root, id, &w.record, now)?,
             "record": w,
         })))
     });
@@ -333,7 +339,14 @@ pub(crate) async fn org_write(
     };
     let d = b.draft();
     let r = app.store.clocked(|c, now| {
+        // 1.78: what its fields said before, so those the reader moved are theirs.
+        let was = record::settle(&d)
+            .ok()
+            .and_then(|s| record::read(c, &root, id, &s.key).ok().flatten())
+            .map(|w| w.record.facts)
+            .unwrap_or_default();
         let w = record::write(c, &root, id, &d, "you", now)?;
+        fields::saved(c, &root, id, &was, &w.record, now)?;
         log::add(
             c,
             &log::Entry {
@@ -954,6 +967,58 @@ pub(crate) async fn org_replay(
     });
     match r {
         Ok(v) => Json(v).into_response(),
+        Err(e) => org_err(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct FieldBody {
+    #[serde(default)]
+    pub(crate) key: String,
+    #[serde(default)]
+    pub(crate) field: String,
+    /// What the reader typed. Left out: what is there is right.
+    #[serde(default)]
+    pub(crate) value: Option<String>,
+}
+
+/// 1.78: the reader's hand on one field of one record: a value of their
+/// own, or their word that what an agent set is right (`fields::mine`).
+pub(crate) async fn org_field(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<FieldBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
+    let root = match root_of(&app, id) {
+        Ok(r) => r,
+        Err(no) => return *no,
+    };
+    let r = app.store.clocked(|c, now| {
+        fields::mine(
+            c,
+            &root,
+            id,
+            b.key.trim(),
+            &b.field,
+            b.value.as_deref(),
+            now,
+        )
+    });
+    match r {
+        Ok(Some(rec)) => {
+            org_moved(&app, id);
+            Json(json!({ "ok": true, "record": rec })).into_response()
+        }
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => org_err(e),
     }
 }

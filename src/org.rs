@@ -233,6 +233,23 @@ pub fn desks(conn: &Connection, org: i64) -> Result<Vec<i64>> {
     Ok(rows)
 }
 
+/// 1.78: a named organization's field lists and a record for each of its
+/// open desks, written out where there is none (`record::fields::ensure`).
+/// Personal keeps no records, so nothing is laid down for it.
+pub fn lay_fields(conn: &Connection, root: &str, org: i64, now: i64) -> Result<()> {
+    if root.is_empty() || !live(conn, org)? {
+        return Ok(());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT d.name, d.root FROM org_desks od JOIN desks d ON d.id = od.desk_id
+         WHERE od.org_id = ?1 AND d.closed_at = 0 ORDER BY od.added_at, od.desk_id",
+    )?;
+    let desks: Vec<(String, String)> = stmt
+        .query_map(params![org], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    crate::record::fields::ensure(conn, root, org, &desks, now)
+}
+
 /// What waits for the reader in an organization: proposals not answered and
 /// gaps still open and not put off. The `▾` shows it beside each name, so another
 /// organization's news is not hidden while this one is on screen.
@@ -526,8 +543,10 @@ pub fn key_names(conn: &Connection, org: i64) -> Result<Vec<String>> {
 
 /// The keys a desk's panels start with, its organization's added to its own
 /// (`own`: the desk's and the every-desk ones, one a name, as `desk::keys`
-/// gives them). By name, the desk's own wins over the organization's, and
-/// the organization's over an every-desk one. Personal has none.
+/// gives them). By name, the organization's wins over an every-desk one.
+/// 1.78: a desk has none of its own any more (`keys::move_keys`), but for
+/// one that differs from its organization's, which wins on that desk until
+/// the reader settles it. Personal's desks get Personal's.
 pub fn keys_for(conn: &Connection, desk: i64, own: Vec<DeskKey>) -> Result<Vec<DeskKey>> {
     let org = id_of(conn, desk)?;
     if org == 0 {
@@ -605,6 +624,9 @@ pub fn clear(conn: &Connection) -> Result<()> {
     conn.execute_batch("DELETE FROM org_desks; DELETE FROM orgs;")?;
     Ok(())
 }
+
+mod keys;
+pub use keys::{move_keys, own_keys, share_key};
 
 #[cfg(test)]
 mod tests;

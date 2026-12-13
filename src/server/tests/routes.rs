@@ -639,6 +639,23 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         Gate::Token,
         true,
     ),
+    // 1.78: a desk's own key becomes its organization's.
+    ("POST", "/api/desks/1/keys/X/share", None, Gate::Desk, true),
+    // 1.78: one field of one record: an agent's set, the reader's own hand.
+    (
+        "POST",
+        "/api/panes/nope/org/set",
+        Some(r#"{"key":"about","field":"Website","value":"https://x.test","source":"y"}"#),
+        Gate::Token,
+        true,
+    ),
+    (
+        "POST",
+        "/api/desks/1/org/field",
+        Some(r#"{"key":"about","field":"Website"}"#),
+        Gate::Desk,
+        true,
+    ),
     // 1.67: the line (`api_line`).
     ("GET", "/api/desks/1/line", None, Gate::Desk, true),
     (

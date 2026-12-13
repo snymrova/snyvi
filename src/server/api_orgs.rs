@@ -225,7 +225,7 @@ pub(crate) async fn remove_org(
 /// Keep a key for an organization: every desk in it is started with it, by
 /// name, unless the desk has its own of that name. The value goes where a
 /// desk's does (`crate::secrets`) and is in no log, event or response.
-/// Personal has no keys until it is renamed.
+/// 1.78: Personal keeps keys as any organization does.
 pub(crate) async fn add_org_key(
     State(app): S,
     headers: HeaderMap,
@@ -251,17 +251,6 @@ pub(crate) async fn add_org_key(
             Json(json!({ "error": "a key is one line, up to 4 KB" })),
         )
             .into_response();
-    }
-    match app.store.clocked(|c, _| org::live(c, id)) {
-        Ok(true) => {}
-        Ok(false) => return (
-            StatusCode::CONFLICT,
-            Json(
-                json!({ "error": "name the organization first: Personal has no keys of its own" }),
-            ),
-        )
-            .into_response(),
-        Err(e) => return err(e),
     }
     let owner = org::key_owner(id);
     let secrets = app.secrets.clone();
@@ -315,4 +304,56 @@ pub(crate) fn widget_key(app: &App, desk: i64, name: &str) -> Option<String> {
             .filter(|o| *o != 0 && desk != 0)?;
         app.secrets.value(crate::org::key_owner(org), name)
     })
+}
+
+/// 1.78: where a key named for a desk is kept: every desk's (0), or the
+/// desk's organization's, Personal included. With `own`, a name the desk
+/// still holds itself (it differed from its organization's and stayed) is
+/// the desk's.
+pub(crate) fn key_home(
+    app: &App,
+    desk: i64,
+    every: bool,
+    own: Option<&str>,
+) -> anyhow::Result<i64> {
+    if every {
+        return Ok(crate::desk::EVERY_DESK);
+    }
+    app.store.clocked(|c, now| {
+        if let Some(name) = own {
+            if org::own_keys(c, desk)?.iter().any(|n| n == name) {
+                return Ok(desk);
+            }
+        }
+        Ok(org::key_owner(
+            org::of(c, &app.paths.data_dir, desk, now)?.id,
+        ))
+    })
+}
+
+/// 1.78: a key a desk still holds of its own, because it differs from its
+/// organization's, becomes the organization's on the reader's word
+/// (`org::share_key`).
+pub(crate) async fn share_desk_key(
+    State(app): S,
+    headers: HeaderMap,
+    Path((id, name)): Path<(i64, String)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let app2 = app.clone();
+    let done =
+        tokio::task::spawn_blocking(move || org::share_key(&app2.store, &app2.secrets, id, &name))
+            .await;
+    match done {
+        Ok(Ok(true)) => {
+            desks_moved(&app);
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(Ok(false)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(e)) => err(e),
+        Err(e) => err(anyhow::anyhow!("moving the key: {e}")),
+    }
 }

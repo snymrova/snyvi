@@ -725,6 +725,8 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/panes/{id}/org/changed", get(pane_org_changed))
         .route("/api/panes/{id}/org/propose", post(pane_org_propose))
         .route("/api/panes/{id}/org/gap", post(pane_org_gap))
+        .route("/api/panes/{id}/org/set", post(pane_org_set))
+        .route("/api/desks/{id}/org/field", post(org_field))
         .route("/api/panes/{id}/org/task", post(pane_org_task))
         .route("/api/panes/{id}/org/reply", post(pane_org_reply))
         .route("/api/panes/{id}/org/send", post(pane_org_send))
@@ -743,6 +745,7 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/orgs/{id}/remove", post(remove_org))
         .route("/api/orgs/{id}/keys", post(add_org_key))
         .route("/api/orgs/{id}/keys/{name}/remove", post(remove_org_key))
+        .route("/api/desks/{id}/keys/{name}/share", post(share_desk_key))
 }
 
 /// Claude accounts (`api_accounts`): the list, adding one with its token,
@@ -1253,6 +1256,23 @@ async fn whats_new_at_start(app: &Arc<App>, applied_before: Option<String>) {
     // (one carried over from 1.76, or one the reader picked) stay out of its
     // commits: the folder is in that repository's own exclude file.
     let _ = app.store.clocked(|c, _| crate::org::exclude_all(c));
+    // 1.78: a key a desk held of its own is its organization's from here on.
+    // Once, before a panel can start: the value is moved and read back
+    // before the name is, and what cannot move stays where it was.
+    {
+        let app = app.clone();
+        let moved =
+            tokio::task::spawn_blocking(move || crate::org::move_keys(&app.store, &app.secrets))
+                .await;
+        if let Ok(Ok(m)) = moved {
+            if m.moved + m.differ + m.failed > 0 {
+                eprintln!(
+                    "snyvi: {} desk keys are their organization's now; {} differ from it and {} could not be read, and stay on their desks",
+                    m.moved, m.differ, m.failed
+                );
+            }
+        }
+    }
     let skill = tokio::task::spawn_blocking(crate::setup::sync_skill).await;
     if let Ok(Ok(Some(dir))) = skill {
         eprintln!(

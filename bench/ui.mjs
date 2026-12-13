@@ -4768,6 +4768,30 @@ async function orgRows(cdp, base) {
     rows.push(["a reload of Home is Home, not Today", stays,
       stays ? "/ twice, Home both times" : `at ${await p.ev("location.pathname + location.search")}`]);
 
+    // 1.78: a record's fields. The reader's value shows with whose it is,
+    // an empty one says who fills it, and Set writes one where it stands.
+    await post(`/api/desks/${a}/org/record`, { kind: "person", title: "Meera Shah", body: "Joined in March." });
+    await post(`/api/desks/${a}/org/field`, { key: "people/meera-shah", field: "Company", value: "Ledger" });
+    await p.goto(`${base}/org/${org}?v=people`);
+    const listed = await until(`!!document.querySelector('#doc button[data-go="people/meera-shah"]')`);
+    if (listed) await p.clickOn(`#doc button[data-go="people/meera-shah"]`);
+    const drawn = listed && await until(`!!document.querySelector("#doc .org-fs")`);
+    const fl = `[...document.querySelectorAll("#doc .org-fs > div")].map(e => e.textContent.replace(/\\s+/g, " ").trim())`;
+    const company = await p.ev(`${fl}.find(t => t.startsWith("Company")) || ""`);
+    const empty = await p.ev(`${fl}.find(t => t.startsWith("Last talk")) || ""`);
+    const fieldsOk = drawn && /Ledger/.test(company) && /you/.test(company) && /an agent fills this/.test(empty);
+    rows.push(["a person's fields are drawn: a value with whose it is, an empty one with who fills it", fieldsOk,
+      fieldsOk ? "Company Ledger · you; Last talk: an agent fills this" : `Company "${company}", Last talk "${empty}"`]);
+    if (drawn) {
+      await p.clickOn(`#doc .org-fs button[data-ffix="Plan"]`);
+      await until(`!!document.querySelector('#doc .org-fs [name="fvalue"]')`);
+      await p.ev(`(document.querySelector('#doc .org-fs [name="fvalue"]').value = "Group", 1)`);
+      await p.clickOn(`#doc .org-fs button[data-fsave="Plan"]`);
+    }
+    const set = drawn && await until(`/Group/.test(${fl}.find(t => t.startsWith("Plan")) || "")`);
+    rows.push(["Set on an empty field writes it there, and the count moves", set,
+      set ? await p.ev(`document.querySelector("#doc .org-fs").previousElementSibling.textContent.trim()`) : `Plan reads "${await p.ev(`${fl}.find(t => t.startsWith("Plan")) || ""`)}"`]);
+
     // The other desk is in Personal: Today and its desks, no sections.
     await p.goto(`${base}/desk/${b}`);
     const personal = await until(`/Personal/.test(${name}) && /org-b/.test(${desks})`);

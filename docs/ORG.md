@@ -282,9 +282,29 @@ names the review in `read`.
 folder stays, opening Organization on the desk brings it back), Features
 (14, the five later ones drawn as later), and All organizations (15).
 
-## An agent's eleven tools
+## Fields (1.78)
 
-`org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`,
+A kind has fields: the facts every record of it should carry (`src/record/fields.rs`).
+The list is a record, `collections/<kind>.md`, one line each (`- Renewal:
+date, decided`); with no file the defaults in code stand. A field is
+**observed** (what happened; an agent's `org_set` writes it at once, logged
+as `set`, undoable) or **decided** (the business's choice; `org_set` leaves
+a one-field proposal, and its yes moves that field alone on the record as
+it is then). Each value's source is a row in `org_fields`, believed only
+while its value matches the file. A desk has a record, `desks/<slug>.md`;
+snyvi fills only its Repo, from the checkout's git config, and agents fill
+the rest (Last release included). A gap may name a `key` and a `field`: the
+field shows "asked" until the reader sets it. The reader sets or confirms a
+field at `POST /api/desks/{id}/org/field`.
+
+Keys are the organization's from 1.78 (`src/org/keys.rs`): at daemon start
+each desk's own key is copied to its organization, read back, then moved.
+One that differs from the organization's stays on its desk, wins there, and
+has "Use for all" in the desk's Keys sheet (`/keys/{name}/share`).
+
+## An agent's twelve tools
+
+`org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`,
 `org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
 first lines, the levels, counts, what the reader answered since the agent
 last asked (told once), what waits on them, and what it was not shown.

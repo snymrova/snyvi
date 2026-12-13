@@ -227,6 +227,7 @@ const TOOLS: &[(&str, Tool)] = &[
     ("org_read", Session::org_read),
     ("org_changed", Session::org_changed),
     ("org_propose", Session::org_propose),
+    ("org_set", Session::org_set),
     ("org_gap", Session::org_gap),
     // 1.74: Work (`record::task`).
     ("org_task", Session::org_task),

@@ -179,12 +179,13 @@ const OLD_1_47: &str =
 /// 1.71's step, taken back (step 43, `record::SCHEMA_1_71`): an
 /// organization's records, links, search, access table, log and proposals.
 /// With it 1.77's (step 48, `org::SCHEMA_1_77`): the organizations and each
-/// desk's place in one; the renamed columns go with their tables.
+/// desk's place in one; the renamed columns go with their tables. And
+/// 1.78's (step 49): the fields table; its columns go with theirs.
 const OLD_1_71: &str = "DROP TABLE org_records; DROP TABLE org_links; DROP TABLE org_fts;
   DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;
   DROP TABLE org_state; DROP TABLE org_gaps; DROP TABLE org_reads; DROP TABLE org_out;
   DROP TABLE org_next; DROP TABLE org_runs; DROP TABLE org_used; DROP TABLE org_rules;
-  DROP TABLE orgs; DROP TABLE org_desks;";
+  DROP TABLE orgs; DROP TABLE org_desks; DROP TABLE org_fields;";
 
 /// 1.67's steps, taken back (step 41, `desk::line::COLUMNS_1_67`): a desk's
 /// goal, and a note's place in the queue, its done-when, claim and worktree;
@@ -2369,6 +2370,11 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
 
 /// 1.77's step back to 1.76: the organizations gone, every `org_*` table
 /// keyed by the desk again, and no desk tag.
+/// What step 49 (1.78, `record::fields`) added, taken away again.
+const OLD_1_77: &str = "DROP TABLE org_fields;
+  ALTER TABLE org_proposals DROP COLUMN field; ALTER TABLE org_proposals DROP COLUMN source;
+  ALTER TABLE org_gaps DROP COLUMN about; ALTER TABLE org_gaps DROP COLUMN field;";
+
 const OLD_1_76: &str = "DROP TABLE orgs; DROP TABLE org_desks;
   ALTER TABLE org_proposals DROP COLUMN from_desk; ALTER TABLE org_gaps DROP COLUMN from_desk;
   ALTER TABLE org_log DROP COLUMN from_desk; ALTER TABLE org_runs DROP COLUMN from_desk;
@@ -2403,7 +2409,7 @@ fn a_1_76_database_opens_with_its_organization_and_the_rest_in_personal() {
         )
     };
     let conn = Connection::open(&paths.db_path).unwrap();
-    conn.execute_batch(&format!("{OLD_1_76} PRAGMA user_version = 47;"))
+    conn.execute_batch(&format!("{OLD_1_77} {OLD_1_76} PRAGMA user_version = 47;"))
         .unwrap();
     conn.execute_batch(&format!(
         "INSERT INTO org_state (desk_id, opened_at) VALUES ({omd}, 50);

@@ -26,6 +26,16 @@ one record from another as `[[people/meera-shah]]`.
   user changes a level; never ask to have one raised.
 - **Every change is `org_propose`**, the record whole, with `why` (one line
   the user reads before saying yes) and `read` (the keys you used).
+- **One field is `org_set`.** `org_read` ends with the record's fields:
+  which are empty, and whether each is *observed* (what happened: a last
+  talk, a release; written at once and logged) or *decided* (the business's
+  choice: a plan, an owner; it waits for the user's yes). Set a field as you
+  work, the moment you read what it is, with `source`: the record, file,
+  commit or address you read it in. Never set one you did not read. With
+  nothing to read, `org_gap` with the record's `key` and the `field`. A
+  desk has a record too (`desks/<name>`): keep its Stage and Last release
+  current when you ship. The fields of a kind are a record,
+  `collections/<kind>`; to add one, propose a line there.
 - **Mark a guess.** A line you worked out and were not told ends with
   ` [guess]`. The user sees it tinted and confirms it. Never guess a price,
   a date, a promise or a name.

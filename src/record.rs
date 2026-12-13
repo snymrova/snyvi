@@ -36,6 +36,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod access;
+pub mod fields;
 pub mod gap;
 pub mod log;
 pub mod out;
@@ -248,7 +249,7 @@ pub fn clear(conn: &Connection) -> Result<()> {
         "DELETE FROM org_fts; DELETE FROM org_links; DELETE FROM org_records; DELETE FROM org_access;
          DELETE FROM org_log; DELETE FROM org_proposals; DELETE FROM org_state; DELETE FROM org_gaps;
          DELETE FROM org_reads; DELETE FROM org_out; DELETE FROM org_next; DELETE FROM org_runs;
-         DELETE FROM org_used; DELETE FROM org_rules;",
+         DELETE FROM org_used; DELETE FROM org_rules; DELETE FROM org_fields;",
     )?;
     Ok(())
 }
@@ -381,6 +382,24 @@ pub const KINDS: &[Kind] = &[
         dir: "reviews",
         plural: "reviews",
         agent: false,
+    },
+    // 1.78: the fields one kind of record has, a line each (`record::fields`).
+    // Knowledge's: how the business keeps its books is something it knows.
+    Kind {
+        name: "collection",
+        feature: "knowledge",
+        dir: "collections",
+        plural: "",
+        agent: true,
+    },
+    // 1.78: a desk of the organization, as the organization knows it: what
+    // it ships, where that runs. About's, as the page about the business is.
+    Kind {
+        name: "desk",
+        feature: "about",
+        dir: "desks",
+        plural: "",
+        agent: true,
     },
 ];
 
@@ -1375,6 +1394,6 @@ fn brief_at(
             hidden.join(", ")
         ));
     }
-    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_propose · org_gap · org_task · org_reply · org_send · org_routine · org_review\n");
+    out.push_str("\nNEXT\norg_find · org_read · org_changed · org_set · org_propose · org_gap · org_task · org_reply · org_send · org_routine · org_review\n");
     Ok(out)
 }

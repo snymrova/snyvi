@@ -42,6 +42,12 @@ pub struct Proposal {
     /// The facts it would set; none when it leaves them as they are.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub facts: Option<Vec<(String, String)>>,
+    /// 1.78: the one field this sets (`fields::set`); empty for a record whole.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub field: String,
+    /// What the agent read the field's value in.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source: String,
 }
 
 /// What came of a `propose`.
@@ -284,7 +290,7 @@ pub fn waiting(conn: &Connection, desk: i64) -> Result<Vec<Proposal>> {
     let mut st = conn.prepare(
         "SELECT p.id, p.key, p.kind, p.title, p.state, p.body, p.why, p.read, p.by, p.created_at,
                 NOT EXISTS (SELECT 1 FROM org_records r WHERE r.org_id = p.org_id AND r.key = p.key AND r.removed_at = 0),
-                p.facts
+                p.facts, p.field, p.source
          FROM org_proposals p WHERE p.org_id = ?1 AND p.answered_at = 0 ORDER BY p.id",
     )?;
     let rows = st.query_map(params![desk], |r| {
@@ -303,6 +309,8 @@ pub fn waiting(conn: &Connection, desk: i64) -> Result<Vec<Proposal>> {
             facts: r
                 .get::<_, Option<String>>(11)?
                 .and_then(|f| serde_json::from_str(&f).ok()),
+            field: r.get(12)?,
+            source: r.get(13)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -377,14 +385,28 @@ pub fn answer_with(
         }
     }
     let written = if yes {
-        let d = Draft {
-            kind,
-            slug: key.rsplit('/').next().unwrap_or("").to_string(),
-            title: title.clone(),
-            state,
-            body,
-            facts: facts.and_then(|f| serde_json::from_str(&f).ok()),
+        // 1.78: a proposal that is one field's sets that field on the record
+        // as it is now, and says where the value came from.
+        let one = fields::one_field(conn, root, desk, id, &key, facts.as_deref())?;
+        let d = match &one {
+            Some((d, ..)) => d.clone(),
+            None => Draft {
+                kind,
+                slug: key.rsplit('/').next().unwrap_or("").to_string(),
+                title: title.clone(),
+                state,
+                body,
+                facts: facts.and_then(|f| serde_json::from_str(&f).ok()),
+            },
         };
+        if let Some((_, field, value, source)) = &one {
+            let src = fields::Source {
+                by: &by,
+                source,
+                confirmed: true,
+            };
+            fields::note(conn, desk, &key, (field, value), &src, now)?;
+        }
         // The record is the agent's words and the reader's yes: the row
         // names the agent, and the log names both.
         let w = write(conn, root, desk, &d, &by, now)?;

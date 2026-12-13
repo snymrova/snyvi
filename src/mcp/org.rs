@@ -36,7 +36,13 @@ const PROPOSE: &str = "Propose a new record or a change to one. Send the record 
 patch) with `why`, one line the user reads before saying yes, and `read`, the keys you used. The access table \
 decides: at propose it waits for the user's yes and your next org_brief tells you the answer; at do it is \
 written now and logged. Pass `key` to change a record; without one a new record is named from its title. \
-Link records as [[people/meera-shah]]. Never fill a field by guessing.";
+Link records as [[people/meera-shah]]. Never fill a field by guessing. For one field of a record that is there, use org_set instead: it moves nothing else.";
+
+const SET: &str = "Set one field of one record from something you read. org_read lists a record's fields: which are empty, and \
+whether each is observed (what happened: a last talk, a release; written now and logged) or decided (the \
+business's own choice: a plan, an owner; it waits for the user's yes). `source` is what you read it in: a \
+record's key, a file, a commit, an address. Never set a field you did not read; with nothing to read, org_gap \
+with the record's `key` and the `field`. A date is 2026-12-31.";
 
 const GAP: &str = "File a question you could not answer from the records, in place of guessing. Say the question as the user \
 would ask it, and where you looked. It waits for the user on Today; they answer once and your next org_brief \
@@ -80,7 +86,7 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_find", "title": "Search the organization's records", "description": FIND,
             "inputSchema": { "type": "object", "properties": {
                 "query": { "type": "string", "description": "A few words: a name, a topic. All must match." },
-                "kind": { "type": "string", "enum": ["person", "page", "paste", "goal", "task", "message", "service", "routine", "skill", "review"],
+                "kind": { "type": "string", "enum": ["person", "page", "paste", "goal", "task", "message", "service", "routine", "skill", "review", "desk", "collection"],
                     "description": "With no query: this kind's index, a line a record, newest change first." }
             }, "additionalProperties": false },
             "annotations": read_only
@@ -117,10 +123,23 @@ pub(super) fn specs() -> Vec<Value> {
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
         }),
         json!({
+            "name": "org_set", "title": "Set one field of a record", "description": SET,
+            "inputSchema": { "type": "object", "properties": {
+                "key": { "type": "string", "description": "The record's key, from org_find: people/meera-shah, desks/website, about." },
+                "field": { "type": "string", "description": "The field's name, as org_read lists it: Plan, Last talk, Live URL." },
+                "value": { "type": "string", "description": "One line, at most 200 characters, in the field's type." },
+                "source": { "type": "string", "description": "What you read it in: conversations/meera-0412, a file's path, a commit, an address." },
+                "why": { "type": "string", "description": "Optional line for the user, for a field that waits for their yes." }
+            }, "required": ["key", "field", "value", "source"], "additionalProperties": false },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
+        }),
+        json!({
             "name": "org_gap", "title": "File a question no record answers", "description": GAP,
             "inputSchema": { "type": "object", "properties": {
                 "question": { "type": "string", "description": "One line, as the user would ask it: What do we do with a refund after 7 days?" },
-                "looked": { "type": "string", "description": "Where you looked, in a line: About's prices, no page on refunds." }
+                "looked": { "type": "string", "description": "Where you looked, in a line: About's prices, no page on refunds." },
+                "key": { "type": "string", "description": "Optional: the record the question is about, when it is about one field of it." },
+                "field": { "type": "string", "description": "Optional, with key: the field you could not fill." }
             }, "required": ["question"], "additionalProperties": false },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
         }),
@@ -278,6 +297,7 @@ impl Session {
         };
         let body = json!({
             "question": arg(args, "question"), "looked": arg(args, "looked"), "by": self.by(),
+            "key": arg(args, "key"), "field": arg(args, "field"),
         });
         match client::pane_thread(&self.paths, p, "org/gap", body) {
             Ok(r) => {
@@ -378,6 +398,32 @@ impl Session {
         match client::pane_thread(&self.paths, p, "org/review", body) {
             Ok(r) => said(r["text"].as_str().unwrap_or_default(), false),
             Err(e) => said(format!("Nothing was written: {e}"), true),
+        }
+    }
+
+    pub(super) fn org_set(&self, args: &Value) -> Value {
+        let Some(p) = self.pane.as_deref() else {
+            return said(NO_DESK, true);
+        };
+        let body = json!({
+            "key": arg(args, "key"), "field": arg(args, "field"), "value": arg(args, "value"),
+            "source": arg(args, "source"), "why": arg(args, "why"), "by": self.by(),
+        });
+        match client::pane_thread(&self.paths, p, "org/set", body) {
+            Ok(r) => match (r.get("waiting").and_then(Value::as_i64), r.get("written")) {
+                (Some(n), _) => said(
+                    format!(
+                        "Proposed as #{n}: this field is the user's to decide, so it waits for their yes. It is not set yet; do not build on it. Your next org_brief says what they answered."
+                    ),
+                    false,
+                ),
+                (_, Some(w)) => said(
+                    format!("Set and logged, with where you read it: {}.", line(w)),
+                    false,
+                ),
+                _ => said("snyvi took it, and did not say how.", false),
+            },
+            Err(e) => said(format!("Not set: {e}"), true),
         }
     }
 

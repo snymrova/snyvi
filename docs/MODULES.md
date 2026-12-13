@@ -33,12 +33,14 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/routine.rs` | 800 | 1.76: routines and skills as records. A routine's `When`, when it is next due, a run an agent starts and ends with one line, the reader's switch, Run now and Pause; skills counted as they are read; the starting ones |
 | `src/record/review.rs` | 530 | 1.76: the week counted by the daemon and its review, corrections, a rule proposed from two of them, and one organization's card among all |
 | `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
+| `src/record/fields.rs` | 825 | 1.78: a kind's fields (`collections/<kind>.md` or the defaults), observed or decided, each value's source in `org_fields`; `set` for an agent, `mine` for the reader, a desk's record |
+| `src/org/keys.rs` | 277 | 1.78: a desk's own keys become its organization's at daemon start, value first and read back; one that differs stays until the reader shares it |
 | `src/org.rs` | 520 | 1.77: organizations above desks -- `orgs`, `org_desks`, migration 48 (a 1.76 organization carried over with its desk's id, the rest in Personal), the folder, an organization's keys, the desk a proposal or gap came from |
 | `src/server/api_orgs.rs` | 320 | 1.77: the organizations for the page: the list, make, name, a desk moved in, an empty one removed, its keys; capability only |
 | `src/server/api_org.rs` | 590 | the records for the page: the list, one record, the reader's save, their yes or no to a proposal, a level and a budget, Pause, a gap answered, Undo, the agent's view, a search; behind `refuse_desk` |
 | `src/server/api_org_agent.rs` | 400 | the records for an agent in a panel: brief, find or index, read, changed, propose, gap, and whether there is an organization (token + running pane, its own desk only) |
 | `src/server/api_org_run.rs` | 315 | 1.76: routines, skills, rules, the week, Settings and all organizations for the page; a routine's run and the review for an agent |
-| `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
+| `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
 | `ui/org.js`, `ui/org-setup.js`, `ui/org-loop.js` | 580, 200, 290 | the organization's shell, Today, About, People, Knowledge, a record's page, a paste; Setup as a form or an interview; and 1.73's loop: Access, the Log, a proposal and a gap opened, Pause, the box, "You · Agent". Lazy chunks |
 | `ui/org-talk.js` | 385 | 1.75: Conversations with a reply in every state of being sent, Integrations and a service's sheet, "on its own", and Replay |
 | `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features, All organizations |

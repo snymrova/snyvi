@@ -17,6 +17,7 @@ pub(super) fn db() -> Connection {
     // migration itself makes no organization.
     conn.execute_batch(DESKS).unwrap();
     conn.execute_batch(crate::org::SCHEMA_1_77).unwrap();
+    conn.execute_batch(fields::SCHEMA_1_78).unwrap();
     // Two named organizations, 1 and 2: what a test's numbers are.
     conn.execute_batch(
         "INSERT INTO orgs (id, name) VALUES (1, 'Ledger'); INSERT INTO orgs (id, name) VALUES (2, 'Other');",
@@ -1462,4 +1463,298 @@ fn a_task_that_names_a_desk_is_taken_from_that_desk_only() {
     c.execute("UPDATE desks SET closed_at = 120 WHERE id = 7", [])
         .unwrap();
     task::act(&c, &root, 1, &key, &task::Act::Take, &on("p1", "App"), 130).unwrap();
+}
+
+// ---------- 1.78: fields (`record::fields`) ----------
+
+fn setter<'a>(source: &'a str) -> fields::Setter<'a> {
+    fields::Setter {
+        source,
+        why: "",
+        by: "claude-code",
+        pane: "p1",
+    }
+}
+
+fn meera(c: &Connection, root: &str) {
+    write(
+        c,
+        root,
+        1,
+        &person("Meera Shah", "Joined in March."),
+        "you",
+        10,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_field_list_is_its_file_or_the_defaults() {
+    let (_d, root, c) = desk("snyvi-fields-list");
+    let names = |c: &Connection| -> Vec<String> {
+        fields::of(c, &root, 1, "person")
+            .unwrap()
+            .into_iter()
+            .map(|f| f.name)
+            .collect()
+    };
+    assert!(names(&c).contains(&"Renewal".to_string()));
+    assert!(fields::of(&c, &root, 1, "paste").unwrap().is_empty());
+    // Laid down, the file says what the defaults said.
+    fields::ensure(&c, &root, 1, &[], 5).unwrap();
+    assert!(names(&c).contains(&"Renewal".to_string()));
+    // Edited, the file is the list: a new field, an unknown type read as text.
+    let d = Draft {
+        kind: "collection".into(),
+        slug: "person".into(),
+        title: "person: fields".into(),
+        body: "Prose stays prose.\n- Plan: text, decided\n- Seen: date, observed\n- Shoe: boot\n- Plan: text\n".into(),
+        ..Default::default()
+    };
+    write(&c, &root, 1, &d, "you", 6).unwrap();
+    let list = fields::of(&c, &root, 1, "person").unwrap();
+    assert_eq!(names(&c), ["Plan", "Seen", "Shoe"]);
+    assert_eq!(
+        (list[1].ty.as_str(), list[1].fill),
+        ("date", fields::Fill::Observed)
+    );
+    assert_eq!(
+        (list[2].ty.as_str(), list[2].fill),
+        ("text", fields::Fill::Decided)
+    );
+}
+
+#[test]
+fn an_observed_field_is_written_with_its_source_and_can_be_undone() {
+    let (_d, root, c) = desk("snyvi-fields-observed");
+    meera(&c, &root);
+    let key = "people/meera-shah";
+    let out = fields::set(
+        &c,
+        &root,
+        1,
+        key,
+        ("last talk", "2026-12-03"),
+        &setter("conversations/m-1"),
+        20,
+    )
+    .unwrap();
+    assert!(matches!(out, fields::Set::Written(_)));
+    let w = read(&c, &root, 1, key).unwrap().unwrap();
+    assert_eq!(w.body.trim(), "Joined in March.");
+    let shown = fields::shown(&c, &root, 1, &w.record, 30).unwrap();
+    let f = shown.iter().find(|f| f.name == "Last talk").unwrap();
+    assert_eq!(
+        (f.value.as_str(), f.by.as_str(), f.source.as_str()),
+        ("2026-12-03", "claude-code", "conversations/m-1")
+    );
+    assert!(!f.guess && !f.stale);
+    // Old enough, it is asked to be looked at again.
+    let later = fields::shown(&c, &root, 1, &w.record, 30 + fields::STALE_SECS + 1).unwrap();
+    assert!(later.iter().find(|f| f.name == "Last talk").unwrap().stale);
+    // The log line is one Undo takes back.
+    let line = log::recent(&c, 1, 5)
+        .unwrap()
+        .into_iter()
+        .find(|l| l.act == "set")
+        .unwrap();
+    undo::undo(&c, &root, 1, line.id, 40).unwrap().unwrap();
+    let w = read(&c, &root, 1, key).unwrap().unwrap();
+    assert!(w.record.facts.is_empty());
+    // What is said to an agent names what is empty.
+    let said = fields::say(&fields::shown(&c, &root, 1, &w.record, 41).unwrap());
+    assert!(
+        said.contains("fields: 0 of 7 filled") && said.contains("Last talk (date, observed)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_set_is_refused_in_words_when_it_is_not_one() {
+    let (_d, root, c) = desk("snyvi-fields-refused");
+    meera(&c, &root);
+    let key = "people/meera-shah";
+    let set =
+        |f: &str, v: &str, s: &str| refused(fields::set(&c, &root, 1, key, (f, v), &setter(s), 20));
+    assert!(set("Shoe size", "42", "x").contains("has no field \"Shoe size\""));
+    assert!(set("Last talk", "3 Dec", "x").contains("a date as 2026-12-31"));
+    assert!(set("Last talk", "2026-12-03", " ").contains("needs `source`"));
+    assert!(set("Company", "Ledger [guess]", "x").contains("never a guess"));
+    assert!(set("Company", "", "x").contains("emptied only by the user"));
+    assert!(refused(fields::set(
+        &c,
+        &root,
+        1,
+        "people/nobody",
+        ("Company", "x"),
+        &setter("x"),
+        20
+    ))
+    .contains("there is no record"));
+    access::set(&c, 1, "people", Level::Read, 1).unwrap();
+    assert!(set("Company", "Ledger", "x").contains("at \"read\""));
+    access::set(&c, 1, "people", Level::Propose, 1).unwrap();
+    run::pause(&c, 1, true, 2).unwrap();
+    assert!(set("Company", "Ledger", "x").contains("Nothing was written"));
+}
+
+#[test]
+fn a_decided_field_waits_and_two_of_them_do_not_undo_each_other() {
+    let (_d, root, c) = desk("snyvi-fields-decided");
+    meera(&c, &root);
+    let key = "people/meera-shah";
+    let wait = |f: &str, v: &str| match fields::set(
+        &c,
+        &root,
+        1,
+        key,
+        (f, v),
+        &setter("conversations/m-1"),
+        20,
+    )
+    .unwrap()
+    {
+        fields::Set::Waiting(id) => id,
+        other => panic!("{other:?}"),
+    };
+    let (plan, role) = (wait("Plan", "Enterprise"), wait("Role", "Head of Ops"));
+    assert!(read(&c, &root, 1, key)
+        .unwrap()
+        .unwrap()
+        .record
+        .facts
+        .is_empty());
+    let waiting = propose::waiting(&c, 1).unwrap();
+    assert_eq!(
+        (waiting[0].field.as_str(), waiting[0].source.as_str()),
+        ("Plan", "conversations/m-1")
+    );
+    // The reader's own value lands between the two answers and stays.
+    fields::mine(&c, &root, 1, key, "Owner", Some("Trapti"), 25)
+        .unwrap()
+        .unwrap();
+    propose::answer(&c, &root, 1, role, true, "", 30)
+        .unwrap()
+        .unwrap();
+    propose::answer(&c, &root, 1, plan, true, "", 31)
+        .unwrap()
+        .unwrap();
+    let w = read(&c, &root, 1, key).unwrap().unwrap();
+    let shown = fields::shown(&c, &root, 1, &w.record, 40).unwrap();
+    let val = |n: &str| {
+        shown
+            .iter()
+            .find(|f| f.name == n)
+            .map(|f| (f.value.as_str(), f.by.as_str(), f.guess))
+            .unwrap()
+    };
+    assert_eq!(val("Plan"), ("Enterprise", "claude-code", false));
+    assert_eq!(val("Role"), ("Head of Ops", "claude-code", false));
+    assert_eq!(val("Owner"), ("Trapti", "you", false));
+}
+
+#[test]
+fn at_do_a_decided_field_is_a_guess_until_the_reader_says_right() {
+    let (_d, root, c) = desk("snyvi-fields-guess");
+    meera(&c, &root);
+    access::set(&c, 1, "people", Level::Do, 1).unwrap();
+    let key = "people/meera-shah";
+    let out = fields::set(
+        &c,
+        &root,
+        1,
+        key,
+        ("Plan", "Group"),
+        &setter("an invoice"),
+        20,
+    )
+    .unwrap();
+    assert!(matches!(out, fields::Set::Written(_)));
+    let plan = |c: &Connection, now: i64| {
+        let w = read(c, &root, 1, key).unwrap().unwrap();
+        fields::shown(c, &root, 1, &w.record, now)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.name == "Plan")
+            .unwrap()
+    };
+    assert!(plan(&c, 21).guess);
+    fields::mine(&c, &root, 1, key, "Plan", None, 22)
+        .unwrap()
+        .unwrap();
+    assert!(!plan(&c, 23).guess);
+    // A head edited by hand has no source: the row is for the old value.
+    let path = std::path::Path::new(&root).join("people/meera-shah.md");
+    let text = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("Plan: Group", "Plan: Solo, by hand");
+    std::fs::write(&path, text).unwrap();
+    reindex(&c, &root, 1, 30).unwrap();
+    let p = plan(&c, 31);
+    assert_eq!(
+        (p.value.as_str(), p.by.as_str(), p.guess),
+        ("Solo, by hand", "", false)
+    );
+}
+
+#[test]
+fn a_gap_on_a_field_shows_there_until_the_reader_fills_it() {
+    let (_d, root, c) = desk("snyvi-fields-gap");
+    meera(&c, &root);
+    let key = "people/meera-shah";
+    let (id, _) = gap::report(
+        &c,
+        1,
+        "When does Meera renew?",
+        "her page",
+        "claude-code",
+        "p1",
+        20,
+    )
+    .unwrap();
+    fields::asked(&c, id, key, "Renewal").unwrap();
+    let renewal = |c: &Connection| {
+        let w = read(c, &root, 1, key).unwrap().unwrap();
+        fields::shown(c, &root, 1, &w.record, 30)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.name == "Renewal")
+            .unwrap()
+    };
+    assert!(renewal(&c).asked);
+    fields::mine(&c, &root, 1, key, "Renewal", Some("2027-03-01"), 31)
+        .unwrap()
+        .unwrap();
+    let r = renewal(&c);
+    assert!(!r.asked && r.value == "2027-03-01");
+    assert!(gap::open(&c, 1).unwrap().is_empty());
+    assert_eq!(gap::tell(&c, 1, None).unwrap()[0].key, key);
+}
+
+#[test]
+fn a_desk_gets_a_record_with_its_repo_and_no_token() {
+    let (d, root, c) = desk("snyvi-fields-desk");
+    let folder = d.path.join("checkout");
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    std::fs::write(
+        folder.join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://me:s3cret@example.test/ledger.git\n",
+    )
+    .unwrap();
+    let desks = [(
+        "Ledger API".to_string(),
+        folder.to_string_lossy().into_owned(),
+    )];
+    fields::ensure(&c, &root, 1, &desks, 5).unwrap();
+    fields::ensure(&c, &root, 1, &desks, 6).unwrap();
+    let w = read(&c, &root, 1, "desks/ledger-api").unwrap().unwrap();
+    assert_eq!(
+        w.record.facts,
+        [(
+            "Repo".to_string(),
+            "https://example.test/ledger.git".to_string()
+        )]
+    );
+    assert_eq!(w.record.updated_at, 5);
+    assert!(log::recent(&c, 1, 5).unwrap().is_empty());
 }

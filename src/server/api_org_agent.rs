@@ -21,7 +21,7 @@
 //! (`org_seen_text`), so what they check is what an agent gets.
 
 use super::*;
-use crate::record::{self, access, gap, out, propose, run, say, talk, task};
+use crate::record::{self, access, fields, gap, out, propose, run, say, talk, task};
 
 #[derive(Deserialize, Default)]
 pub(crate) struct OrgQ {
@@ -47,6 +47,28 @@ pub(crate) struct GapBody {
     /// Where the agent looked, in a line.
     #[serde(default)]
     pub(crate) looked: String,
+    #[serde(default)]
+    pub(crate) by: String,
+    /// 1.78: the record and the field the question is about, when it is one.
+    #[serde(default)]
+    pub(crate) key: String,
+    #[serde(default)]
+    pub(crate) field: String,
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct SetBody {
+    #[serde(default)]
+    pub(crate) key: String,
+    #[serde(default)]
+    pub(crate) field: String,
+    #[serde(default)]
+    pub(crate) value: String,
+    /// What the agent read it in.
+    #[serde(default)]
+    pub(crate) source: String,
+    #[serde(default)]
+    pub(crate) why: String,
     #[serde(default)]
     pub(crate) by: String,
 }
@@ -93,6 +115,7 @@ pub(crate) async fn pane_org_brief(
     };
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &placed.root, placed.desk_id, now)?;
+        crate::org::lay_fields(c, &placed.root, placed.desk_id, now)?;
         // A run starts with its brief: what was read before is not counted.
         run::start(c, placed.desk_id, &id)?;
         let on = desk_name(c, from_desk)?;
@@ -194,6 +217,8 @@ pub(crate) async fn pane_org_read(
             return Ok(None);
         };
         let mut text = say::whole(&w, now);
+        // 1.78: which of its fields are empty, and whose each is to fill.
+        text.push_str(&fields::say(&fields::shown(c, &placed.root, desk, &w.record, now)?));
         // 1.76: a skill loaded is counted, for its page.
         if kind.name == "skill" {
             record::routine::used(c, desk, &key, now)?;
@@ -292,6 +317,54 @@ pub(crate) async fn pane_org_propose(
     }
 }
 
+/// 1.78: an agent sets one field of one record (`fields::set`). Observed,
+/// it is written and logged; decided, it waits for the reader like any
+/// proposal. The answer says which.
+pub(crate) async fn pane_org_set(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<SetBody>,
+) -> Response {
+    let (placed, from_desk) = match org_pane(&app, &headers, &id) {
+        Ok(p) => p,
+        Err(no) => return *no,
+    };
+    let desk = placed.desk_id;
+    let from = fields::Setter {
+        source: &b.source,
+        why: &b.why,
+        by: &b.by,
+        pane: &id,
+    };
+    let r = app.store.clocked(|c, now| {
+        org_opened(c, desk)?;
+        record::reindex(c, &placed.root, desk, now)?;
+        let out = fields::set(
+            c,
+            &placed.root,
+            desk,
+            b.key.trim(),
+            (&b.field, &b.value),
+            &from,
+            now,
+        )?;
+        crate::org::tag(c, desk, &id, from_desk, now)?;
+        Ok(out)
+    });
+    match r {
+        Ok(fields::Set::Waiting(n)) => {
+            org_moved(&app, desk);
+            (StatusCode::CREATED, Json(json!({ "waiting": n }))).into_response()
+        }
+        Ok(fields::Set::Written(rec)) => {
+            org_moved(&app, desk);
+            (StatusCode::CREATED, Json(json!({ "written": rec }))).into_response()
+        }
+        Err(e) => org_err(e),
+    }
+}
+
 /// 1.77: the pane an agent's call names, placed in its desk's organization.
 /// What comes back as `Placed` has the **organization's** folder, id and name
 /// in `root`, `desk_id` and `desk_name`, so every route below hands
@@ -352,6 +425,7 @@ pub(crate) async fn pane_org_gap(
     let r = app.store.clocked(|c, now| {
         org_opened(c, desk)?;
         let out = gap::report(c, desk, &b.question, &b.looked, &b.by, &id, now)?;
+        fields::asked(c, out.0, b.key.trim(), &b.field)?;
         crate::org::tag(c, desk, &id, from_desk, now)?;
         Ok(out)
     });

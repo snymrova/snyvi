@@ -51,7 +51,7 @@ Read this, then `docs/MODULES.md` when you need the longer map.
 3. **Agent in a panel**: `SNYVI_SESSION` in the pane env → MCP `read_desk`, `mark_desk_note`, `suggest`, `leave_off`, `name_panel`, `offer` → `client.rs` → `/api/panes/{id}/*` (token) → `desk` → SSE.
 4. **A friend** (`docs/PEER.md`): Send to… → `api_peer` seals + signs → `relay.snyvi.com` mailbox → pushed down the other daemon's link (`peer_link`) → `peer::open` against the pinned key → `receive::receive` (origin `peer`, project "From <name>") → the same `doc` event.
 5. **A routine** (`docs/TERMINAL.md` §9b): the Routines field's line → `api_routine` (capability) → a draft row → Try once now / Start it → the clock (`lifecycle::ring_due` → `routine_run::ring`) → `claude --permission-mode auto --settings <waits> -- /<line>` in a panel in the back → its cards → the reader's answers → the next session's argv.
-6. **A record** (`docs/ORG.md`): `org_propose` → `client.rs` → `/api/panes/{id}/org/propose` (token) → `record::propose` asks the access table → it waits for the reader's yes (`/api/desks/{id}/org/proposals/{p}`, capability) or, at Do, is written → the file under `org/`, its row, a line of the log → the `org` event.
+6. **A record** (`docs/ORG.md`): `org_propose` → `client.rs` → `/api/panes/{id}/org/propose` (token) → `record::propose` asks the access table → it waits for the reader's yes (`/api/desks/{id}/org/proposals/{p}`, capability) or, at Do, is written → the file under `org/`, its row, a line of the log → the `org` event. One field goes by `org_set` (`record::fields`): an observed one is written at once with its source, a decided one waits as a one-field proposal.
 
 ## Invariants (do not move them)
 
