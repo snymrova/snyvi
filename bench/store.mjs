@@ -63,7 +63,8 @@ const DOCS = Number(process.env.SNYVI_BENCH_DOCS || flag("--docs") || 500);
  * A cold connection first reads the schema, which every migration lengthens
  * (12 pages at 1.78, whose three migrations took the delete from 24 pages to
  * 25 while the delete itself cost no more). That read is the same for any
- * statement, so it is measured on its own, as `SELECT 1`, and taken off:
+ * statement, so the bench reads it first in the same session, and the
+ * delete's own count leaves it out:
  * this row holds the delete, at 13 pages with 500 documents in 1.78. */
 const BUDGET_BYTES = 80 * 1024;
 
@@ -186,9 +187,12 @@ async function main() {
     const own = Number(query(db, `SELECT length(title) + length(body) FROM docs_fts WHERE rowid = (SELECT rowid FROM docs WHERE id = '${victim}')`));
     const budget = own + BUDGET_BYTES;
     // What the daemon runs on a save, measured cold.
-    const schema = misses(db, "SELECT 1;").misses;
-    const cold = misses(db, `DELETE FROM docs_fts WHERE rowid = (SELECT rowid FROM docs WHERE id = '${victim}');`);
-    const byRowid = { ...cold, misses: cold.misses - schema };
+    // One session: the schema is read first, by a statement that reads only
+    // it (sqlite3 shells differ on whether `SELECT 1` loads it), so the
+    // delete's own block, the last, counts the delete alone.
+    const READ_SCHEMA = "SELECT count(*) FROM sqlite_schema;";
+    const schema = misses(db, READ_SCHEMA).misses;
+    const byRowid = misses(db, `${READ_SCHEMA}\nDELETE FROM docs_fts WHERE rowid = (SELECT rowid FROM docs WHERE id = '${victim}');`);
     // What it ran through 1.16, for the record, on a fresh copy so the first
     // delete's page reads are not in its cache.
     const db2 = join(tmp, "bench2.db");
