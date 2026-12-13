@@ -1087,9 +1087,8 @@ fn an_agent_is_handed_an_index_a_record_and_what_it_may_do_as_text() {
     assert!(text.starts_with("# people · 2\n"), "{text}");
     assert!(text.contains("people/meera-shah · Meera Shah (member) · Plan: Group · "));
     assert!(text.contains("by claude-code · 1 guessed"));
-    assert!(
-        say::index(kind("person").unwrap(), 9, &rows, &[], 260).contains("Showing the 2 changed last")
-    );
+    assert!(say::index(kind("person").unwrap(), 9, &rows, &[], 260)
+        .contains("Showing the 2 changed last"));
     let w = read(&c, &root, 1, "people/meera-shah").unwrap().unwrap();
     let whole = say::whole(&w, 260);
     assert!(

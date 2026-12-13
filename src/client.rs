@@ -1293,9 +1293,19 @@ pub fn measure(
             let at = j["org"].as_str().unwrap_or("the organization");
             let latest = m["latest"]["value"]
                 .as_f64()
-                .map(|v| format!(", newest {} on {}", crate::record::number::fmt(v), m["latest"]["date"].as_str().unwrap_or("")))
+                .map(|v| {
+                    format!(
+                        ", newest {} on {}",
+                        crate::record::number::fmt(v),
+                        m["latest"]["date"].as_str().unwrap_or("")
+                    )
+                })
                 .unwrap_or_default();
-            let made = if m["made"].as_bool() == Some(true) { " (made)" } else { "" };
+            let made = if m["made"].as_bool() == Some(true) {
+                " (made)"
+            } else {
+                ""
+            };
             let mut line = format!(
                 "{} in {at}{made}: {} added{latest}",
                 m["key"].as_str().unwrap_or(name),
@@ -1307,7 +1317,9 @@ pub fn measure(
             Ok(line)
         }
         401 => bail!("the daemon refused the token; is this the same user it runs as?"),
-        404 if j["error"].is_null() => bail!("this daemon is older than `snyvi measure`; run `snyvi restart`"),
+        404 if j["error"].is_null() => {
+            bail!("this daemon is older than `snyvi measure`; run `snyvi restart`")
+        }
         _ => bail!("{}", j["error"].as_str().unwrap_or("the daemon said no")),
     }
 }

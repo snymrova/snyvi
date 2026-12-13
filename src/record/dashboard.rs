@@ -76,7 +76,10 @@ pub struct Part {
 fn name_key(n: &str) -> String {
     let n = n.trim();
     if n.starts_with("goals/") || n.starts_with("[[goals/") {
-        return n.trim_start_matches("[[").trim_end_matches("]]").to_string();
+        return n
+            .trim_start_matches("[[")
+            .trim_end_matches("]]")
+            .to_string();
     }
     number::key_of_figure(n).unwrap_or_else(|| n.to_string())
 }
@@ -113,7 +116,13 @@ fn block(lines: &[&str]) -> Panel {
             "title" => p.title = one_line(v, 120),
             "plan" => p.plan = v.to_string(),
             "events" => p.events = name_key(v),
-            "days" => p.days = if v.eq_ignore_ascii_case("all") { 0 } else { v.parse().unwrap_or(DAYS).clamp(1, 3650) },
+            "days" => {
+                p.days = if v.eq_ignore_ascii_case("all") {
+                    0
+                } else {
+                    v.parse().unwrap_or(DAYS).clamp(1, 3650)
+                }
+            }
             "by" => p.by = v.to_lowercase(),
             "how" => p.how = v.to_lowercase(),
             "watch" => p.watch = v.to_lowercase(),
@@ -177,7 +186,10 @@ pub fn panels(body: &str) -> Vec<Panel> {
 /// that is no figure here, a funnel of one step.
 pub fn problem(conn: &Connection, org: i64, p: &Panel) -> Result<String> {
     if p.kind.is_empty() {
-        return Ok(format!("a panel starts with its kind: {}", PANELS.join(", ")));
+        return Ok(format!(
+            "a panel starts with its kind: {}",
+            PANELS.join(", ")
+        ));
     }
     if p.kind == "text" {
         return Ok(String::new());
@@ -253,9 +265,19 @@ fn rates(plan: &str) -> Vec<Option<f64>> {
 
 /// A figure's value in a panel's window: its newest, or with `how: sum` the
 /// sum of its values in `days`.
-fn window_value(conn: &Connection, org: i64, key: &str, p: &Panel, now: i64) -> Result<Option<f64>> {
+fn window_value(
+    conn: &Connection,
+    org: i64,
+    key: &str,
+    p: &Panel,
+    now: i64,
+) -> Result<Option<f64>> {
     if p.how == "sum" {
-        let from = if p.days > 0 { number::days_before(&number::today(now), p.days) } else { String::new() };
+        let from = if p.days > 0 {
+            number::days_before(&number::today(now), p.days)
+        } else {
+            String::new()
+        };
         let s = number::series(conn, org, key, &from)?;
         return Ok((!s.is_empty()).then(|| s.iter().map(|(_, v)| v).sum()));
     }
@@ -281,7 +303,11 @@ pub fn funnel(conn: &Connection, org: i64, p: &Panel, now: i64) -> Result<Vec<St
             (_, Some(prev), Some(v)) if prev > 0.0 => Some(v / prev),
             _ => None,
         };
-        let plan = if i == 0 { None } else { plans.get(i - 1).copied().flatten() };
+        let plan = if i == 0 {
+            None
+        } else {
+            plans.get(i - 1).copied().flatten()
+        };
         steps.push(Step {
             key: key.clone(),
             title,
@@ -314,7 +340,14 @@ pub fn events(body: &str) -> Vec<(String, String)> {
         .filter_map(|l| {
             let l = l.trim().trim_start_matches(['-', '*']).trim();
             let (date, rest) = (l.get(..10)?, l.get(10..)?);
-            number::date_ok(date).then(|| (date.to_string(), rest.trim_start_matches([':', ' ', '—', '-']).trim().to_string()))
+            number::date_ok(date).then(|| {
+                (
+                    date.to_string(),
+                    rest.trim_start_matches([':', ' ', '—', '-'])
+                        .trim()
+                        .to_string(),
+                )
+            })
         })
         .take(200)
         .collect()
@@ -336,13 +369,14 @@ fn work_of(conn: &Connection, root: &str, org: i64, goal: &str) -> Result<Vec<It
     if let Some(w) = read(conn, root, org, goal)? {
         for l in w.body.lines() {
             let t = l.trim();
-            let (done, rest) = if let Some(r) = t.strip_prefix("- [x]").or_else(|| t.strip_prefix("- [X]")) {
-                (true, r)
-            } else if let Some(r) = t.strip_prefix("- [ ]") {
-                (false, r)
-            } else {
-                continue;
-            };
+            let (done, rest) =
+                if let Some(r) = t.strip_prefix("- [x]").or_else(|| t.strip_prefix("- [X]")) {
+                    (true, r)
+                } else if let Some(r) = t.strip_prefix("- [ ]") {
+                    (false, r)
+                } else {
+                    continue;
+                };
             out.push(Item {
                 title: one_line(rest, 200),
                 done,
@@ -395,7 +429,13 @@ pub struct DrawnPart {
     pub panel: Option<Drawn>,
 }
 
-fn with_window(conn: &Connection, org: i64, key: &str, days: i64, now: i64) -> Result<Option<Figure>> {
+fn with_window(
+    conn: &Connection,
+    org: i64,
+    key: &str,
+    days: i64,
+    now: i64,
+) -> Result<Option<Figure>> {
     let Some(r) = conn
         .query_row(
             &format!("SELECT {RECORD_COLS} FROM org_records WHERE org_id = ?1 AND key = ?2 AND removed_at = 0"),
@@ -407,7 +447,11 @@ fn with_window(conn: &Connection, org: i64, key: &str, days: i64, now: i64) -> R
         return Ok(None);
     };
     let mut f = number::figure(conn, org, &r, 0, now)?;
-    let from = if days > 0 { number::days_before(&number::today(now), days) } else { String::new() };
+    let from = if days > 0 {
+        number::days_before(&number::today(now), days)
+    } else {
+        String::new()
+    };
     f.series = number::series(conn, org, key, &from)?;
     Ok(Some(f))
 }
@@ -454,7 +498,13 @@ pub fn draw_panel(conn: &Connection, root: &str, org: i64, p: &Panel, now: i64) 
 }
 
 /// A dashboard drawn whole.
-pub fn draw(conn: &Connection, root: &str, org: i64, body: &str, now: i64) -> Result<Vec<DrawnPart>> {
+pub fn draw(
+    conn: &Connection,
+    root: &str,
+    org: i64,
+    body: &str,
+    now: i64,
+) -> Result<Vec<DrawnPart>> {
     parse(body)
         .into_iter()
         .map(|part| {
@@ -475,13 +525,23 @@ pub fn say(conn: &Connection, root: &str, org: i64, body: &str, now: i64) -> Res
     let mut out = String::from("\n\npanels:");
     let ps = panels(body);
     if ps.is_empty() {
-        out.push_str(" none. A panel is a ```panel block; the skill's org.md, Numbers, shows each kind.");
+        out.push_str(
+            " none. A panel is a ```panel block; the skill's org.md, Numbers, shows each kind.",
+        );
         return Ok(out);
     }
     for (i, p) in ps.iter().enumerate() {
         let d = draw_panel(conn, root, org, p, now)?;
-        let name = if p.title.is_empty() { String::new() } else { format!(" \"{}\"", p.title) };
-        out.push_str(&format!("\n{}. {}{name}", i + 1, if p.kind.is_empty() { "?" } else { &p.kind }));
+        let name = if p.title.is_empty() {
+            String::new()
+        } else {
+            format!(" \"{}\"", p.title)
+        };
+        out.push_str(&format!(
+            "\n{}. {}{name}",
+            i + 1,
+            if p.kind.is_empty() { "?" } else { &p.kind }
+        ));
         if !d.problem.is_empty() {
             out.push_str(&format!(" · waiting: {}", d.problem));
             continue;
@@ -495,7 +555,9 @@ pub fn say(conn: &Connection, root: &str, org: i64, body: &str, now: i64) -> Res
                     "\n   step {}: {:.1}%{}{}",
                     s.title,
                     r * 100.0,
-                    s.plan.map(|p| format!(" (plan {:.1}%)", p * 100.0)).unwrap_or_default(),
+                    s.plan
+                        .map(|p| format!(" (plan {:.1}%)", p * 100.0))
+                        .unwrap_or_default(),
                     if s.weak { " · weakest" } else { "" }
                 ));
             }

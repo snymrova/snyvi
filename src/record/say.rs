@@ -65,7 +65,13 @@ pub fn hits(q: &str, hits: &[Hit], hidden: &[&str]) -> String {
 
 /// One kind's records, a line each, newest change first: `total` there are,
 /// `rows` shown.
-pub fn index(k: &Kind, total: i64, rows: &[Record], figures: &[number::Figure], now: i64) -> String {
+pub fn index(
+    k: &Kind,
+    total: i64,
+    rows: &[Record],
+    figures: &[number::Figure],
+    now: i64,
+) -> String {
     let name = if k.plural.is_empty() {
         k.name
     } else {

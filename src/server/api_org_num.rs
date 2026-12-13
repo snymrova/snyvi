@@ -36,11 +36,17 @@ pub(crate) async fn org_numbers(
         Ok(i) => i,
         Err(no) => return *no,
     };
-    let Ok(Some(org)) = app.store.clocked(|c, _| crate::org::get(c, &app.paths.data_dir, id)) else {
+    let Ok(Some(org)) = app
+        .store
+        .clocked(|c, _| crate::org::get(c, &app.paths.data_dir, id))
+    else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let root = org.root;
-    let key = q.get("key").map(|k| k.trim().to_string()).unwrap_or_default();
+    let key = q
+        .get("key")
+        .map(|k| k.trim().to_string())
+        .unwrap_or_default();
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &root, id, now)?;
         if key.starts_with("dashboards/") {
@@ -116,7 +122,12 @@ pub(crate) struct MeasureBody {
 }
 
 /// The named organization a measure is for. Personal keeps no records.
-fn measure_org(c: &rusqlite::Connection, data: &std::path::Path, b: &MeasureBody, now: i64) -> anyhow::Result<crate::org::Org> {
+fn measure_org(
+    c: &rusqlite::Connection,
+    data: &std::path::Path,
+    b: &MeasureBody,
+    now: i64,
+) -> anyhow::Result<crate::org::Org> {
     let named: Vec<crate::org::Org> = crate::org::list(c, data, now)?
         .into_iter()
         .map(|l| l.org)
@@ -164,9 +175,15 @@ pub(crate) async fn org_measure(
     let r = app.store.clocked(|c, now| {
         let org = measure_org(c, &app.paths.data_dir, &b, now)?;
         record::reindex(c, &org.root, org.id, now)?;
-        let by = if b.by.trim().is_empty() { "snyvi measure" } else { b.by.trim() };
+        let by = if b.by.trim().is_empty() {
+            "snyvi measure"
+        } else {
+            b.by.trim()
+        };
         let from = number::Who { who: "you", by };
-        let m = number::measure(c, &org.root, org.id, &b.key, &b.values, &b.source, &from, true, now)?;
+        let m = number::measure(
+            c, &org.root, org.id, &b.key, &b.values, &b.source, &from, true, now,
+        )?;
         Ok((org.id, org.name, m))
     });
     match r {

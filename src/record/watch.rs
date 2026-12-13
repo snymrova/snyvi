@@ -87,14 +87,31 @@ fn one(w: &str) -> Option<Watch> {
 
 /// Whether a watch holds of a figure now, and the line that says so.
 fn holds(w: Watch, f: &Figure, unit: &str, now: i64) -> Option<String> {
-    let u = |v: f64| format!("{}{}", fmt(v), if unit.is_empty() { String::new() } else { format!(" {unit}") });
+    let u = |v: f64| {
+        format!(
+            "{}{}",
+            fmt(v),
+            if unit.is_empty() {
+                String::new()
+            } else {
+                format!(" {unit}")
+            }
+        )
+    };
     match w {
         Watch::Stale(secs) => {
             let at = f.latest.as_ref().map_or(0, |l| l.at);
-            let ok = f.latest.as_ref().is_some_and(|l| l.at == 0 || now - l.at <= secs);
+            let ok = f
+                .latest
+                .as_ref()
+                .is_some_and(|l| l.at == 0 || now - l.at <= secs);
             (!ok).then(|| match &f.latest {
                 None => format!("{} has no value yet", f.title),
-                Some(_) => format!("{} has not been measured for {}", f.title, crate::text::ago(now - at).trim_end_matches(" ago")),
+                Some(_) => format!(
+                    "{} has not been measured for {}",
+                    f.title,
+                    crate::text::ago(now - at).trim_end_matches(" ago")
+                ),
             })
         }
         _ => {
@@ -102,16 +119,37 @@ fn holds(w: Watch, f: &Figure, unit: &str, now: i64) -> Option<String> {
             match w {
                 Watch::BelowGoal => {
                     let g = f.goal?;
-                    (l.value < g).then(|| format!("{} is below its goal: {} against {}", f.title, u(l.value), u(g)))
+                    (l.value < g).then(|| {
+                        format!(
+                            "{} is below its goal: {} against {}",
+                            f.title,
+                            u(l.value),
+                            u(g)
+                        )
+                    })
                 }
                 Watch::BehindPlan => {
                     let p = f.planned?;
-                    (l.value < p).then(|| format!("{} is behind plan: {} against {} planned for {}", f.title, u(l.value), u(p), l.date))
+                    (l.value < p).then(|| {
+                        format!(
+                            "{} is behind plan: {} against {} planned for {}",
+                            f.title,
+                            u(l.value),
+                            u(p),
+                            l.date
+                        )
+                    })
                 }
                 Watch::Falls(share) => {
                     let was = f.week_ago?;
                     (was > 0.0 && (was - l.value) / was >= share).then(|| {
-                        format!("{} fell {:.0}% in 7 days: {} to {}", f.title, (was - l.value) / was * 100.0, u(was), u(l.value))
+                        format!(
+                            "{} fell {:.0}% in 7 days: {} to {}",
+                            f.title,
+                            (was - l.value) / was * 100.0,
+                            u(was),
+                            u(l.value)
+                        )
                     })
                 }
                 Watch::Stale(_) => None,
@@ -122,7 +160,14 @@ fn holds(w: Watch, f: &Figure, unit: &str, now: i64) -> Option<String> {
 
 /// Mark a watch as holding or not. A new crossing writes its row and is
 /// `true`; one still open is left as it is; one no longer holding is cleared.
-fn mark(conn: &Connection, org: i64, key: &str, watch: &str, line: Option<&str>, now: i64) -> Result<bool> {
+fn mark(
+    conn: &Connection,
+    org: i64,
+    key: &str,
+    watch: &str,
+    line: Option<&str>,
+    now: i64,
+) -> Result<bool> {
     let open: Option<i64> = conn
         .query_row(
             "SELECT id FROM org_crossings WHERE org_id = ?1 AND key = ?2 AND watch = ?3 AND cleared_at = 0",
@@ -139,7 +184,10 @@ fn mark(conn: &Connection, org: i64, key: &str, watch: &str, line: Option<&str>,
             Ok(true)
         }
         (Some(id), None) => {
-            conn.execute("UPDATE org_crossings SET cleared_at = ?2 WHERE id = ?1", params![id, now])?;
+            conn.execute(
+                "UPDATE org_crossings SET cleared_at = ?2 WHERE id = ?1",
+                params![id, now],
+            )?;
             Ok(false)
         }
         _ => Ok(false),
@@ -147,7 +195,13 @@ fn mark(conn: &Connection, org: i64, key: &str, watch: &str, line: Option<&str>,
 }
 
 /// Check one figure's watches. The lines of those that crossed now.
-pub fn check_one(conn: &Connection, _root: &str, org: i64, r: &Record, now: i64) -> Result<Vec<String>> {
+pub fn check_one(
+    conn: &Connection,
+    _root: &str,
+    org: i64,
+    r: &Record,
+    now: i64,
+) -> Result<Vec<String>> {
     let f = number::figure(conn, org, r, 0, now)?;
     let unit = fact(&r.facts, "Unit");
     let watches = parse(&f.watch);
@@ -168,7 +222,10 @@ pub fn check_one(conn: &Connection, _root: &str, org: i64, r: &Record, now: i64)
         rows.collect::<rusqlite::Result<_>>()?
     };
     for (id, w) in open.into_iter().filter(|(_, w)| !names.contains(w)) {
-        conn.execute("UPDATE org_crossings SET cleared_at = ?2 WHERE id = ?1", params![id, now])?;
+        conn.execute(
+            "UPDATE org_crossings SET cleared_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
         let _ = w;
     }
     Ok(crossed)
@@ -184,13 +241,17 @@ pub fn check(conn: &Connection, root: &str, org: i64, now: i64) -> Result<usize>
         n += check_one(conn, root, org, r, now)?.len();
     }
     for d in all.iter().filter(|r| r.kind == "dashboard") {
-        let Some(w) = read(conn, root, org, &d.key)? else { continue };
+        let Some(w) = read(conn, root, org, &d.key)? else {
+            continue;
+        };
         for (i, p) in dashboard::panels(&w.body).iter().enumerate() {
             if p.kind != "funnel" || !p.watch.eq_ignore_ascii_case("weakest") {
                 continue;
             }
             let steps = dashboard::funnel(conn, org, p, now)?;
-            let Some(weak) = steps.iter().find(|s| s.weak) else { continue };
+            let Some(weak) = steps.iter().find(|s| s.weak) else {
+                continue;
+            };
             let watch = format!("weakest {i}: {}", weak.key);
             // Another step that was the weakest no longer is.
             conn.execute(
@@ -198,7 +259,11 @@ pub fn check(conn: &Connection, root: &str, org: i64, now: i64) -> Result<usize>
                    AND watch != ?5 AND cleared_at = 0",
                 params![org, d.key, format!("weakest {i}: %"), now, watch],
             )?;
-            let name = if p.title.is_empty() { d.title.clone() } else { p.title.clone() };
+            let name = if p.title.is_empty() {
+                d.title.clone()
+            } else {
+                p.title.clone()
+            };
             let line = match (weak.rate, weak.plan) {
                 (Some(r), Some(pl)) => format!(
                     "{name}: the weakest step is now {} at {:.1}% against {:.1}% planned",
@@ -206,7 +271,11 @@ pub fn check(conn: &Connection, root: &str, org: i64, now: i64) -> Result<usize>
                     r * 100.0,
                     pl * 100.0
                 ),
-                (Some(r), None) => format!("{name}: the weakest step is now {} at {:.1}%", weak.title, r * 100.0),
+                (Some(r), None) => format!(
+                    "{name}: the weakest step is now {} at {:.1}%",
+                    weak.title,
+                    r * 100.0
+                ),
                 _ => continue,
             };
             if mark(conn, org, &d.key, &watch, Some(&line), now)? {
@@ -259,10 +328,18 @@ pub fn brief(conn: &Connection, org: i64, now: i64) -> Result<Option<String>> {
     }
     let mut out = String::from("NUMBERS\n");
     for c in open.iter().take(BRIEF_LINES) {
-        out.push_str(&format!("{} ({}, {})\n", c.line, c.key, crate::text::ago(now - c.at)));
+        out.push_str(&format!(
+            "{} ({}, {})\n",
+            c.line,
+            c.key,
+            crate::text::ago(now - c.at)
+        ));
     }
     if open.len() > BRIEF_LINES {
-        out.push_str(&format!("{} more crossed; org_find kind number lists every figure.\n", open.len() - BRIEF_LINES));
+        out.push_str(&format!(
+            "{} more crossed; org_find kind number lists every figure.\n",
+            open.len() - BRIEF_LINES
+        ));
     }
     out.push_str("org_read the figure first. Answer a watch with a proposed task (org_propose kind task, its Goal set) saying what you would do and why, never by changing the figure, its goal or its plan.\n");
     Ok(Some(out))

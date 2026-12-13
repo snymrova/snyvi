@@ -75,7 +75,11 @@ const CSV_HEAD: &str = "date,value,source,at\n";
 /// `numbers/app-mau`. `None` when it is neither.
 pub fn key_of_figure(name: &str) -> Option<String> {
     let n = name.trim();
-    let n = n.strip_prefix("[[").and_then(|n| n.strip_suffix("]]")).unwrap_or(n).trim();
+    let n = n
+        .strip_prefix("[[")
+        .and_then(|n| n.strip_suffix("]]"))
+        .unwrap_or(n)
+        .trim();
     let slug_part = n.strip_prefix("numbers/").unwrap_or(n);
     let key = format!("{DIR}/{slug_part}");
     matches!(parse_key(&key), Some((k, _)) if k.name == "number").then_some(key)
@@ -99,7 +103,11 @@ pub fn days_of(s: &str) -> Option<i64> {
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return None;
     }
-    let (y, m, d): (i64, i64, i64) = (s[..4].parse().ok()?, s[5..7].parse().ok()?, s[8..].parse().ok()?);
+    let (y, m, d): (i64, i64, i64) = (
+        s[..4].parse().ok()?,
+        s[5..7].parse().ok()?,
+        s[8..].parse().ok()?,
+    );
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
@@ -151,7 +159,10 @@ fn parse_csv(text: &str) -> Vec<Line> {
             continue;
         }
         let source = parts.next().unwrap_or("").trim().to_string();
-        let at = parts.next().and_then(|a| a.trim().parse().ok()).unwrap_or(0);
+        let at = parts
+            .next()
+            .and_then(|a| a.trim().parse().ok())
+            .unwrap_or(0);
         let value = value.trim();
         let value = if value.is_empty() && source == "undo" {
             None
@@ -387,7 +398,11 @@ pub fn fmt(v: f64) -> String {
 /// A number from a field's words: `100000`, `1,00,000`, `45.5`. `None`
 /// for anything else.
 pub fn number_in(s: &str) -> Option<f64> {
-    let t: String = s.trim().chars().filter(|c| *c != ',' && *c != '_').collect();
+    let t: String = s
+        .trim()
+        .chars()
+        .filter(|c| *c != ',' && *c != '_')
+        .collect();
     let t = t.trim_end_matches('%').trim();
     t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
@@ -459,7 +474,8 @@ pub fn figure(conn: &Connection, org: i64, r: &Record, days: i64, now: i64) -> R
         week_ago,
         source: fact(&r.facts, "Source").to_string(),
         watch: fact(&r.facts, "Watch").to_string(),
-        pinned: !fact(&r.facts, "Pin").is_empty() && !fact(&r.facts, "Pin").eq_ignore_ascii_case("no"),
+        pinned: !fact(&r.facts, "Pin").is_empty()
+            && !fact(&r.facts, "Pin").eq_ignore_ascii_case("no"),
         state: state.to_string(),
         series,
     })
@@ -489,10 +505,18 @@ pub fn say_line(f: &Figure, now: i64) -> String {
     match &f.latest {
         None => out.push_str(" · no value yet"),
         Some(l) => {
-            out.push_str(&format!(" · {}{} on {}", fmt(l.value), unit_of(&f.unit), l.date));
+            out.push_str(&format!(
+                " · {}{} on {}",
+                fmt(l.value),
+                unit_of(&f.unit),
+                l.date
+            ));
             if let Some(w) = f.week_ago {
                 if w != 0.0 {
-                    out.push_str(&format!(" ({:+.0}% in 7 days)", (l.value - w) / w.abs() * 100.0));
+                    out.push_str(&format!(
+                        " ({:+.0}% in 7 days)",
+                        (l.value - w) / w.abs() * 100.0
+                    ));
                 }
             }
         }
@@ -543,7 +567,10 @@ pub fn say(conn: &Connection, org: i64, r: &Record, now: i64) -> Result<String> 
     if last.is_empty() {
         out.push_str("\nNo values yet. A collector or the user adds them (snyvi measure); you may with org_set and the field Value, from what you read.");
     } else {
-        let vals: Vec<String> = last.iter().map(|(d, v)| format!("{d} {}", fmt(*v))).collect();
+        let vals: Vec<String> = last
+            .iter()
+            .map(|(d, v)| format!("{d} {}", fmt(*v)))
+            .collect();
         out.push_str(&format!("\nlast values: {}", vals.join(" · ")));
     }
     Ok(out)
@@ -585,11 +612,19 @@ pub fn parse_values(text: &str) -> Result<Vec<(String, f64)>> {
             continue;
         }
         let mut parts = l.split(',');
-        let (date, value) = (parts.next().unwrap_or("").trim(), parts.next().unwrap_or("").trim());
+        let (date, value) = (
+            parts.next().unwrap_or("").trim(),
+            parts.next().unwrap_or("").trim(),
+        );
         let v = value.parse::<f64>().ok().filter(|v| v.is_finite());
         match (date_ok(date), v) {
             (true, Some(v)) => out.push((date.to_string(), v)),
-            _ => return refuse(format!("line {} is not `date,value` (2026-12-31,1234): {l}", i + 1)),
+            _ => {
+                return refuse(format!(
+                    "line {} is not `date,value` (2026-12-31,1234): {l}",
+                    i + 1
+                ))
+            }
         }
     }
     Ok(out)
@@ -635,7 +670,9 @@ pub fn measure(
     }
     let source = clean_source(source);
     if source.is_empty() {
-        return refuse("a value needs `source`: where it was read (counts API, Instagram, a sheet)");
+        return refuse(
+            "a value needs `source`: where it was read (counts API, Instagram, a sheet)",
+        );
     }
     if from.who == "agent" {
         let n: i64 = conn.query_row(
@@ -696,7 +733,11 @@ pub fn measure(
     let latest = latest(conn, org, &key)?;
     let why = match (values.len(), &latest) {
         (1, _) => format!("{}: {} · from {source}", values[0].0, fmt(values[0].1)),
-        (n, Some(l)) => format!("{n} values, newest {}: {} · from {source}", l.date, fmt(l.value)),
+        (n, Some(l)) => format!(
+            "{n} values, newest {}: {} · from {source}",
+            l.date,
+            fmt(l.value)
+        ),
         (n, None) => format!("{n} values · from {source}"),
     };
     log::add(
@@ -756,13 +797,25 @@ pub fn set_value(
         None => (v, today(now)),
     };
     let Some(n) = number_in(num) else {
-        return refuse("Value is a number alone, like 1234, or `1234 on 2026-12-12` for another day");
+        return refuse(
+            "Value is a number alone, like 1234, or `1234 on 2026-12-12` for another day",
+        );
     };
     let from = Who {
         who: "agent",
         by: if by.is_empty() { "agent" } else { by },
     };
-    let m = measure(conn, root, org, key, &[(date, n)], source, &from, false, now)?;
+    let m = measure(
+        conn,
+        root,
+        org,
+        key,
+        &[(date, n)],
+        source,
+        &from,
+        false,
+        now,
+    )?;
     read(conn, root, org, &m.key)?
         .map(|w| w.record)
         .context("a figure just measured")
@@ -771,9 +824,18 @@ pub fn set_value(
 /// Take back what one `measured` line added: an undo line for each of its
 /// dates. Refused when a date was measured again since, which the reader
 /// then sets by hand.
-pub fn undo(conn: &Connection, root: &str, org: i64, key: &str, added: &str, now: i64) -> Result<()> {
+pub fn undo(
+    conn: &Connection,
+    root: &str,
+    org: i64,
+    key: &str,
+    added: &str,
+    now: i64,
+) -> Result<()> {
     let lines = parse_csv(added);
-    let have = fold(&parse_csv(&fs::read_to_string(csv_path(root, key)).unwrap_or_default()));
+    let have = fold(&parse_csv(
+        &fs::read_to_string(csv_path(root, key)).unwrap_or_default(),
+    ));
     for l in &lines {
         let Some(v) = l.value else { continue };
         match have.get(&l.date) {
@@ -807,7 +869,9 @@ fn fill_goals(conn: &Connection, root: &str, org: i64, key: &str, now: i64) -> R
         .unwrap_or_default();
     let goals: Vec<Record> = list(conn, org)?
         .into_iter()
-        .filter(|r| r.kind == "goal" && key_of_figure(fact(&r.facts, "Measure")).as_deref() == Some(key))
+        .filter(|r| {
+            r.kind == "goal" && key_of_figure(fact(&r.facts, "Measure")).as_deref() == Some(key)
+        })
         .collect();
     for g in goals {
         let target = number_in(fact(&g.facts, "Target"));

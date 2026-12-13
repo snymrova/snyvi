@@ -55,9 +55,9 @@ pub mod undo;
 pub mod watch;
 
 #[cfg(test)]
-mod run_tests;
-#[cfg(test)]
 mod number_tests;
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod talk_tests;
 #[cfg(test)]

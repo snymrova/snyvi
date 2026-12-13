@@ -81,7 +81,9 @@ fn text_of(path: &Path) -> String {
         if let Ok(rd) = std::fs::read_dir(dir) {
             for e in rd.flatten().take(NEIGHBOURS) {
                 let p = e.path();
-                let small = e.metadata().is_ok_and(|m| m.is_file() && m.len() <= NEIGHBOUR_BYTES);
+                let small = e
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() <= NEIGHBOUR_BYTES);
                 if small && p != path {
                     out.push('\n');
                     out.push_str(&std::fs::read_to_string(&p).unwrap_or_default());
@@ -109,7 +111,9 @@ fn quoted(p: &Path) -> String {
 
 async fn ground(app: &App, org: i64, key: &str, path: &Path) -> Ground {
     let p = path.to_path_buf();
-    let text = tokio::task::spawn_blocking(move || text_of(&p)).await.unwrap_or_default();
+    let text = tokio::task::spawn_blocking(move || text_of(&p))
+        .await
+        .unwrap_or_default();
     let owner = crate::org::key_owner(org);
     let wanted: Vec<_> = app
         .store
@@ -122,10 +126,19 @@ async fn ground(app: &App, org: i64, key: &str, path: &Path) -> Ground {
         Vec::new()
     } else {
         let secrets = app.secrets.clone();
-        tokio::task::spawn_blocking(move || secrets.values(&wanted)).await.unwrap_or_default()
+        tokio::task::spawn_blocking(move || secrets.values(&wanted))
+            .await
+            .unwrap_or_default()
     };
     let slug = key.rsplit('/').next().unwrap_or("script");
-    let state = app.paths.data_dir.join(crate::org::DIR).join(org.to_string()).join("scripts").join(slug).join("state");
+    let state = app
+        .paths
+        .data_dir
+        .join(crate::org::DIR)
+        .join(org.to_string())
+        .join("scripts")
+        .join(slug)
+        .join("state");
     let _ = std::fs::create_dir_all(&state);
     let dir: Option<PathBuf> = path.parent().map(Path::to_path_buf);
     Ground {
@@ -150,7 +163,10 @@ async fn run_one(app: &Arc<App>, (org, _root, r, since): Due) {
     let path = match ready {
         Ok(script::Ready::Run(p)) => p,
         Ok(script::Ready::Changed(hash)) => {
-            if let Ok(true) = app.store.clocked(|c, now| script::hold(c, org, &r, &hash, now)) {
+            if let Ok(true) = app
+                .store
+                .clocked(|c, now| script::hold(c, org, &r, &hash, now))
+            {
                 org_moved(app, org);
             }
             return;
@@ -158,19 +174,28 @@ async fn run_one(app: &Arc<App>, (org, _root, r, since): Due) {
         // Not allowed, or no file: switching it on asks for both, so this is
         // a file taken away since. Held, as a changed one is.
         Ok(_) => {
-            if let Ok(true) = app.store.clocked(|c, now| script::hold(c, org, &r, "gone", now)) {
+            if let Ok(true) = app
+                .store
+                .clocked(|c, now| script::hold(c, org, &r, "gone", now))
+            {
                 org_moved(app, org);
             }
             return;
         }
         Err(_) => return,
     };
-    let Ok(run) = app.store.clocked(|c, now| script::start(c, org, &r, since, now)) else {
+    let Ok(run) = app
+        .store
+        .clocked(|c, now| script::start(c, org, &r, since, now))
+    else {
         return;
     };
     org_moved(app, org);
     let g = ground(app, org, &r.key, &path).await;
-    let mut extra = vec![("SNYVI_ORG", org.to_string()), ("SNYVI_ROUTINE", r.key.clone())];
+    let mut extra = vec![
+        ("SNYVI_ORG", org.to_string()),
+        ("SNYVI_ROUTINE", r.key.clone()),
+    ];
     if let Ok(port) = std::env::var("SNYVI_PORT") {
         extra.push(("SNYVI_PORT", port));
     }
@@ -182,7 +207,9 @@ async fn run_one(app: &Arc<App>, (org, _root, r, since): Due) {
     )
     .await;
     let (ok, line) = line_of(&said);
-    let _ = app.store.clocked(|c, now| script::end(c, org, run, &r, ok, &line, now));
+    let _ = app
+        .store
+        .clocked(|c, now| script::end(c, org, run, &r, ok, &line, now));
     org_moved(app, org);
 }
 
@@ -205,7 +232,13 @@ mod tests {
 
     #[test]
     fn a_run_leaves_its_last_line_or_why() {
-        assert_eq!(line_of(&Said::Yes(vec!["a".into(), "19 figures".into()])), (true, "19 figures".into()));
-        assert_eq!(line_of(&Said::Failed("exit 2: boom".into())), (false, "exit 2: boom".into()));
+        assert_eq!(
+            line_of(&Said::Yes(vec!["a".into(), "19 figures".into()])),
+            (true, "19 figures".into())
+        );
+        assert_eq!(
+            line_of(&Said::Failed("exit 2: boom".into())),
+            (false, "exit 2: boom".into())
+        );
     }
 }

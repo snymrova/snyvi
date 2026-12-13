@@ -163,7 +163,12 @@ fn runs(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Run
 }
 
 /// The run of `key` that is going now: `(id, pane)`.
-pub(super) fn running(conn: &Connection, desk: i64, key: &str, now: i64) -> Result<Option<(i64, String)>> {
+pub(super) fn running(
+    conn: &Connection,
+    desk: i64,
+    key: &str,
+    now: i64,
+) -> Result<Option<(i64, String)>> {
     Ok(conn
         .query_row(
             "SELECT id, pane FROM org_runs WHERE org_id = ?1 AND key = ?2 AND ended_at = 0
@@ -185,7 +190,13 @@ pub(super) fn armed(conn: &Connection, desk: i64, key: &str) -> Result<(i64, i64
         .unwrap_or((0, 0)))
 }
 
-pub(super) fn arm(conn: &Connection, desk: i64, key: &str, next_at: i64, asked_at: i64) -> Result<()> {
+pub(super) fn arm(
+    conn: &Connection,
+    desk: i64,
+    key: &str,
+    next_at: i64,
+    asked_at: i64,
+) -> Result<()> {
     conn.execute(
         "INSERT INTO org_next(org_id, key, next_at, asked_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(org_id, key) DO UPDATE SET next_at = ?3, asked_at = ?4",
@@ -195,7 +206,13 @@ pub(super) fn arm(conn: &Connection, desk: i64, key: &str, next_at: i64, asked_a
 }
 
 /// Since when a routine that is on has been due; 0 when it is not.
-pub(super) fn due_since(conn: &Connection, desk: i64, r: &Record, all: &[Record], now: i64) -> Result<i64> {
+pub(super) fn due_since(
+    conn: &Connection,
+    desk: i64,
+    r: &Record,
+    all: &[Record],
+    now: i64,
+) -> Result<i64> {
     if r.state != ON {
         return Ok(0);
     }

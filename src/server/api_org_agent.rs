@@ -768,7 +768,11 @@ pub(crate) fn org_seen_text(
             return Ok(format!("there is no record {key}\n"));
         };
         let more = say::numbers(c, root, desk, &w, now)?;
-        return Ok(format!("{}{more}\n{}", say::whole(&w, now), tail(k.feature)?));
+        return Ok(format!(
+            "{}{more}\n{}",
+            say::whole(&w, now),
+            tail(k.feature)?
+        ));
     }
     let of = |kind: &str| -> anyhow::Result<String> {
         match index_text(c, desk, kind, now) {

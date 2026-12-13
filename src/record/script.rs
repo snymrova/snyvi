@@ -50,7 +50,11 @@ pub fn hash_file(p: &Path) -> Option<String> {
 }
 
 /// What the reader allowed of a routine: `(path, hash, when, seen)`.
-fn allowed(conn: &Connection, org: i64, key: &str) -> Result<Option<(String, String, i64, String)>> {
+fn allowed(
+    conn: &Connection,
+    org: i64,
+    key: &str,
+) -> Result<Option<(String, String, i64, String)>> {
     Ok(conn
         .query_row(
             "SELECT path, hash, allowed_at, seen_hash FROM org_scripts WHERE org_id = ?1 AND key = ?2",
@@ -80,7 +84,9 @@ pub fn ready(conn: &Connection, org: i64, r: &Record) -> Result<Ready> {
         return Ok(Ready::Missing);
     };
     Ok(match allowed(conn, org, &r.key)? {
-        Some((p, h, at, _)) if at > 0 && p == path.to_string_lossy() && h == hash => Ready::Run(path),
+        Some((p, h, at, _)) if at > 0 && p == path.to_string_lossy() && h == hash => {
+            Ready::Run(path)
+        }
         Some((p, _, at, _)) if at > 0 && p == path.to_string_lossy() => Ready::Changed(hash),
         _ => Ready::NotAllowed,
     })
@@ -92,10 +98,15 @@ pub fn allow(conn: &Connection, root: &str, org: i64, key: &str, now: i64) -> Re
         return refuse(format!("there is no routine {key}"));
     };
     let Some(path) = path_of(&w.record) else {
-        return refuse("this routine names no script: its Script is a full path, or one starting ~/");
+        return refuse(
+            "this routine names no script: its Script is a full path, or one starting ~/",
+        );
     };
     let Some(hash) = hash_file(&path) else {
-        return refuse(format!("{} is not a file snyvi can read (or it is over 1 MB)", path.display()));
+        return refuse(format!(
+            "{} is not a file snyvi can read (or it is over 1 MB)",
+            path.display()
+        ));
     };
     conn.execute(
         "INSERT INTO org_scripts(org_id, key, path, hash, allowed_at, seen_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?4)
@@ -110,7 +121,11 @@ pub fn allow(conn: &Connection, root: &str, org: i64, key: &str, now: i64) -> Re
             act: "allowed",
             key,
             title: &w.record.title,
-            why: &format!("{} as it is now ({})", crate::text::tilde(&path), &hash[..12]),
+            why: &format!(
+                "{} as it is now ({})",
+                crate::text::tilde(&path),
+                &hash[..12]
+            ),
             ..Default::default()
         },
         now,
@@ -125,8 +140,12 @@ pub fn may_switch_on(conn: &Connection, org: i64, r: &Record) -> Result<()> {
     }
     match ready(conn, org, r)? {
         Ready::Run(_) => Ok(()),
-        Ready::Missing => refuse("its Script names no file snyvi can read: a full path, or one starting ~/"),
-        Ready::Changed(_) => refuse("the script changed since you allowed it: allow it again first"),
+        Ready::Missing => {
+            refuse("its Script names no file snyvi can read: a full path, or one starting ~/")
+        }
+        Ready::Changed(_) => {
+            refuse("the script changed since you allowed it: allow it again first")
+        }
         Ready::NotAllowed => refuse("allow its script first: snyvi runs a file only as you saw it"),
     }
 }
@@ -185,10 +204,22 @@ pub fn hold(conn: &Connection, org: i64, r: &Record, hash: &str, now: i64) -> Re
 
 /// A run's end: its row, and a line in the log. How many of the last runs
 /// in a row failed.
-pub fn end(conn: &Connection, org: i64, run: i64, r: &Record, ok: bool, line: &str, now: i64) -> Result<i64> {
+pub fn end(
+    conn: &Connection,
+    org: i64,
+    run: i64,
+    r: &Record,
+    ok: bool,
+    line: &str,
+    now: i64,
+) -> Result<i64> {
     let line = one_line(line, LINE_CHARS);
     let line = if line.is_empty() {
-        if ok { "ran, and printed nothing".to_string() } else { "failed, and said nothing".to_string() }
+        if ok {
+            "ran, and printed nothing".to_string()
+        } else {
+            "failed, and said nothing".to_string()
+        }
     } else {
         line
     };
