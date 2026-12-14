@@ -309,6 +309,11 @@ fn routine_waiting(
         let Some(r) = crate::routine::get(conn, id)? else {
             continue;
         };
+        // A stored change the routine reads as none (`routine::live_pending`)
+        // passes the query but has nothing to allow.
+        if r.started_at != 0 && r.stuck.is_empty() && r.pending.is_empty() {
+            continue;
+        }
         rows.push(routine_row(conn, &r, name(r.desk_id))?);
     }
     Ok(())
@@ -317,7 +322,7 @@ fn routine_waiting(
 /// One routine's Waiting row: Start, Allow, or why it cannot run.
 fn routine_row(conn: &Connection, r: &crate::routine::Routine, desk_name: String) -> Result<Row> {
     let times = crate::routine::times::times_of(conn, r.id)?;
-    let mut when: Vec<String> = crate::routine::times::lines(&times)
+    let when: Vec<String> = crate::routine::times::lines(&times)
         .iter()
         .map(|l| {
             if l.words.is_empty() {
@@ -327,18 +332,13 @@ fn routine_row(conn: &Connection, r: &crate::routine::Routine, desk_name: String
             }
         })
         .collect();
-    if !r.watch.is_empty() {
-        when.push(if r.fast { "on watch, fast" } else { "on watch" }.into());
-    }
     let mut may: Vec<String> = r
         .waits
         .iter()
         .map(|w| format!("waits for you: {w}"))
         .collect();
-    for (what, line) in [("watch", &r.watch), ("gate", &r.gate)] {
-        if !line.is_empty() {
-            may.push(format!("{what}: {line}"));
-        }
+    if !r.gate.is_empty() {
+        may.push(format!("gate: {}", r.gate));
     }
     let (kind, text, at) = if r.started_at == 0 {
         ("routine_start", format!("Start {}?", r.name), r.created_at)
@@ -361,10 +361,8 @@ fn routine_row(conn: &Connection, r: &crate::routine::Routine, desk_name: String
                 }
             ));
         }
-        for (k, v) in [("watch", &p.watch), ("gate", &p.gate), ("shape", &p.shape)] {
-            if let Some(v) = v {
-                what.push(format!("{k}: {}", if v.is_empty() { "none" } else { v }));
-            }
+        if let Some(v) = &p.gate {
+            what.push(format!("gate: {}", if v.is_empty() { "none" } else { v }));
         }
         may = what;
         (

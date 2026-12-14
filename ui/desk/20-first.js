@@ -103,17 +103,18 @@ function quietEnd(draw = true) {
 /** The quiet rail's own button. True when the click was it. */
 function firstAct(a) { if (a !== "quiet-end") return false; quietEnd(); return true; }
 /** The rail asks whether it is the quiet one: the page is marked, a page
- *  that landed is remembered for the next visit, and the goal is read --
- *  it comes with the notes, which a rail with no Notes section never asks for. */
+ *  that landed is remembered for the next visit, and the notes are read,
+ *  which a rail with no Notes section never asks for. */
 function quietRail(d, pages) {
   const quiet = quietMark();
   if (quiet && pages) quietGot();
   if (quiet && notesAt !== d.id && notesOff !== d.id) getNotes(d.id);
   return quiet;
 }
-/** The quiet rail, whole: the goal, where the page lands, Notes once one
- *  has, and the foot. */
-const quietBody = (d, docs) => lineSec(d, true) + docs + (quietHasPage() ? quietNotes(d) : "") + quietFoot();
+/** The quiet rail, whole: where the page lands, Notes once one has, and
+ *  the foot. The goal Welcome kept is Home's pick-up card's (1.79: the
+ *  line that drew it here went). */
+const quietBody = (d, docs) => docs + (quietHasPage() ? quietNotes(d) : "") + quietFoot();
 /** The foot of the quiet rail: what else lives here, and the way to it now. */
 const quietFoot = () => `<p class="dk-q-foot">Notes, routines and reminders show up here when there is something for them to hold. ` +
   `<button type="button" class="dk-link" data-a="quiet-end" data-tip="The whole desk" data-tip-sub="the sidebar, the views and every section, now">Show everything</button></p>`;
@@ -225,7 +226,7 @@ function quietStrip(v, strip) {
     focus();
   } else {
     show(n(3) + `<p class="pn-ready">${who} is ready, in ${name}'s folder.</p>` +
-      `<p>It reads ${lineOf(d).goal ? "your sentence and this folder" : "this folder"}, then sends you a short page: where to begin, and three first steps to choose from.</p>` +
+      `<p>It reads this folder, then sends you a short page: where to begin, and three first steps to choose from.</p>` +
       `<div class="w-connect"><button type="button" class="w-btn" data-q="begin">Ask ${who} to begin</button><button type="button" class="text" data-q="bare">or just start ${who}</button></div>` + said +
       `<p class="pn-fine">If ${who} asks whether you trust this folder, choose <b>Yes</b>.${inst ? ` The first time, ${who} also asks you to sign in: your browser opens, and you approve there.` : ""}</p>`);
     focus();
@@ -274,7 +275,6 @@ const FIRST_CSS = `
 .dk-root { display: none; }
 :root[data-quiet] .dk-root { display: block; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); font-size: var(--fs-small); }
 :root[data-quiet] .dk-head { padding-left: 14px; padding-right: 14px; }
-.dk-quiet .dk-ln-goal { white-space: normal; font-size: var(--fs-ui); font-style: italic; color: var(--fg); line-height: 1.45; }
 /* Where the first page lands: one box, the same size before the press and
    through every stage after it. Not .dk-stage: that is every note and
    thread chip's class (06-rail.js, 22-change.js), and in 1.70.0 these rules

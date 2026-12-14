@@ -13,29 +13,23 @@ mod api_accounts;
 mod api_agent;
 mod api_board;
 mod api_browse;
-mod api_checks;
 mod api_desk;
 mod api_docs;
 mod api_friend;
 mod api_gallery;
 mod api_groups;
-mod api_line;
-mod api_media;
+mod api_layout;
 mod api_news;
 mod api_org;
 mod api_org_agent;
 mod api_org_num;
 mod api_org_run;
 mod api_orgs;
-mod api_page;
 mod api_peer;
 mod api_restore;
 mod api_routine;
 mod api_thread;
-mod api_voice;
-mod api_wall;
 mod api_week;
-mod api_widget;
 mod assets;
 mod auth;
 mod events;
@@ -46,48 +40,41 @@ mod restore_run;
 mod routine_gate;
 mod routine_offer;
 mod routine_run;
-mod routine_watch;
 mod script_run;
+mod shell_path;
 #[cfg(test)]
 mod tests;
 mod turn_end;
-mod widget_run;
 mod ws;
 
 use api_accounts::*;
 use api_agent::*;
 use api_board::*;
 use api_browse::*;
-use api_checks::*;
 use api_desk::*;
 use api_docs::*;
 use api_friend::*;
 use api_gallery::*;
 use api_groups::*;
-use api_line::*;
-use api_media::*;
+use api_layout::*;
 use api_news::*;
 use api_org::*;
 use api_org_agent::*;
 use api_org_num::*;
 use api_org_run::*;
 use api_orgs::*;
-use api_page::*;
 use api_peer::*;
 use api_restore::*;
 use api_routine::*;
 use api_thread::*;
-use api_voice::*;
-use api_wall::*;
 use api_week::*;
-use api_widget::*;
 use assets::*;
 use auth::*;
 use events::*;
 use lifecycle::*;
 pub use lifecycle::{relaunch, Leaving};
 use peer_link::*;
-use routine_offer::{pane_offer_routine, routine_wake};
+use routine_offer::pane_offer_routine;
 use ws::*;
 
 use crate::browse::Browser;
@@ -220,9 +207,6 @@ pub struct App {
     /// when this process could not say what file it runs from. See
     /// `crate::update`.
     pub update: Option<Arc<crate::update::Updater>>,
-    /// The speech helper a reader may turn on: fetched, started and stopped
-    /// here, and spoken to by the window alone (`crate::voice`, `api_voice`).
-    pub voice: crate::voice::Voice,
     /// Set when the window has been asked to quit so a newer one can be
     /// started in its place; acted on when its stream ends.
     pub relaunch_window: std::sync::atomic::AtomicBool,
@@ -393,7 +377,6 @@ fn new_app(
         doc_said: std::sync::Mutex::new(()),
         leaving: std::sync::Mutex::new(Leaving::Stopped),
         update,
-        voice: crate::voice::Voice::new(&paths.data_dir),
         relaunch_window: std::sync::atomic::AtomicBool::new(false),
         restore: Default::default(),
         restarting: std::sync::atomic::AtomicBool::new(false),
@@ -411,7 +394,6 @@ fn new_app(
 fn setting_routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/brief", get(brief_setting).post(set_brief_setting))
-        .route("/api/asides", get(asides_setting).post(set_asides_setting))
         .route("/api/guide", get(guide).post(set_guide))
 }
 
@@ -474,7 +456,6 @@ fn pane_routes() -> Router<Arc<App>> {
         .route("/api/panes/{id}/suggest", post(pane_suggest_note))
         // 1.66: offer_routine, one call that makes or updates (`routine_offer`).
         .route("/api/panes/{id}/routine", post(pane_offer_routine))
-        .route("/api/routines/wake", post(routine_wake))
         // 1.66.1: a line suggested for a desk the caller names (#237).
         .route("/api/notes/suggest", post(suggest_to_desk))
         .route("/api/panes/{id}/offer", post(pane_offer))
@@ -531,32 +512,8 @@ fn note_routes() -> Router<Arc<App>> {
         )
         .route("/api/desks/{id}/notes/{note}/keep", post(keep_desk_note))
         .route("/api/desks/{id}/notes/{note}/check", post(check_desk_note))
-        // 1.58: checks the reader holds on a line (`api_checks`).
-        .route("/api/desks/{id}/notes/{note}/checks", post(add_check))
-        .route(
-            "/api/desks/{id}/notes/{note}/checks/{check}",
-            post(set_check),
-        )
-        .route(
-            "/api/desks/{id}/notes/{note}/checks/{check}/remove",
-            post(remove_check),
-        )
-        .route(
-            "/api/desks/{id}/notes/{note}/checks/{check}/restore",
-            post(restore_check),
-        )
-        .route(
-            "/api/desks/{id}/notes/{note}/checks/{check}/keep",
-            post(keep_check),
-        )
-        .route(
-            "/api/panes/{id}/notes/{note}/suggest-check",
-            post(pane_suggest_check),
-        )
-        // 1.67: the line (`api_line`).
-        .route("/api/desks/{id}/line", get(desk_line).post(set_desk_line))
-        .route("/api/desks/{id}/line/next", post(start_next))
-        .route("/api/panes/{id}/next-work", post(pane_next_work))
+        // 1.67's goal, which outlived the line (1.79, `desk::goal`).
+        .route("/api/desks/{id}/goal", post(set_desk_goal))
         .route(
             "/api/desks/{id}/notes/{note}/image",
             post(add_note_image).layer(axum::extract::DefaultBodyLimit::max(NOTE_IMAGE_BYTES)),
@@ -622,56 +579,16 @@ fn board_routes() -> Router<Arc<App>> {
             )),
         )
         .route("/board-frame", get(board_frame))
-        // 1.59: a desk's page (`api_page`), the window's; the agent's offer.
-        .route("/api/desks/{id}/page", get(desk_page).post(save_desk_page))
-        .route("/api/desks/{id}/page/moments", post(desk_page_moment))
-        .route(
-            "/api/desks/{id}/page/offers/{offer}/{answer}",
-            post(desk_page_offer),
-        )
-        .route("/api/desks/{id}/page/owner", post(desk_page_owner))
-        .route("/api/desks/{id}/page/publish", post(desk_page_publish))
-        .route("/api/desks/{id}/page/down", post(desk_page_down))
-        .route("/api/panes/{id}/post", post(pane_post))
-        .route("/api/panes/{id}/page/draft", post(pane_page_draft))
-        // Home's section: the wall, read and hearted through this daemon.
-        .route("/api/wall", get(wall_read))
-        .route("/api/wall/heart", post(wall_heart))
-        .route("/api/wall/follow", post(wall_follow))
-        .route("/api/wall/seen", post(wall_seen))
         .route("/api/desks/{id}/focus", post(set_desk_focus))
 }
 
-/// Music, in the left rail (`api_media`, #204). The plays and the tracks are
-/// reads a media element makes,
-/// which carries no capability: they hold to `same_origin_read` instead.
-fn media_routes() -> Router<Arc<App>> {
-    Router::new()
-        .route("/api/music", get(music))
-        .route("/api/music/mine", post(music_mine))
-        .route("/api/music/folder", post(music_folder))
-        .route("/api/music/files", get(music_files))
-        .route("/api/music/file/{n}", get(music_file))
-        .route("/api/music/play/{n}", get(music_play))
-}
-
-/// The sidebars' layout and their widgets (`api_widget`).
-fn widget_routes() -> Router<Arc<App>> {
+/// The sidebars' layout and /sidebars that arranges it (`api_layout`), a
+/// friend's page, and a desk's gallery (`api_gallery`).
+fn sidebar_routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/layout", post(set_layout))
-        .route("/api/desks/{id}/widgets", get(desk_widgets))
-        .route("/api/panes/{id}/widget", post(pane_set_widget))
-        .route("/api/panes/{id}/widgets", get(pane_widgets))
-        .route("/api/widgets", get(list_widgets).post(set_widget))
         .route("/sidebars", get(shell_sidebars))
         .route("/friend/{id}", get(shell_friend))
-        .route("/api/widgets/{name}/allow", post(allow_widget))
-        .route("/api/widgets/{name}/prefs", post(widget_prefs))
-        .route("/api/widgets/{name}/retry", post(retry_widget))
-        .route("/api/widgets/{name}/tell", post(tell_widget))
-        .route("/api/widgets/{name}/remove", post(remove_widget))
-        .route("/api/widgets/{name}/restore", post(restore_widget))
-        .route("/api/panes/{id}/propose-widget", post(pane_propose_widget))
         .route("/api/panes/{id}/gallery", post(pane_add_gallery))
         .route("/api/gallery", get(list_gallery).post(add_gallery))
         .route("/api/gallery/pick", post(pick_gallery))
@@ -842,8 +759,6 @@ fn router(app: Arc<App>) -> Router {
         .route("/b/{id}/{*path}", get(shell_browse_file))
         .route("/files/{id}/{*path}", get(doc_file))
         .route("/gallery/{file}", get(gallery_file))
-        .route("/pages/{file}", get(page_file))
-        .route("/api/wall/file/{name}", get(wall_file))
         .route("/assets/mermaid.js", get(asset_mermaid))
         .route("/assets/{name}", get(asset_named))
         .route("/assets/fonts/{name}", get(asset_font))
@@ -873,12 +788,6 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/workflows/{id}/rename", post(rename_workflow))
         .route("/api/docs/{id}/split", get(doc_split))
         .route("/api/docs/{id}/outline", get(doc_outline))
-        // Asides, on the routes they had when they were called notes: an MCP
-        // server and a page from before the rename still reach them.
-        .route("/api/notes", get(asides).post(receive_aside))
-        .route("/api/notes/seen", post(see_asides))
-        .route("/api/notes/dismiss", post(dismiss_asides))
-        .route("/api/notes/restore", post(restore_asides))
         // Lately, the corner's kept list (`crate::lately`).
         .route("/api/lately", get(lately))
         .route("/api/lately/seen", post(see_lately))
@@ -890,12 +799,6 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/update/check", post(update_check))
         .route("/api/update/auto", post(update_auto))
         .route("/api/update/later", post(update_later))
-        // 1.70: voice (`api_voice`). The window's, every one.
-        .route("/api/voice", get(voice_status))
-        .route("/api/voice/fetch", post(voice_fetch))
-        .route("/api/voice/on", post(voice_on))
-        .route("/api/voice/remove", post(voice_remove))
-        .route("/api/voice/listen", get(voice_socket))
         .route("/api/reset", get(reset_census).post(reset))
         .route("/api/reveal", post(reveal))
         .route("/api/downloads/open", post(open_download))
@@ -936,8 +839,7 @@ fn router(app: Arc<App>) -> Router {
         .merge(pane_routes())
         .merge(account_routes())
         .merge(thread_routes())
-        .merge(widget_routes())
-        .merge(media_routes())
+        .merge(sidebar_routes())
         .merge(routine_routes())
         .merge(org_routes())
         .merge(peer_routes())
@@ -998,15 +900,14 @@ async fn asked_to_stop(mut stop_rx: broadcast::Receiver<()>, told: broadcast::Se
 }
 
 /// What runs beside the router for as long as the daemon does: the
-/// watchers, widget files' commands while their widgets are in view, and
-/// routines' runs.
+/// watchers, the read of the login shell's PATH that routines run with
+/// (`shell_path`), and routines' runs.
 fn spawn_runners(app: &Arc<App>) {
     crate::watch::spawn_browse_watcher(app.clone());
     crate::watch::spawn_ui_watcher(app.clone());
-    widget_run::spawn(app.clone());
+    shell_path::spawn();
     routine_run::spawn(app.clone());
     script_run::spawn(app.clone());
-    routine_watch::spawn(app.clone());
 }
 
 /// The marks the last daemon left (`desk::marks`): the planned restart's,
@@ -1149,7 +1050,6 @@ pub async fn run(paths: Paths) -> anyhow::Result<Leaving> {
         }
     }
     leaving.panes.shutdown();
-    routine_watch::stop_all();
     Ok(why)
 }
 

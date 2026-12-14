@@ -2,10 +2,10 @@
  * order (src/strip.rs `source`); SNYVI_UI_DIR serves the same join. */
 // ---------- a routine's sheet ----------
 
-/* What it does · When · Only if · Wakes on · Runs with · Ask me before ·
+/* What it does · When · Only if · Runs with · Ask me before ·
  * Before it runs on its own · Limits · History (1.53, plan f30461f2c1
  * §3.10; said in the reader's words in 1.53.1, audit 566d17f746 R5: it
- * read as a permissions file; the four parts after What it does are 1.63's,
+ * read as a permissions file; the three parts after What it does are 1.63's,
  * 28-routine-when.js). Over the desk, never in it, so it moves nothing,
  * and beside the rail, so the row it is for stays in sight (U10); Esc
  * closes it. Opened by Enter in the Routines field (the draft's own reply),
@@ -13,8 +13,8 @@
  * offer.
  *
  * What it asks for depends on the state, which its head says (U7). A
- * draft or an offer: Try once now, with words or none, Start it (a time or
- * a watch first, C3), Cancel -- nothing runs on its own before Start,
+ * draft or an offer: Try once now, with words or none, Start it (a time
+ * first, C3), Cancel -- nothing runs on its own before Start,
  * which allows the file as it is now. A live one: Save, once something
  * changed (U12), Run now or Stop, Pause or Resume, Remove from view: all
  * the ⋯ menu does (U13). The
@@ -59,7 +59,7 @@ function rtClose() {
 const RT_WHENS = ["every day 9", "every weekday 9", "every mon 9:00", "every 1st"];
 
 /** A run's why, in the sheet's words. */
-const RT_WHY = { clock: "at its hour", you: "Run now", try: "Try once now", answer: "your answers", card: "a Run card", event: "an event" };
+const RT_WHY = { clock: "at its hour", you: "Run now", try: "Try once now", answer: "your answers", card: "a Run card", event: "its watch" };
 
 /** A while to the minute, as History says it: `2 h 10 min`, `40 min`. */
 function rtWhile(s) {
@@ -68,8 +68,8 @@ function rtWhile(s) {
 }
 
 /* Why a run started, said once: a clock's and a try's `woke` already say
- *  it ("at its hour (09:30) · case"), so it stands alone; an event's or an
- *  answer's woke is only what came with it. */
+ *  it ("at its hour (09:30) · case"), so it stands alone; an answer's woke (or
+ *  an old watch event's) is only what came with it. */
 function rtWoke(x) {
   const why = RT_WHY[x.why] || x.why;
   if (!x.woke) return why;
@@ -152,10 +152,10 @@ function rtActs(j, e) {
   // Try once, then start: until a try has run, Try is the main button
   // and Start the second (R7); after one, Start is.
   const tried = (j.runs || []).length > 0;
-  const words = `<input name="tw" class="rt-tw" value="${e(rtOpen.tw || "")}" placeholder="with words…" spellcheck="false" autocomplete="off" maxlength="60" aria-label="Words for this run, as an event or a time would give" data-tip="With words" data-tip-sub="a line its watch would print, tag 5304, or one of its times' words">`;
+  const words = `<input name="tw" class="rt-tw" value="${e(rtOpen.tw || "")}" placeholder="with words…" spellcheck="false" autocomplete="off" maxlength="60" aria-label="Words for this run, as a time would give" data-tip="With words" data-tip-sub="one of its times' words, as that hour would add them">`;
   const stop = `<button type="button" data-rt="panel">Show the panel</button><button type="button" data-rt="stop" data-tip="Stop" data-tip-sub="ends the run under way, as its minutes would">Stop</button>`;
   if (r.state === "draft" || r.state === "offer") {
-    const start = `<button type="button"${tried ? ` class="pri"` : ""} data-rt="start" data-tip="Start it" data-tip-sub="from its next hour, or its watch's first line, it runs on its own, with the file as it is now">Start it</button>`;
+    const start = `<button type="button"${tried ? ` class="pri"` : ""} data-rt="start" data-tip="Start it" data-tip-sub="from its next hour it runs on its own, with the file as it is now">Start it</button>`;
     return `<div class="rt-acts">${running ? stop : `<button type="button"${tried ? "" : ` class="pri"`} data-rt="try" data-tip="Try once now" data-tip-sub="one run in a panel in the back, while you watch; its questions come to On you">${tried ? "Try again" : "Try once now"}</button>${words}`}` +
       start + `<button type="button" data-rt="cancel">${r.state === "offer" ? "Not this one" : "Cancel"}</button></div>`;
   }
@@ -168,15 +168,13 @@ function rtActs(j, e) {
 /** Its state, as the head says it (U7). */
 function rtHeadSays(r, e) {
   const n = r.runs ? ` · ran ${r.runs} time${r.runs === 1 ? "" : "s"}` : "";
-  const w = r.watch_live, now = Date.now() / 1000;
+  const now = Date.now() / 1000;
   const next = r.due_at ? `next ${rtNextAt(r.due_at)}` : "";
-  const watching = w && w.watching ? `watching${w.heard_at ? ` · last heard ${rtHour(w.heard_at)}` : ""}` : "";
   const says = r.state === "offer" ? `offered by ${r.suggested_by} · nothing runs until you start it`
-    : r.state === "draft" ? (r.running_since ? "draft · trying now" : !r.every && !r.watch ? "draft · when?" : "draft · try it once, then start it")
+    : r.state === "draft" ? (r.running_since ? "draft · trying now" : !r.every ? "draft · when?" : "draft · try it once, then start it")
     : r.running_since ? `running ${Math.max(1, (now - r.running_since - (r.slept_s || 0)) / 60 | 0)} min`
     : r.paused_at ? "paused"
-    : w && w.stopped ? "watch stopped"
-    : ["live", next, watching].filter(Boolean).join(" · ");
+    : ["live", next].filter(Boolean).join(" · ");
   return e(says + (r.state === "draft" || r.state === "offer" ? "" : n));
 }
 
@@ -259,13 +257,13 @@ function rtDirtyDraw(el) {
   const b = el.querySelector("[data-rt=save]");
   if (b) b.disabled = !rtDirty(el);
 }
-/** Start, only with a time or a watch (C3), said on the button. */
+/** Start, only with a time (C3), said on the button. */
 function rtStartDraw(el) {
   const b = el.querySelector("[data-rt=start]");
   if (!b || !rtOpen || !rtOpen.j) return;
   const ok = rtHasWhen(rtWhenBody(el, rtOpen.j.routine));
   b.disabled = !ok;
-  b.dataset.tipSub = ok ? "from its next hour, or its watch's first line, it runs on its own, with the file as it is now" : "set a when first: a time, or a watch";
+  b.dataset.tipSub = ok ? "from its next hour it runs on its own, with the file as it is now" : "set a when first: a time";
 }
 
 /** Beside the rail when it is open, so the row it is for stays in sight

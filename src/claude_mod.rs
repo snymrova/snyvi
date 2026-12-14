@@ -44,8 +44,7 @@ pub fn dir(paths: &Paths) -> PathBuf {
 }
 
 /// Write the mod and its `snyvi.json`, leaving a file that already says the
-/// same alone. The folder of an older version is left too: a panel an older
-/// daemon started may still be reading it.
+/// same alone. Older versions' folders are `prune`'s.
 pub fn write(paths: &Paths, url: &str) -> std::io::Result<PathBuf> {
     let root = dir(paths);
     let link = serde_json::json!({
@@ -68,6 +67,62 @@ pub fn write(paths: &Paths, url: &str) -> std::io::Result<PathBuf> {
     Ok(root)
 }
 
+/// Remove the folders of other versions beside this one's. A panel reads its
+/// mod's folder only while the daemon that started it runs, and those
+/// panels end with it: what a restart brings back is started by this daemon,
+/// with this version's folder. So an older folder is only disk, one per
+/// update (49 of them, 43 MB, by 1.78). Only a folder whose name is a
+/// version goes; anything else here is not snyvi's to remove.
+///
+/// And only one no daemon has started on for `UNUSED_FOR`: a test daemon
+/// on a spare port may share this data folder with the daily one on
+/// another version, and taking the daily's folder would pull the mod out
+/// from under its open panels. Each start marks its own folder (`STARTED`),
+/// so a folder in use is never that old.
+pub fn prune(paths: &Paths) -> std::io::Result<usize> {
+    let here = dir(paths);
+    let Some(parent) = here.parent() else {
+        return Ok(0);
+    };
+    let mut gone = 0;
+    for e in std::fs::read_dir(parent)?.flatten() {
+        let name = e.file_name();
+        let is_version = name
+            .to_str()
+            .is_some_and(|n| semver::Version::parse(n).is_ok());
+        if !is_version || e.path() == here || !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        if !unused(&e.path()) {
+            continue;
+        }
+        std::fs::remove_dir_all(e.path())?;
+        gone += 1;
+    }
+    Ok(gone)
+}
+
+/// How long a version's folder sits with no daemon started on it before
+/// `prune` takes it.
+const UNUSED_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+
+/// The file each start touches in its own folder: `write` leaves identical
+/// files alone, so their times do not say when the folder was last used.
+const STARTED: &str = ".started";
+
+/// Whether no daemon has started on this folder for `UNUSED_FOR`: by its
+/// `STARTED` mark, or for a folder from before 1.79 by the folder itself.
+/// A time that cannot be read keeps the folder.
+fn unused(folder: &std::path::Path) -> bool {
+    let mark = folder.join(STARTED);
+    let at = std::fs::metadata(&mark)
+        .or_else(|_| std::fs::metadata(folder))
+        .and_then(|m| m.modified());
+    at.ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age >= UNUSED_FOR)
+}
+
 /// `2.1.291 (Claude Code)` as three numbers.
 pub fn parse_version(out: &str) -> Option<(u32, u32, u32)> {
     let v = out.split_whitespace().next()?;
@@ -84,12 +139,22 @@ pub fn claude_has_mods() -> bool {
     HAS_MODS.get().copied().unwrap_or(false)
 }
 
-/// At the daemon's start: this version's files on disk, and whether the
-/// `claude` here has mods.
+/// At the daemon's start: this version's files on disk, older versions'
+/// gone, and whether the `claude` here has mods.
 pub fn start(paths: &Paths) {
     warm();
-    if let Err(e) = write(paths, &crate::config::base_url()) {
-        eprintln!("snyvi: could not write the Claude Code mod: {e}");
+    let root = match write(paths, &crate::config::base_url()) {
+        Ok(root) => root,
+        Err(e) => {
+            eprintln!("snyvi: could not write the Claude Code mod: {e}");
+            return;
+        }
+    };
+    if let Err(e) = std::fs::write(root.join(STARTED), b"") {
+        eprintln!("snyvi: could not mark the Claude Code mod as in use: {e}");
+    }
+    if let Err(e) = prune(paths) {
+        eprintln!("snyvi: could not remove an older Claude Code mod: {e}");
     }
 }
 
@@ -154,6 +219,67 @@ mod tests {
         assert_eq!(link["url"], "http://127.0.0.1:7999");
         let manifest: serde_json::Value = serde_json::from_str(FILES[0].1).unwrap();
         assert_eq!(manifest["version"], crate::version::VERSION);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Older versions' folders unused for a month go at start; this
+    /// version's, another version's a daemon started on lately (a test
+    /// daemon sharing the data folder), a folder whose name is no version
+    /// and a file named like one stay.
+    #[test]
+    fn older_versions_folders_are_pruned_and_nothing_else() {
+        let tmp = std::env::temp_dir().join(format!("snyvi-mod-prune-{}", std::process::id()));
+        let paths = Paths {
+            data_dir: tmp.join("data"),
+            config_dir: tmp.join("config"),
+            docs_dir: tmp.join("docs"),
+            db_path: tmp.join("db"),
+            token_path: tmp.join("token"),
+        };
+        let mods = paths.data_dir.join("claude-mod");
+        for old in [
+            "1.70.0",
+            "1.78.0/hooks",
+            "2.0.0-rc.1",
+            "notes",
+            "1.7",
+            "1.76.0",
+        ] {
+            std::fs::create_dir_all(mods.join(old)).unwrap();
+        }
+        // A start mark aged by hand. It is a file opened for writing, because
+        // Windows will not set a folder's time through a handle that only reads.
+        let long_ago = std::time::SystemTime::now() - 2 * UNUSED_FOR;
+        for old in ["1.70.0", "1.78.0", "2.0.0-rc.1"] {
+            let mark = mods.join(old).join(STARTED);
+            std::fs::write(&mark, b"").unwrap();
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&mark)
+                .and_then(|f| f.set_modified(long_ago))
+                .unwrap();
+        }
+        // In use by another daemon: its mark is fresh.
+        std::fs::write(mods.join("1.76.0").join(STARTED), b"").unwrap();
+        std::fs::write(mods.join("1.71.0"), "a file, not a folder").unwrap();
+        let root = write(&paths, "http://127.0.0.1:7999").unwrap();
+        assert_eq!(prune(&paths).unwrap(), 3);
+        let mut left: Vec<String> = std::fs::read_dir(&mods)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        let mut want = vec![
+            "1.7".to_string(),
+            "1.71.0".into(),
+            "1.76.0".into(),
+            "notes".into(),
+            crate::version::VERSION.into(),
+        ];
+        want.sort();
+        assert_eq!(left, want);
+        assert!(root.join("snyvi.json").is_file());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

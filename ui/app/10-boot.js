@@ -5,7 +5,7 @@
   // events.rs `notify_waiting`); the views below put their own address back.
   const trayAsked = location.hash === "#onyou";
   // The sidebar's sections in the reader's order, before anything measures them.
-  drawWidgets();
+  placeLeft();
   if (state.view === "doc" && state.doc) {
     // Opened from a link -- an agent's, or the notification's -- so it is read.
     markRead(state.doc.id);

@@ -16,9 +16,6 @@ pub(super) enum Gate {
     Token,
     /// What runs the daemon: the capability or the window secret.
     Window,
-    /// What names every widget folder and setting: the window's page with
-    /// its capability, or the token (`/api/widgets`, 1.46).
-    DeskOrToken,
     /// The one mint: the window secret alone.
     Mint,
 }
@@ -40,8 +37,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ("GET", "/b/nope/x.md", None, Gate::Open, true),
     ("GET", "/files/nope/x.png", None, Gate::Open, true),
     ("GET", "/gallery/nope.png", None, Gate::Open, true),
-    ("GET", "/pages/nope.png", None, Gate::Open, true),
-    ("GET", "/api/wall/file/nope.png", None, Gate::Open, true),
     ("GET", "/assets/mermaid.js", None, Gate::Open, true),
     ("GET", "/assets/app.js", None, Gate::Open, true),
     ("GET", "/assets/fonts/x.woff2", None, Gate::Open, true),
@@ -102,29 +97,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     ("GET", "/api/docs/nope/split", None, Gate::Open, true),
     ("GET", "/api/docs/nope/outline", None, Gate::Open, true),
-    ("GET", "/api/notes", None, Gate::Open, true),
-    (
-        "POST",
-        "/api/notes",
-        Some(r#"{"text":"x"}"#),
-        Gate::Token,
-        true,
-    ),
-    ("POST", "/api/notes/seen", None, Gate::Reader, true),
-    (
-        "POST",
-        "/api/notes/dismiss",
-        Some(r#"{"ids":[]}"#),
-        Gate::Reader,
-        true,
-    ),
-    (
-        "POST",
-        "/api/notes/restore",
-        Some(r#"{"ids":[]}"#),
-        Gate::Reader,
-        true,
-    ),
     ("GET", "/api/lately", None, Gate::Open, true),
     ("POST", "/api/lately/seen", None, Gate::Reader, true),
     (
@@ -160,20 +132,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         true,
     ),
     ("POST", "/api/update/later", Some("{}"), Gate::Window, true),
-    // Voice (1.70). The fetch is asked only to refuse: let through it would
-    // go looking for a release. The socket, like the desk's, proves itself
-    // in its first frame, so without an upgrade only the host gate is tested.
-    ("GET", "/api/voice", None, Gate::Desk, true),
-    ("POST", "/api/voice/fetch", Some("{}"), Gate::Desk, false),
-    (
-        "POST",
-        "/api/voice/on",
-        Some(r#"{"on":false}"#),
-        Gate::Desk,
-        true,
-    ),
-    ("POST", "/api/voice/remove", Some("{}"), Gate::Desk, true),
-    ("GET", "/api/voice/listen", None, Gate::Open, true),
     ("GET", "/api/reset", None, Gate::Open, true),
     // 999 documents is never the count there is, so the reset is refused
     // as stale once it is past the gate, and the store stays.
@@ -227,18 +185,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         true,
     ),
     ("POST", "/api/browse/pick", None, Gate::Desk, false),
-    ("GET", "/api/music", None, Gate::Desk, true),
-    (
-        "POST",
-        "/api/music/mine",
-        Some(r#"{"url":"nope"}"#),
-        Gate::Desk,
-        true,
-    ),
-    ("POST", "/api/music/folder", None, Gate::Desk, false),
-    ("GET", "/api/music/files", None, Gate::Desk, true),
-    ("GET", "/api/music/file/999999", None, Gate::Open, true),
-    ("GET", "/api/music/play/999999", None, Gate::Open, true),
     // With no dialog open, a cancel wakes nothing: safe to let through.
     ("POST", "/api/browse/pick/cancel", None, Gate::Desk, true),
     // A root that is no root: 404 before anything is made.
@@ -402,49 +348,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         "/api/desks/1/notes/1/check",
         Some("{}"),
         Gate::Desk,
-        true,
-    ),
-    // 1.58: held checks (`api_checks`).
-    (
-        "POST",
-        "/api/desks/1/notes/1/checks",
-        Some(r#"{"text":"x"}"#),
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/desks/1/notes/1/checks/1",
-        Some("{}"),
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/desks/1/notes/1/checks/1/remove",
-        None,
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/desks/1/notes/1/checks/1/restore",
-        None,
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/desks/1/notes/1/checks/1/keep",
-        None,
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/panes/nope/notes/1/suggest-check",
-        Some(r#"{"text":"x"}"#),
-        Gate::Token,
         true,
     ),
     // 1.71: an organization's records (`api_org`, `api_org_agent`).
@@ -664,21 +567,12 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         Gate::Desk,
         true,
     ),
-    // 1.67: the line (`api_line`).
-    ("GET", "/api/desks/1/line", None, Gate::Desk, true),
+    // 1.67's goal, kept when the line went (1.79, `api_groups`).
     (
         "POST",
-        "/api/desks/1/line",
+        "/api/desks/1/goal",
         Some(r#"{"goal":"x"}"#),
         Gate::Desk,
-        true,
-    ),
-    ("POST", "/api/desks/1/line/next", None, Gate::Desk, true),
-    (
-        "POST",
-        "/api/panes/nope/next-work",
-        Some("{}"),
-        Gate::Token,
         true,
     ),
     // 1.58: a board and the reader's focus (`api_board`).
@@ -782,54 +676,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         true,
     ),
     ("GET", "/board-frame", None, Gate::Open, true),
-    // 1.59: a desk's page (`api_page`), its file route and the agent's offer.
-    ("GET", "/api/desks/1/page", None, Gate::Desk, true),
-    ("POST", "/api/desks/1/page", Some("{}"), Gate::Desk, true),
-    (
-        "POST",
-        "/api/desks/1/page/moments",
-        Some("{}"),
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/desks/1/page/offers/1/notnow",
-        None,
-        Gate::Desk,
-        true,
-    ),
-    // Writes into a desk's folder with the daemon's key: asked only to refuse.
-    ("POST", "/api/desks/1/page/owner", None, Gate::Desk, false),
-    // The press reaches the wall: asked only to refuse.
-    ("POST", "/api/desks/1/page/publish", None, Gate::Desk, false),
-    ("POST", "/api/desks/1/page/down", None, Gate::Desk, false),
-    (
-        "POST",
-        "/api/panes/nope/post",
-        Some("{}"),
-        Gate::Token,
-        true,
-    ),
-    // 1.62: the page's words, from the agent the user asked (`page_draft`).
-    (
-        "POST",
-        "/api/panes/nope/page/draft",
-        Some(r#"{"title":"x"}"#),
-        Gate::Token,
-        true,
-    ),
-    // The wall through this daemon: reaches the internet, asked only to refuse.
-    ("GET", "/api/wall", None, Gate::Desk, false),
-    ("POST", "/api/wall/heart", Some("{}"), Gate::Desk, false),
-    (
-        "POST",
-        "/api/wall/follow",
-        Some(r#"{"slug":"x"}"#),
-        Gate::Desk,
-        false,
-    ),
-    ("POST", "/api/wall/seen", Some("{}"), Gate::Desk, false),
     (
         "POST",
         "/api/desks/1/focus",
@@ -1063,14 +909,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         Gate::Desk,
         true,
     ),
-    ("GET", "/api/asides", None, Gate::Desk, true),
-    (
-        "POST",
-        "/api/asides",
-        Some(r#"{"on":true}"#),
-        Gate::Desk,
-        true,
-    ),
     ("GET", "/api/guide", None, Gate::Open, true),
     (
         "POST",
@@ -1173,13 +1011,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         "POST",
         "/api/panes/nope/routine",
         Some("{}"),
-        Gate::Token,
-        true,
-    ),
-    (
-        "POST",
-        "/api/routines/wake",
-        Some("{\"name\":\"nope\",\"line\":\"x\",\"desk\":999}"),
         Gate::Token,
         true,
     ),
@@ -1310,68 +1141,8 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     ("POST", "/api/news/seen", Some("{}"), Gate::Desk, true),
     ("POST", "/api/news/999/undo", Some("{}"), Gate::Desk, true),
-    ("GET", "/api/desks/1/widgets", None, Gate::Desk, true),
-    (
-        "POST",
-        "/api/panes/nope/widget",
-        Some("{}"),
-        Gate::Token,
-        true,
-    ),
-    ("POST", "/api/widgets", Some("{}"), Gate::Token, true),
-    ("GET", "/api/widgets", None, Gate::DeskOrToken, true),
     ("GET", "/sidebars", None, Gate::Open, true),
     ("GET", "/friend/1", None, Gate::Open, true),
-    (
-        "POST",
-        "/api/widgets/nope/allow",
-        Some("{}"),
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/widgets/nope/prefs",
-        Some("{}"),
-        Gate::Reader,
-        true,
-    ),
-    (
-        "POST",
-        "/api/widgets/nope/retry",
-        Some("{}"),
-        Gate::Reader,
-        true,
-    ),
-    (
-        "POST",
-        "/api/widgets/nope/tell",
-        Some("{}"),
-        Gate::Reader,
-        true,
-    ),
-    (
-        "POST",
-        "/api/widgets/nope/remove",
-        Some("{}"),
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/widgets/nope/restore",
-        Some("{}"),
-        Gate::Desk,
-        true,
-    ),
-    (
-        "POST",
-        "/api/panes/nope/propose-widget",
-        Some("{}"),
-        Gate::Token,
-        true,
-    ),
-    ("GET", "/api/panes/nope/widgets", None, Gate::Token, true),
     (
         "POST",
         "/api/panes/nope/gallery",

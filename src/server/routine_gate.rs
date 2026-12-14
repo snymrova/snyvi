@@ -1,22 +1,24 @@
-//! A routine's gate and its watch's ground (1.63, plan d621276291 step 2):
-//! the commands the reader allowed beside a routine, run as a widget's
-//! command is, never as a panel is (R7).
+//! A routine's gate and the ground its commands run on (1.63, plan
+//! d621276291 step 2): the command the reader allowed beside a routine, run
+//! in a shell of its own, never as a panel is (R7). 1.78's collectors
+//! (`script_run`) run on the same ground.
 //!
 //! What it holds to:
 //!
 //! - **A cleared environment.** PATH (the routine's scripts folder first,
-//!   then the login shell's), the reader's home, user and language, an ssh
+//!   then the login shell's, `shell_path`), the reader's home, user and language, an ssh
 //!   agent when the daemon has one, and only the desk's keys its lines or
 //!   scripts name (`api_routine::key_names`). Never the token, the Claude
 //!   account's, or the mod's folder, which a panel's environment carries.
 //! - **Capped and timed.** 4 KB of stdout read, a minute at most, and the
 //!   whole process group ended past it.
 //! - **The gate answers only the clock** (C2). Exit 0 runs, 1 is a quiet
-//!   run with no panel, anything else is a failed gate on the row. Its
-//!   stdout lines go to the routine's events, in its shape.
+//!   run with no panel, anything else is a failed gate on the row. What it
+//!   prints is read and left: until 1.79 its lines woke the routine's
+//!   events, which went with the watch.
 
 use super::*;
-use crate::routine::{self, places, Routine};
+use crate::routine::{places, Routine};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -28,7 +30,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// Failed gates in a row before the reader is told on On you.
 const FAILS_TO_CARD: i64 = 3;
 
-/// Where a routine's gate and watch run, and with what.
+/// Where a routine's gate runs, and with what.
 pub(crate) struct Ground {
     pub cwd: PathBuf,
     /// The scripts folder, first on PATH (`places::scripts`).
@@ -42,7 +44,7 @@ pub(crate) struct Ground {
 /// A routine's own state folder (1.66): `<data>/routines/<id>/state`, made
 /// when first asked for. Two routines on one scripts folder shared its
 /// `state/` -- `pro-forum` #22 and #23 wrote one cursor file -- so each has
-/// its own now, passed as `SNYVI_STATE` to its watch, gate and runs. The
+/// its own now, passed as `SNYVI_STATE` to its gate and runs. The
 /// first time, what the shared `state/` held is copied in, so a cursor is
 /// not lost: the scripts read the new folder from then on.
 pub(crate) fn state_dir(data_dir: &Path, r: &Routine, scripts: Option<&Path>) -> PathBuf {
@@ -81,7 +83,7 @@ pub(crate) async fn ground(app: &App, r: &Routine, desk: &crate::desk::Desk) -> 
     let (dir, names) = tokio::task::spawn_blocking(move || {
         let p = place_of(&root, &rr);
         let dir = p.as_ref().and_then(|p| places::scripts(p, &rr.cmd));
-        let mut text = format!("{}\n{}\n", rr.gate, rr.watch);
+        let mut text = format!("{}\n", rr.gate);
         if let Some(p) = &p {
             text.push_str(&places::scripts_text(p, &rr.cmd));
         }
@@ -114,10 +116,10 @@ pub(crate) async fn ground(app: &App, r: &Routine, desk: &crate::desk::Desk) -> 
 }
 
 /// A routine's line as a shell command on its ground, with `extra`
-/// variables of snyvi's own (`SNYVI_ROUTINE`, `SNYVI_LAST_EVENT`).
+/// variables of snyvi's own (`SNYVI_ROUTINE`).
 pub(crate) fn command(line: &str, g: &Ground, extra: &[(&str, String)]) -> tokio::process::Command {
     let sep = if cfg!(windows) { ";" } else { ":" };
-    let login = super::widget_run::path_now();
+    let login = super::shell_path::path_now();
     let path = match &g.dir {
         Some(d) if login.is_empty() => d.to_string_lossy().to_string(),
         Some(d) => format!("{}{sep}{login}", d.to_string_lossy()),
@@ -241,12 +243,12 @@ pub(crate) async fn run(
             }
             buf
         };
-        let (o, e) = tokio::join!(read_out, super::widget_run::read_drained(err, 1024));
+        let (o, e) = tokio::join!(read_out, super::shell_path::read_drained(err, 1024));
         (o, e, child.wait().await)
     };
     match tokio::time::timeout(timeout, work).await {
         Err(_) => {
-            super::widget_run::stop_group(pid);
+            super::shell_path::stop_group(pid);
             Said::Failed(format!("took longer than {} s", timeout.as_secs()))
         }
         Ok((o, e, status)) => match status {
@@ -256,21 +258,11 @@ pub(crate) async fn run(
     }
 }
 
-/// Ask a routine's gate before a clock run (C2). Its lines are pushed to
-/// the routine's events, in its shape, so the run takes them.
+/// Ask a routine's gate before a clock run (C2): run, quiet or failed.
 pub(crate) async fn ask(app: &App, r: &Routine, desk: &crate::desk::Desk) -> Said {
     let g = ground(app, r, desk).await;
     let extra = [("SNYVI_ROUTINE", r.name.clone())];
-    let said = run(&r.gate, &g, &extra, TIMEOUT).await;
-    if let Said::Yes(lines) = &said {
-        let _ = app.store.clocked(|c, now| {
-            for l in lines.iter().take(routine::events::TAKE as usize) {
-                routine::events::push(c, r.id, &r.shape, l, now)?;
-            }
-            Ok(())
-        });
-    }
-    said
+    run(&r.gate, &g, &extra, TIMEOUT).await
 }
 
 /// Whether the last `FAILS_TO_CARD` runs were failed gates and the one
@@ -363,5 +355,32 @@ mod tests {
         );
         let slow = run("sleep 5", &g, &[], Duration::from_millis(300)).await;
         assert!(matches!(slow, Said::Failed(w) if w.starts_with("took longer")));
+    }
+
+    /// A timeout ends the command's whole process group: a child of the
+    /// shell does not live on to write after it (`shell_path::stop_group`).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_stops_the_whole_group() {
+        let dir = crate::store::tempdir::Dir::new("snyvi-routine-group");
+        let mark = dir.path.join("mark");
+        let g = Ground {
+            cwd: dir.path.clone(),
+            dir: None,
+            keys: Vec::new(),
+            state: dir.path.join("state"),
+        };
+        // A child of the shell that would write the mark after the timeout.
+        let line = format!("(sleep 2; touch {}) & sleep 30", mark.display());
+        let said = run(&line, &g, &[], Duration::from_secs(1)).await;
+        assert!(
+            matches!(&said, Said::Failed(w) if w.contains("took longer than 1 s")),
+            "{said:?}"
+        );
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(
+            !mark.exists(),
+            "the shell's child lived on past the timeout"
+        );
     }
 }

@@ -1,12 +1,13 @@
-/* A gallery's viewer (src/widget/gallery.rs): what an agent's models made,
- * whole, over the desk. Opened at the tile that was clicked; ‹ › and ← →
- * step through the box's outputs, newest first. The switch beside them
+/* A gallery's viewer (src/gallery.rs): what an agent's models made,
+ * whole, over the desk. Opened at the tile that was clicked, or at the
+ * newest from the rail's Gallery head; ‹ › and ← → step through the desk's
+ * outputs, newest first. The switch beside them
  * shows every desk's galleries instead of this one's, and is remembered in
  * this browser. Pick, with a line, goes to the panel that added the
  * output, which hears it on its next prompt.
  *
  * It wears the note pictures' lightbox (`.dk-lb`, desk.js), which a desk
- * page has: a gallery is only ever in a desk's rail. A clip plays here and
+ * page has: a gallery is only ever in a desk's rail (ui/desk/06-rail.js). A clip plays here and
  * nowhere else, so the window holds one player at a time. */
 
 let open = null;
@@ -30,9 +31,10 @@ const STYLE = `
 
 const money = m => !m ? "" : m < 10000 ? "<$0.01" : `$${(m / 1e6).toFixed(m < 1e8 ? 2 : 0)}`;
 
-/** Open the viewer at the tile `b`, in its box. */
+/** Open the viewer at the tile `b`, or at the newest for the head: the
+ *  desk is its section's (`data-gdesk`), every gallery the desk has. */
 export async function show(ctx, b) {
-  const sec = b.closest("section.wg");
+  const sec = b.closest("[data-gdesk]");
   if (!sec) return;
   if (!document.getElementById("gal-style")) {
     const s = document.createElement("style");
@@ -42,7 +44,7 @@ export async function show(ctx, b) {
   close();
   const el = document.createElement("div");
   el.className = "dk-lb gal-lb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "A gallery");
-  open = { el, ctx, from: b, desk: +sec.dataset.wdesk, name: sec.dataset.w, all: allOn(), items: [], desks: {}, i: 0, at: +b.dataset.gal, picked: new Set() };
+  open = { el, ctx, from: b, desk: +sec.dataset.gdesk, name: "", all: allOn(), items: [], desks: {}, i: 0, at: +b.dataset.gal, picked: new Set() };
   el.addEventListener("click", onClick);
   el.addEventListener("keydown", onKey);
   document.body.append(el);
@@ -53,7 +55,7 @@ async function load() {
   const o = open;
   if (!o) return;
   try {
-    const j = await o.ctx.api(`/api/gallery?desk=${o.desk}&name=${encodeURIComponent(o.name)}${o.all ? "&all=1" : ""}`);
+    const j = await o.ctx.api(`/api/gallery?desk=${o.desk}${o.all ? "&all=1" : ""}`);
     if (o !== open) return;
     o.items = j.items || []; o.desks = j.desks || {};
     const i = o.items.findIndex(x => x.id === o.at);

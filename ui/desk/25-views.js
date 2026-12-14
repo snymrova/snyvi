@@ -4,8 +4,8 @@
 /*
  * A desk has views, not kinds: Panels (the grid, as ever), Folder (the desk's
  * folder read over it, #214), and a Board for each `design/<board>/` its
- * folder holds (docs/BOARD.md), and a Page. The switcher (33-switch.js) sits
- * in the head after the tabs, its four segments always there at one width,
+ * folder holds (docs/BOARD.md). The switcher (33-switch.js) sits
+ * in the head after the tabs, its segments always there at one width,
  * so a view opening, or a board appearing, moves nothing.
  *
  * A board opens over the grid, inside it, and docks one panel beside it --
@@ -46,11 +46,11 @@ function tellFocus(f) {
  * actions. */
 
 /** The desk's views, in the switcher's order: `[view, label]`. */
-const viewList = d => [["panels", "Panels"], ["folder", "Folder"], ["page", "Page"],
+const viewList = d => [["panels", "Panels"], ["folder", "Folder"],
   ...boardHeads(d).map(b => [`board:${b.id}`, `Board · ${b.name}`])];
 
-/** The view open on desk `d`: "panels", "folder", "page" or "board:<name>". */
-const viewNow = d => fdock && fdock.desk === d.id ? "folder" : viewOn && viewOn.desk === d.id ? (viewOn.page ? "page" : `board:${viewOn.board}`) : "panels";
+/** The view open on desk `d`: "panels", "folder" or "board:<name>". */
+const viewNow = d => fdock && fdock.desk === d.id ? "folder" : viewOn && viewOn.desk === d.id ? `board:${viewOn.board}` : "panels";
 
 /** Who opened the view on screen, when it was an agent (`open_view`): Panels' tip says so. */
 let viewBy = "";
@@ -93,7 +93,6 @@ function folderPath() {
 
 /** A click in the switcher, its card, or the dock's controls. True when it was one of theirs. */
 function viewClick(e) {
-  if (pageClick(e)) return true;
   if (pathClick(e)) return true;
   if (swClick(e)) return true;
   const vo = e.target.closest("[data-view-open]");
@@ -112,7 +111,7 @@ function viewKey(e) {
   return true;
 }
 
-/* Esc steps out (1.70, plan 94e0a0f735 D3): a board or the page back to
+/* Esc steps out (1.70, plan 94e0a0f735 D3): a board back to
  * the panels, full view back to the grid, and the panels out to Home. Heard
  * as it bubbles, after the board has had it (Esc there drops the frames
  * picked first), after the desk's own keys (the drawer, rest, a list), and
@@ -171,8 +170,7 @@ function askClaude(text) {
     : `No Claude beside this view. The words are copied: paste them into a panel's Claude.`;
 }
 
-/** `seed`: a card's words, for the page's moment form (27-page.js). */
-function openView(v, seed, by = "", path = "", pane = null) {
+function openView(v, by = "", path = "", pane = null) {
   const d = current();
   if (!d) return;
   viewBy = by;
@@ -193,21 +191,10 @@ function openView(v, seed, by = "", path = "", pane = null) {
     return;
   }
   // Any other view from the folder: the desk first, then the view over it.
-  if (fdock && fdock.desk === d.id) { Promise.resolve(ctx.go(d.id, true)).then(() => openView(v, seed, by, "", pane)); return; }
-  // The desk's page (1.59, 27-page.js): opened the way a board is.
-  if (v === "page") {
-    if (viewOn && viewOn.desk === d.id && viewOn.page) { if (seed) pageMod?.take(seed); return; }
-    if (viewOn) { boardMod?.close(); pageMod?.close(); }
-    viewOn = { desk: d.id, board: "", page: true, seed: seed || null };
-    docked = views.has(pane) ? pane : docked && d.panes.some(p => p.id === docked) ? docked : (focused || (gridPanes(d)[0] || {}).id || null);
-    tellFocus({ view: "page", path: "", items: [] });
-    layout();
-    addrSet("page", true);
-    return;
-  }
+  if (fdock && fdock.desk === d.id) { Promise.resolve(ctx.go(d.id, true)).then(() => openView(v, by, "", pane)); return; }
   const board = v.slice(6);
   if (viewOn && viewOn.desk === d.id && viewOn.board === board) return;
-  if (viewOn) { boardMod?.close(); pageMod?.close(); }
+  if (viewOn) boardMod?.close();
   viewOn = { desk: d.id, board };
   docked = views.has(pane) ? pane : docked && d.panes.some(p => p.id === docked) ? docked : (focused || (gridPanes(d)[0] || {}).id || null);
   tellFocus({ view: `board:${board}`, path: `design/${board}`, items: [] });
@@ -220,7 +207,6 @@ function openView(v, seed, by = "", path = "", pane = null) {
 function closeView() {
   if (!viewOn) return;
   boardMod?.close();
-  pageMod?.close();
   viewOn = null; viewBy = "";
   const v = views.get(docked);
   docked = null;
@@ -245,9 +231,6 @@ function dockTo(id) {
 function viewsMount(d) {
   const grid = ctx.docEl.querySelector(".dk-grid");
   if (!grid) return;
-  // The page's card, in the grid's corner, on every layout (27-page.js).
-  pageOffers(d);
-  pageCard();
   if (!viewOn || viewOn.desk !== d.id) { grid.querySelector(".dk-view")?.remove(); return; }
   let el = grid.querySelector(":scope > .dk-view");
   if (!el) {
@@ -260,11 +243,10 @@ function viewsMount(d) {
   }
   const st = dockState(d.id, dockKind(), grid.clientWidth, false), was = el.className;
   for (const [k, n] of [["--dock-w", st.w], ["--dock-h", st.h]]) if (n) el.style.setProperty(k, `${n}px`); else el.style.removeProperty(k);
-  dockFill(el.querySelector(".dk-dock"), el, d, docked, st, viewOn.page ? "With the page" : "With the board",
+  dockFill(el.querySelector(".dk-dock"), el, d, docked, st, "With the board",
     `No panel to dock. <button type="button" data-a="new">New panel</button>`);
   if (was !== el.className) refit();
   const surf = el.querySelector(".dk-vsurf");
-  if (viewOn.page) { pageMount(surf, d); return; }
   if (surf.dataset.board === viewOn.board && surf.childElementCount) return;
   surf.dataset.board = viewOn.board;
   const want = viewOn;
@@ -294,7 +276,6 @@ function boardUse() {
  *  one appeared, which the desks list does not know of yet. */
 export function viewSaid(n, j) {
   if (!ctx || !j || j.desk !== deskId) return;
-  if (n === "page") { pageSaid(j); return; }
   if (n === "view") { viewAsked(j); return; }
   if (n === "look") { lookAsked(j); return; }
   const d = current();
@@ -325,14 +306,14 @@ function viewAsked(j) {
   const go = () => {
     const idle = Date.now() - keyAt;
     if (idle < 2000 && Date.now() - t0 < 10000) { viewWait = setTimeout(go, 2000 - idle); return; }
-    if (ctx && j.desk === deskId) openView(j.view, null, j.by || "Claude", j.path || "", j.pane || null);
+    if (ctx && j.desk === deskId) openView(j.view, j.by || "Claude", j.path || "", j.pane || null);
   };
   go();
 }
 
 /** A desk swapped for another, or left: no view carried over. */
 function viewsReset() {
-  if (viewOn) { boardMod?.close(); pageMod?.close(); unfocus(viewOn.desk); }
+  if (viewOn) { boardMod?.close(); unfocus(viewOn.desk); }
   viewOn = null; docked = null; viewBy = "";
   // The card under Boards and the boards list are this desk's.
   swTip = null;
@@ -483,7 +464,7 @@ function folderFill(el) {
 
 /* ---------- the dock (1.60, views audit a5057fcd18) ---------- */
 /*
- * One panel docked with a view, the same in Board, Page and Folder: below it
+ * One panel docked with a view, the same in Board and Folder: below it
  * by default -- frames and files get the width, and a wide, short terminal
  * still holds the prompt and the last reply -- or beside it on the reader's
  * word. Its edge drags. Its fold leaves the panel's own head, state and all
@@ -499,7 +480,7 @@ function dockPrefs() {
   try { dockAll = JSON.parse(localStorage.getItem(DOCK_KEY) || "{}") || {}; } catch { dockAll = {}; }
   return dockAll;
 }
-/** What the reader set for this desk's `kind` of view ("board", "page",
+/** What the reader set for this desk's `kind` of view ("board" or
  *  "folder"): `o` below or side, `w` and `h` in px (0: the default), `fold`
  *  true, false, or null when they never said. */
 function dockOf(desk, kind) {
@@ -511,7 +492,7 @@ function dockSave(desk, kind, ch) {
   all[`${desk}:${kind}`] = { ...dockOf(desk, kind), ...ch };
   try { localStorage.setItem(DOCK_KEY, JSON.stringify(all)); } catch { /* kept for this page */ }
 }
-const dockKind = () => (fdock ? "folder" : viewOn && viewOn.page ? "page" : "board");
+const dockKind = () => (fdock ? "folder" : "board");
 
 /** The dock as it is drawn now, in a view `room` px wide. */
 function dockState(desk, kind, room, codeFile) {
@@ -583,7 +564,7 @@ function dockRedraw() {
 /** The board fitted again once the dock has moved: what fitted a tall canvas
  *  is lost in a wide one. After the layout has settled. */
 function refit() {
-  if (boardMod && viewOn && !viewOn.page) requestAnimationFrame(() => boardMod.refit());
+  if (boardMod && viewOn) requestAnimationFrame(() => boardMod.refit());
 }
 
 /** The dock's edge dragged: its width beside, its height below, kept per desk and view. */

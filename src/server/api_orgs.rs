@@ -291,21 +291,6 @@ pub(crate) async fn remove_org_key(
     }
 }
 
-/// A key's value for a widget on a desk: the desk's own, else its
-/// organization's of the same name, as a panel is started with
-/// (`org::keys_for`). A widget of every desk (`desk` 0) is in no
-/// organization.
-pub(crate) fn widget_key(app: &App, desk: i64, name: &str) -> Option<String> {
-    app.secrets.value(desk, name).or_else(|| {
-        let org = app
-            .store
-            .clocked(|c, _| crate::org::id_of(c, desk))
-            .ok()
-            .filter(|o| *o != 0 && desk != 0)?;
-        app.secrets.value(crate::org::key_owner(org), name)
-    })
-}
-
 /// 1.78: where a key named for a desk is kept: every desk's (0), or the
 /// desk's organization's, Personal included. With `own`, a name the desk
 /// still holds itself (it differed from its organization's and stayed) is

@@ -190,8 +190,6 @@ const BIN = process.env.SNYVI_BIN ||
 const DOCS = {
   "GUIDE.md": { path: "/guide", nav: "guide", head: "Guide",
     description: "Everything snyvi does, in full: installing it, connecting your agents, desks and panels, notes, Your turn, Home, search, themes and the keys." },
-  "WIDGETS.md": { path: "/guide/widgets", nav: "widgets", head: "Widgets",
-    description: "Arrange snyvi's sidebars, and give a desk a small status box that an agent, a script or snyvi itself keeps up to date." },
   "PEER.md": { path: "/guide/friends", nav: "friends", head: "A friend's snyvi",
     description: "How a document reaches a friend's snyvi: pairing with three words, sealed to their key, through a relay that reads none of it." },
 };
@@ -259,7 +257,7 @@ ${[...months].map(([m, items]) => `<h2 id="${m.toLowerCase().replace(/\s+/g, "-"
 const NAV = [
   ["story", "/", "The story", "story"],
   ["install", "/install", "Install", "install"],
-  ["guide", "/guide", "Guide", "guide", [["widgets", "/guide/widgets", "Widgets"], ["friends", "/guide/friends", "A friend's snyvi"]]],
+  ["guide", "/guide", "Guide", "guide", [["friends", "/guide/friends", "A friend's snyvi"]]],
   ["changelog", "/changelog", "Changelog", "changelog"],
   ["blog", "/blog", "Blog", "blog"],
   ["privacy", "/privacy", "Privacy", "privacy"],

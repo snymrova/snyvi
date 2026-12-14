@@ -928,12 +928,6 @@ pub fn desk_notes(paths: &Paths, pane: &str) -> Result<Value> {
     pane_read(paths, pane, "notes")
 }
 
-/// The widgets on the desk `pane` is on, and where each stands (`read_widgets`),
-/// read as the notes are.
-pub fn desk_widgets(paths: &Paths, pane: &str) -> Result<Value> {
-    pane_read(paths, pane, "widgets")
-}
-
 /// The desk `pane` is on, as `read_desk` asks (1.65): its threads, panels,
 /// folder and decisions, or the `sections` named, comma-separated; `query`
 /// finds a decision by its words. Read as the notes are.
@@ -1238,37 +1232,6 @@ pub fn leave_off(
     }
 }
 
-/// `snyvi routine wake`: one line for a routine, as its watch prints one
-/// (1.66). What the daemon said back, in words.
-pub fn routine_wake(
-    paths: &Paths,
-    name: &str,
-    line: &str,
-    desk: Option<i64>,
-    cwd: &str,
-) -> Result<String> {
-    ensure_daemon()?;
-    let (status, j) = post(
-        paths,
-        "/api/routines/wake",
-        serde_json::json!({ "name": name, "line": line, "desk": desk, "cwd": cwd }),
-        Duration::from_secs(10),
-    )?;
-    let said = j["said"]
-        .as_str()
-        .or(j["error"].as_str())
-        .unwrap_or_default()
-        .to_string();
-    match status {
-        200 => Ok(said),
-        401 => bail!("the daemon refused the token; is this the same user it runs as?"),
-        404 if said.is_empty() => {
-            bail!("this daemon is older than `snyvi routine wake`; run `snyvi restart`")
-        }
-        _ => bail!("{said}"),
-    }
-}
-
 /// `snyvi measure` (1.78): values for a figure of a named organization.
 /// What was added, in a line.
 pub fn measure(
@@ -1378,7 +1341,6 @@ pub fn suggest_desk_note(
         serde_json::json!({ "text": text, "due": due, "lines": lines, "by": by,
             "every": routine.get("every").unwrap_or(&Value::Null), "waits": routine.get("waits").unwrap_or(&Value::Null),
             "times": routine.get("times").unwrap_or(&Value::Null), "gate": routine.get("gate").unwrap_or(&Value::Null),
-            "watch": routine.get("watch").unwrap_or(&Value::Null), "shape": routine.get("shape").unwrap_or(&Value::Null),
             "model": routine.get("model").unwrap_or(&Value::Null), "effort": routine.get("effort").unwrap_or(&Value::Null),
             "doc": routine.get("doc").unwrap_or(&Value::Null) }),
     )?;
@@ -1398,7 +1360,7 @@ pub fn suggest_desk_note(
 pub fn pane_thread(paths: &Paths, pane: &str, path: &str, body: Value) -> Result<Value> {
     let mut resp = pane_post(paths, &format!("{pane}/{path}"), body)?;
     match resp.status().as_u16() {
-        // 202: taken, and waiting on the reader (a box's first set_widget).
+        // Taken, however it is said: 201 made, 202 waiting on the reader.
         200..=202 => Ok(resp.body_mut().read_json()?),
         400 | 409 => bail!("{}", said(&mut resp)),
         404 => {
@@ -1432,67 +1394,14 @@ pub fn has_friends() -> Option<bool> {
 
 /// Offer a document to a friend, from this pane: `offer_document`. The
 /// daemon writes the question for the reader and sends nothing.
-pub fn offer_document(
-    paths: &Paths,
-    pane: &str,
-    to: &str,
-    id: &str,
-    review: bool,
-    by: &str,
-) -> Result<Value> {
+pub fn offer_document(paths: &Paths, pane: &str, to: &str, id: &str, by: &str) -> Result<Value> {
     let mut resp = pane_post(
         paths,
         &format!("{pane}/offer"),
-        serde_json::json!({ "to": to, "doc": id, "by": by, "review": review }),
+        serde_json::json!({ "to": to, "doc": id, "by": by }),
     )?;
     match resp.status().as_u16() {
         201 => Ok(resp.body_mut().read_json()?),
-        400 | 404 | 409 => bail!("{}", said(&mut resp)),
-        s => bail!("snyvi answered {s}"),
-    }
-}
-
-/// Fill the desk's page from this pane: `page_draft`. Words only; the
-/// daemon never publishes on a token. What it says back, for the agent.
-pub fn pane_page_draft(paths: &Paths, pane: &str, body: Value) -> Result<String> {
-    let mut resp = pane_post(paths, &format!("{pane}/page/draft"), body)?;
-    match resp.status().as_u16() {
-        200 | 201 => {
-            let v: Value = resp.body_mut().read_json()?;
-            Ok(v.get("said")
-                .and_then(Value::as_str)
-                .unwrap_or("drafted")
-                .to_string())
-        }
-        400 | 404 | 409 => bail!("{}", said(&mut resp)),
-        s => bail!("snyvi answered {s}"),
-    }
-}
-
-/// Offer something that shipped to the desk's page, from this pane:
-/// `offer_post`. The daemon makes a card in the desk's corner and nothing
-/// more. What the daemon says back, for the agent.
-pub fn offer_post(
-    paths: &Paths,
-    pane: &str,
-    title: &str,
-    text: &str,
-    about: &str,
-    by: &str,
-) -> Result<String> {
-    let mut resp = pane_post(
-        paths,
-        &format!("{pane}/post"),
-        serde_json::json!({ "title": title, "text": text, "about": about, "by": by }),
-    )?;
-    match resp.status().as_u16() {
-        200 | 201 => {
-            let v: Value = resp.body_mut().read_json()?;
-            Ok(v.get("said")
-                .and_then(Value::as_str)
-                .unwrap_or("offered")
-                .to_string())
-        }
         400 | 404 | 409 => bail!("{}", said(&mut resp)),
         s => bail!("snyvi answered {s}"),
     }
@@ -1579,39 +1488,6 @@ fn said(resp: &mut ureq::http::Response<ureq::Body>) -> String {
         .ok()
         .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_else(|| "snyvi refused it".to_string())
-}
-
-/// Leave an aside in the corner (`ui/corner.js`).
-pub fn aside(paths: &Paths, aside: &crate::aside::NewAside) -> Result<Value> {
-    ensure_daemon()?;
-    let token = config::read_token(paths).ok_or_else(|| {
-        anyhow!(
-            "no token at {}; is the daemon running as this user?",
-            paths.token_path.display()
-        )
-    })?;
-    // The route keeps the name it had before the tool was `send_aside`, so an
-    // MCP server from either side of the rename reaches a daemon from the other.
-    let mut resp = agent()
-        .post(&format!("{}/api/notes", config::base_url()))
-        .header("Authorization", &format!("Bearer {token}"))
-        .config()
-        .timeout_global(Some(Duration::from_secs(10)))
-        .http_status_as_error(false)
-        .build()
-        .send_json(aside)
-        .context("sending to snyvi")?;
-    let status = resp.status().as_u16();
-    let body: Value = resp.body_mut().read_json().unwrap_or(Value::Null);
-    if status >= 300 {
-        bail!(
-            "{}",
-            body.get("error")
-                .and_then(|e| e.as_str())
-                .unwrap_or("unknown error")
-        );
-    }
-    Ok(body)
 }
 
 /// Register a folder with the daemon and return the page that shows it.
@@ -1752,55 +1628,9 @@ pub fn window_is_up() -> bool {
         .unwrap_or(false)
 }
 
-/// Set or clear a widget (`snyvi widget`): on this panel's desk from inside
-/// one, unless `desk` or `global` says where, as the panel itself would --
-/// so it reads "panel 2" -- and otherwise with the token, on a desk or the
-/// left.
-pub fn widget(
-    paths: &Paths,
-    name: &str,
-    body: Value,
-    desk: Option<i64>,
-    global: bool,
-) -> Result<Value> {
-    ensure_daemon()?;
-    let pane = std::env::var("SNYVI_SESSION")
-        .ok()
-        .filter(|p| crate::pane::valid_id(p));
-    let mut resp = match pane {
-        Some(p) if desk.is_none() && !global => pane_post(
-            paths,
-            &format!("{p}/widget"),
-            serde_json::json!({ "name": name, "body": body }),
-        )?,
-        _ => {
-            let token = config::read_token(paths).ok_or_else(|| {
-                anyhow!(
-                    "no token at {}; is the daemon running as this user?",
-                    paths.token_path.display()
-                )
-            })?;
-            agent()
-                .post(&format!("{}/api/widgets", config::base_url()))
-                .header("Authorization", &format!("Bearer {token}"))
-                .config()
-                .timeout_global(Some(Duration::from_secs(5)))
-                .http_status_as_error(false)
-                .build()
-                .send_json(serde_json::json!({ "name": name, "body": body, "desk": desk, "writer": "snyvi widget set" }))
-                .context("asking snyvi")?
-        }
-    };
-    match resp.status().as_u16() {
-        200 | 202 => Ok(resp.body_mut().read_json()?),
-        400 | 404 | 409 => bail!("{}", said(&mut resp)),
-        s => bail!("snyvi answered {s}"),
-    }
-}
-
 /// Add an output to a desk's gallery (`snyvi gallery add`): inside a snyvi
-/// panel its own desk's, as the agent's tool does, asking first with a
-/// card; with `desk` that desk's, from anywhere, as a script.
+/// panel its own desk's, as the agent's tool does; with `desk` that desk's,
+/// from anywhere, as a script.
 pub fn gallery(paths: &Paths, mut body: Value, desk: Option<i64>) -> Result<Value> {
     ensure_daemon()?;
     let pane = std::env::var("SNYVI_SESSION")

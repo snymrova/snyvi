@@ -1,6 +1,5 @@
 mod accounts;
 mod agents;
-mod aside;
 mod bench;
 mod board;
 mod brief;
@@ -18,19 +17,19 @@ mod features;
 mod find;
 mod focus;
 mod frontmatter;
+mod gallery;
 mod gh;
 mod git;
 mod hook;
 mod lately;
 mod launch;
+mod layout;
 mod ledger;
 mod links;
 mod mcp;
-mod music;
 mod news;
 mod onyou;
 mod org;
-mod page;
 mod pane;
 mod peer;
 mod pipeline;
@@ -61,13 +60,10 @@ mod thread;
 mod told;
 mod update;
 mod version;
-mod voice;
 mod waiting;
-mod wall;
 mod watch;
 mod week;
 mod whats_new;
-mod widget;
 
 /// "1 panel", "3 panels": a count in words, never "panel(s)"
 /// (docs/DESIGN.md §3.1). Regular plurals only, which is every word it is

@@ -711,9 +711,6 @@ pub(crate) struct SendBody {
     /// means it to go anyway.
     #[serde(default)]
     pub(crate) again: bool,
-    /// Ask them to review it (1.67, `peer::queue_doc`).
-    #[serde(default)]
-    pub(crate) review: bool,
 }
 
 /// `POST /api/docs/{id}/send`: this document to that friend. Queued, so a
@@ -759,7 +756,7 @@ pub(crate) async fn doc_send(
             return Json(json!({ "sent": false, "already": at, "to": p.name })).into_response();
         }
     }
-    let frame = match app.store.peer_queue_doc(&p, &id, b.review) {
+    let frame = match app.store.peer_queue_doc(&p, &id) {
         Ok(f) => f,
         Err(e) => return err(e),
     };
@@ -846,8 +843,7 @@ pub(crate) async fn offer_answer(
     let Ok(Some(p)) = app.store.peer(o.peer_id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    // An agent's line goes with the folder of the desk its panel is on, and
-    // an agent's ask for a review (`offer_document`'s `review`) goes as one.
+    // An agent's line goes with the folder of the desk its panel is on.
     let root = app
         .store
         .pane(&o.pane)
@@ -858,7 +854,7 @@ pub(crate) async fn offer_answer(
     let frame = match if o.doc_id.is_empty() {
         app.store.peer_queue_line(&p, &o.text, &root)
     } else {
-        app.store.peer_queue_doc(&p, &o.doc_id, o.review)
+        app.store.peer_queue_doc(&p, &o.doc_id)
     } {
         Ok(f) => f,
         Err(e) => return err(e),
@@ -882,10 +878,6 @@ pub(crate) struct OfferBody {
     pub(crate) text: String,
     #[serde(default)]
     pub(crate) by: String,
-    /// `offer_document`'s `review` (1.67): the Send asks the friend to
-    /// review it.
-    #[serde(default)]
-    pub(crate) review: bool,
 }
 
 /// `POST /api/panes/{id}/offer`: `offer_document`. An agent in a panel asks
@@ -941,13 +933,10 @@ pub(crate) async fn pane_offer(
     };
     match app.store.peer_offer(p.id, &doc.id, "", &id, &b.by) {
         Ok(offer_id) => {
-            if b.review {
-                let _ = app.store.peer_offer_review(offer_id);
-            }
             emit(
                 &app,
                 "peeroffers",
-                json!({ "offer": offer_id, "to": p.name, "title": doc.title, "by": b.by, "desk": placed.desk_name, "review": b.review }),
+                json!({ "offer": offer_id, "to": p.name, "title": doc.title, "by": b.by, "desk": placed.desk_name }),
             );
             notify_offer(&app, &b.by, &p.name, &doc.title, placed.desk_id);
             (
@@ -1137,16 +1126,9 @@ fn send_one(
                 name: name.to_string(),
                 v: peer::CONTENT_V,
             },
-            // A page, Friends only (1.59): the JSON the press wrote, in `extra`.
-            "page" => {
-                let v: serde_json::Value = serde_json::from_str(&row.extra)?;
-                Content::Page {
-                    slug: row.re.clone(),
-                    page: v.get("page").cloned().unwrap_or_default(),
-                    moment: v.get("moment").cloned().unwrap_or_default(),
-                    v: peer::CONTENT_V,
-                }
-            }
+            // A page queued by 1.78 and not gone yet: the page went in
+            // 1.79, so it is let go as if sent, not failed until Retry.
+            "page" => return Ok(peer::Deposit::Sent),
             other => anyhow::bail!("a frame of a kind this snyvi does not send: {other}"),
         };
         let frame = peer::seal(me, &p, &content, b"")?;
@@ -1202,7 +1184,6 @@ fn send_one(
         name: name.to_string(),
         id: doc.id.clone(),
         at: folder_of(app, &doc),
-        review: row.extra == peer::REVIEW,
     };
     let frame = peer::seal(me, &p, &content, &bytes)?;
     leave(app, me, &p, frame_id, &frame)
@@ -1398,10 +1379,6 @@ pub(crate) fn take_in(
     bytes: Vec<u8>,
     via_line: bool,
 ) -> anyhow::Result<bool> {
-    // The wall's own key, before any friend's: only its line opens from it.
-    if crate::wall::is_wall(&w.sender) {
-        return super::api_wall::take(app, me, w, &bytes);
-    }
     let friend = app
         .store
         .peer_by_key(&w.sender)?
@@ -1489,9 +1466,8 @@ pub(crate) fn bring_in(app: &Arc<App>, me: &Identity) -> anyhow::Result<usize> {
             .store
             .peer_by_key(&w.sender)?
             .filter(|p| p.removed_at == 0);
-        let fetch = (friend.is_some() || crate::wall::is_wall(&w.sender))
-            && !app.store.peer_taken(&w.id)?
-            && w.size as usize <= peer::FRAME_MAX;
+        let fetch =
+            friend.is_some() && !app.store.peer_taken(&w.id)? && w.size as usize <= peer::FRAME_MAX;
         if fetch {
             let bytes = peer::fetch(me, &w.id)?;
             if take_in(app, me, &w, bytes, false)? {
@@ -1660,7 +1636,6 @@ fn arrived(
             file,
             at,
             id: sender_id,
-            review,
             ..
         } => {
             // The reader's own folder for the repository it is about, when
@@ -1696,11 +1671,6 @@ fn arrived(
             let _ = app
                 .store
                 .set_peer_frame(&received.doc.id, frame, &sender_id);
-            // Asked to review (1.67): the head offers Approve and Changes
-            // until the reader answers, and the answer is a reply under it.
-            if review {
-                let _ = app.store.set_peer_review(&received.doc.id, 1);
-            }
             said(app);
             if p.muted {
                 let _ = app.store.mark_read(&received.doc.id);
@@ -1717,14 +1687,9 @@ fn arrived(
             }
             if !p.muted && !received.existing {
                 eprintln!("snyvi: {} sent \"{}\"", p.name, received.doc.title);
-                let what = if review {
-                    "asks you to review"
-                } else {
-                    "sent you a document"
-                };
                 notify_friend(
                     app,
-                    &format!("{} {what}", p.name),
+                    &format!("{} sent you a document", p.name),
                     &received.doc.title,
                     &format!("/d/{}", received.doc.id),
                 );
@@ -1732,13 +1697,10 @@ fn arrived(
         }
         // Held before it got here (`take_in`); nothing to keep.
         Content::Other => {}
-        // The wall's line comes from the wall's key alone (`crate::wall::take`):
-        // one a friend sends is no line of the wall's, and is dropped.
-        Content::Wall { .. } => {}
-        // A friend's page, Friends only (1.59): kept to show, never run.
-        Content::Page {
-            slug, page, moment, ..
-        } => super::api_wall::friend_page(app, p, &slug, page, moment)?,
+        // The wall's line and a friend's page (1.59-1.78): both went in 1.79.
+        // A 1.78 friend may still send a page; it opens, so it is not held as
+        // too new for this snyvi, and is dropped here with nothing kept.
+        Content::Page { .. } | Content::Wall { .. } => {}
         Content::Note {
             text,
             due_at,
@@ -2173,13 +2135,10 @@ pub(crate) async fn doc_reply(
     // The reader's own words stay under their copy's head too, so it reads
     // as one thread both ways (F10).
     let _ = app.store.peer_add_reply(p.id, &id, &text, true);
-    // A review they asked for is answered by the first reply under it, the
-    // Approve as much as words (1.67).
-    let reviewed = !own && app.store.set_peer_review(&id, 2).unwrap_or(false);
     emit(
         &app,
         "peerreply",
-        json!({ "doc": id, "mine": true, "quiet": true, "reviewed": reviewed }),
+        json!({ "doc": id, "mine": true, "quiet": true }),
     );
     let app2 = app.clone();
     let sent = tokio::task::spawn_blocking(move || flush_outbox(&app2, Some(&frame)))

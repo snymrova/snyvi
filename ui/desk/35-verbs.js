@@ -4,16 +4,17 @@
 
 /* ⌘K, `>` and a verb with its words (ui/palette.js, plan 520aa866b0 Round
  * D): a note, a routine, a goal, said from the keyboard without a visit to
- * the rail; which, at rest, is not there to visit. Each does what the
+ * the rail. Each does what the
  * rail's own field does, by the rail's own code: nothing here is a second
  * way to save a thing. The palette only offers them on a desk, in a window
  * that holds the capability. */
 
-/** The right side where the reader can see it: over the panels at rest,
- *  unfolded if it was folded by hand. For a verb that opens a field. */
+const verbRoot = document.documentElement;
+/** The right side where the reader can see it: unfolded, by its own button
+ *  (app.js `fold`), if it was folded. Under 1101 px it is a sheet already.
+ *  For a verb that opens a field. */
 function verbRail() {
-  if (resting()) restOver("key");
-  else if (restRoot.dataset.rail === "0" && restWide()) restSide("rail", false);
+  if (verbRoot.dataset.rail === "0" && matchMedia("(min-width: 1101px)").matches) document.getElementById("btn-rail-hide")?.click();
 }
 
 /** `> note <words>`: the note is added, as Enter in the notes' field adds
@@ -30,7 +31,7 @@ export function noteSay(text) {
   if (noteErr) { ctx.fold("notes", false); verbRail(); rail(); return; }
   [noteField, noteDraft, noteCaret, pending] = was;
   rail();
-  saved.then(() => { if (restRoot.dataset.rail === "0" && restRoot.dataset.rest !== "over") ctx.toast("Note added", text); }, () => {});
+  saved.then(() => { if (verbRoot.dataset.rail === "0") ctx.toast("Note added", text); }, () => {});
 }
 
 /** `> routine <words>`: the routines' field, open with the words in it.
@@ -52,11 +53,11 @@ export function routineSay(text) {
   rtCompDraw();
 }
 
-/** `> goal <words>`: the desk's goal is set; with no words, its field. */
+/** `> goal <words>`: the desk's goal is set, one line (src/desk/goal.rs),
+ *  which Home's pick-up card shows. The palette asks for the words. */
 export function goalSay(text) {
   const d = current();
-  if (!d) return;
   text = (text || "").trim();
-  if (!text) { verbRail(); lineGoal(d); return; }
-  lineSet(d, { goal: text }).then(() => { if (lineOf(d).goal === text && restRoot.dataset.rail === "0" && restRoot.dataset.rest !== "over") ctx.toast("Goal set", text); });
+  if (!d || !text) return;
+  ctx.api(`/api/desks/${d.id}/goal`, { goal: text }).then(() => ctx.toast("Goal set", text), e => ctx.toast("Could not set the goal", { sub: e }));
 }

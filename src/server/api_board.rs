@@ -635,11 +635,11 @@ pub(crate) async fn pane_open_view(
     };
     let root = std::path::Path::new(&placed.root);
     let view = b.view.trim();
-    let known = matches!(view, "panels" | "folder" | "page")
+    let known = matches!(view, "panels" | "folder")
         || (view.starts_with("board:") && board::views(root).iter().any(|v| v == view));
     if !known {
         return refused(anyhow::anyhow!(
-            "a view is panels, folder, page, or board:<name> for a board this desk has"
+            "a view is panels, folder, or board:<name> for a board this desk has"
         ));
     }
     let path = b.path.trim().trim_start_matches("./");

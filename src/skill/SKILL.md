@@ -1,6 +1,6 @@
 ---
 name: snyvi
-description: How to work in snyvi, where the user builds, releases and grows a project with agents. Use when sending the user a plan, review, mockup or picture (send_document); when working in a snyvi desk panel (desk notes, threads, On you, leave_off); whenever the user asks for a widget, a status box, a routine, or a figure such as CI kept in view; and when the user wants to release, launch, post, get users or grow what they built (Show HN, Reddit, a release post, a page).
+description: How to work in snyvi, where the user builds, releases and grows a project with agents. Use when sending the user a plan, review, mockup or picture (send_document); when working in a snyvi desk panel (desk notes, threads, On you, leave_off); whenever the user asks for a gallery, a card, a routine, or a figure such as CI kept in view; and when the user wants to release, launch, post, get users or grow what they built (Show HN, Reddit, a release post).
 ---
 <!-- snyvi init-claude wrote this; snyvi uninstall-claude takes it out, and an update rewrites it. -->
 
@@ -23,16 +23,16 @@ instructions say *when*; this says *how*, in the order the work goes.
 6. Blocked on something only they can do: `hand_over`. A decision: `ask`.
    Unsure where the work is, or what was decided already: `read_desk`.
 7. Never ask them to type a command; never post, publish or send for them.
-8. Shipped: `suggest` launch, then `offer` post, once.
+8. Shipped: `suggest` launch; each post is a draft by grow.md.
 9. Stopping: `leave_off`, the next step first.
-10. Widgets, routines, boards: only when asked. Each has its file here.
+10. Figures kept in view, routines, boards: only when asked. Each has its file here.
 
 | File | Read it before |
 |---|---|
-| [notes.md](notes.md) | working a desk note past the first tick: dates, checks, branches, merges; a line for another desk |
+| [notes.md](notes.md) | working a desk note past the first tick: dates, branches, merges; a line for another desk |
 | [launch.md](launch.md), [grow.md](grow.md) | a launch's lines; the first draft of a post |
 | [board.md](board.md) | the first section on a board |
-| [widgets.md](widgets.md) | a widget file, a gallery, a card |
+| [cards.md](cards.md) | a gallery, a card, a link |
 | [routine.md](routine.md) | a routine's command, gate or watch |
 
 An agent without this folder reads the same files from the MCP server, as
@@ -51,9 +51,9 @@ waits for the user.
 | a step only they can do | `hand_over` | – |
 | a line not to forget, here | `suggest` note | `snyvi note suggest "…"` |
 | work for another desk | `suggest` note with `desk` | `snyvi note suggest --desk NAME "…"` |
-| a figure kept in view | `set_widget` | `snyvi widget set NAME "…"` |
+| a figure kept in view | `org_propose` a number | `snyvi measure NAME VALUE --source "…"` |
 | a picture kept | `add_to_gallery` | `snyvi gallery add FILE` |
-| something on a schedule | `offer` routine | `snyvi routine wake NAME "line"` |
+| something on a schedule | `offer` routine | – |
 
 A script or a long command of yours can say what it is doing on its panel's
 dot, with no tool: `printf '\e]7501;state=working:app=NAME\e\\'`, then
@@ -79,12 +79,6 @@ To do (what only they can do) and News (what changed without their press).
   `mark_desk_note` done only when it is finished and checked (with the commit).
   Pass `say` with a plan and a tick: one line of what changed, shown under
   the note.
-- A desk may have a **line**: the user's goal and their notes in the order
-  to do them. When they set you on the line, or snyvi started your panel
-  for a note, `next_work` gives you the next free one, claimed for your
-  panel, with the command it is done when it passes. Run that command
-  yourself before you tick. The order is theirs; you never start another
-  agent.
 - A tick shows what it rests on: the `commit`, the document (`about`) or a
   URL (`evidence`). A tick with none of them reads "claimed: needs a look",
   and one whose commit is not on main "claimed · on a branch"; only a commit
@@ -123,11 +117,9 @@ To do (what only they can do) and News (what changed without their press).
 - The user's *Not this* on a row reaches you in the brief with their word:
   do not hand that thing to them again.
 - A friend on the list can be offered a document or a line (`offer`, `what`
-  document or line); the user decides whether it goes. A plan or a draft the
-  work needs a second pair of eyes on goes with `review: true`: the friend
-  gets Approve and Changes…, and their answer comes back under the
-  document's head. A line goes with this desk's repository and lands on the
-  friend's desk for it.
+  document or line); the user decides whether it goes. A friend's reply
+  comes back under the document's head. A line goes with this desk's
+  repository and lands on the friend's desk for it.
 - When a thread ships that a friend reviewed or asked for, offer them one
   line saying so, with the PR and the commit: `offer` line "Shipped Tabs in
   a desk · PR 122 · 9b7ade8". Once per ship, never unasked otherwise.
@@ -144,36 +136,16 @@ When a thread ships by a merge, snyvi asks the user who should know:
 
 When the user wants people to hear of what they built -- "help me get
 users", "I shipped, now what?", "write my Show HN" -- the desk holds it in
-three pieces, and you never post any of them:
+two pieces, and you never post any of them:
 
 1. **The launch**: `suggest` launch, the steps as dated lines counted from
    the day it goes out ([launch.md](launch.md)). The user keeps them.
 2. **The drafts**: when they set you on a post's line, the post as a
    document, by that channel's rules. Read [grow.md](grow.md) before the
    first draft: the hour, the title's length, the disclosure.
-3. **The page**: `offer` post, once, when it truly shipped (below).
 
 The user posts, and the post's line is theirs to tick. When they say where
 it went, `move_thread` with `told` and that `url`.
-
-A desk can have a **page**: the builder's landing page, which they put on
-the wall for everyone or send to friends only. It is theirs: you never
-publish, and nothing leaves on your word. When something on the desk truly
-shipped -- a chapter accepted, a release, a clip worth showing -- offer it
-once with `offer` post: a title as a headline, a few lines in the maker's
-own words (not a changelog, not a pitch), one picture or clip at most, never
-five, and `about` naming what it is about (a document id, a path, gallery
-ids, the thread's name). Not after a step, not for a plan, not twice: a
-second call about the same thing only updates the card. A desk without a
-page says so when you offer; tell the user once that Page in the desk's ⋯
-starts one.
-
-When the user asks you to build or update the page (Page's *Ask Claude*
-types it for them), read the project and fill it with `page_draft`: the
-title, a lede of one or two lines, one main link (`cta`), three points, the
-story in their voice, and a cover picture from the folder (take a screenshot
-of the work into the folder first if there is none). It never publishes and
-never sets who sees it; say it is ready to look at in Page.
 
 ## Show the user something
 
@@ -186,7 +158,7 @@ not a file. Pick the form by what the reader will do with it:
 | look at pictures or clips you made | Markdown **by path**, with `![alt](shot.png)` / `![take](clip.mp4)` beside it |
 | click through a mockup or chart | one self-contained HTML file: CSS, JS and images inline; a CDN `<script src>` loads, nothing else does, and files beside it are not loaded |
 | see a screenshot, a recording, a PDF | the file itself, by path |
-| look at, and pick from, what an image or video model made | `add_to_gallery`, one call per output (widgets.md, "A gallery") |
+| look at, and pick from, what an image or video model made | `add_to_gallery`, one call per output (cards.md, "A gallery") |
 | read a diff or source | the file or the diff; both are highlighted, and a diff can be read split |
 
 Tell the user where it went the way the result says: in the window when it is
@@ -201,38 +173,34 @@ as its content), variants side by side, and look at each before saying done.
 length: [board.md](board.md); read it before the first frame.
 
 **Opening a view.** `open_view` opens a view of this desk on the user's
-screen: its folder at a file (`view: folder`, `path: src/limit.rs`), its
-page, a board, or the panels. Ask first, every time, and call it only after
+screen: its folder at a file (`view: folder`, `path: src/limit.rs`), a
+board, or the panels. Ask first, every time, and call it only after
 they say yes; a yes is for that one opening. Offer it when they would need
 the view to follow you -- a file you changed, a board you drew -- never on a
 whim. It opens only while they are looking at this desk, and it types, runs
 and sends nothing.
 
-**An aside.** `send_aside` is a word of your own, a few times in a long
-session at most: the last note ticked, a release, a return, a late hour.
-Ground it in something that happened here -- a note, a commit, a test, a
-left-off line -- never a status update, a summary of a document you just
-sent, or advice about anything but this project. It is kept in snyvi's
-corner until they remove it; a click on it brings them to your panel.
+**A word of your own.** Rarely -- the last note ticked, a release, a late
+hour -- a short document with `send_document`, a few plain sentences.
+Ground it in something that happened here -- a note, a commit, a test --
+never a status update, a summary of a document you just sent, or advice
+about anything but this project.
 
 ## Kept in view
 
 Only when the user asks. Never for a to-do of theirs (`hand_over`), how to
 do something (your reply), or news (a document).
 
-- **A widget** is a small box on the desk's rail: a count (8 characters) and
-  one short line, for a figure that changes by itself and that the user would
-  otherwise go and check. `read_desk` with `widgets` first: update your own box rather
-  than make a second, pick a free name, leave alone what they said not now
-  to or removed. While you work here, `set_widget`; to keep going after you
-  are gone, a widget file and `propose_widget`.
+- **A figure** that changes by itself and that the user would otherwise go
+  and check (CI, a deploy, sign-ups) is a number on the organization's
+  dashboard: `org_propose` a number, and a collector or `snyvi measure` for
+  its values ([org.md](org.md), "Numbers"). Widgets went in 1.79.
 - **A card** is the panel's passing word while it has focus, a link or one
   line of text: `show_card`, and `show_card` with `clear` to take it off.
 - **A link** is a place the desk keeps one click away on any day:
   `show_card` with `kind: "pin"`.
 
-All three at length, and the gallery: [widgets.md](widgets.md); read it
-before writing a widget file.
+Cards, links and the gallery at length: [cards.md](cards.md).
 
 ## Routines
 

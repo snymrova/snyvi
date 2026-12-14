@@ -741,10 +741,9 @@ pub(crate) fn desk_doc_off(app: &App, id: i64, doc: &str, off: bool) -> Response
     }
 }
 
-/// A desk's own list, which is the reader's and not an agent's: `/api/notes`
-/// is an agent's asides, and the two never meet. Behind the same gate as the rest
-/// of a desk, so what someone wrote on theirs is as unreachable from a tab as
-/// their panes are.
+/// A desk's own list, which is the reader's and not an agent's. Behind the
+/// same gate as the rest of a desk, so what someone wrote on theirs is as
+/// unreachable from a tab as their panes are.
 ///
 /// Every write below tells the other windows (`desknotes`), as an agent's tick
 /// does: Home counts every desk's list, and a second window on the same desk
@@ -771,13 +770,7 @@ pub(crate) async fn desk_notes(
                 .into_iter()
                 .map(|(n, to, kept)| json!({ "note": n, "to": to, "kept": kept }))
                 .collect();
-            // 1.58: the checks held on each line, the page's alone: the
-            // agent's read (`pane_notes`) has only their count.
-            let checks = app
-                .store
-                .clocked(|c, _| crate::desk::checks::for_desk(c, id))
-                .unwrap_or_default();
-            Json(json!({ "notes": notes, "promised": promised, "checks": checks })).into_response()
+            Json(json!({ "notes": notes, "promised": promised })).into_response()
         }
         Err(e) => err(e),
     }
@@ -936,8 +929,6 @@ pub(crate) async fn check_desk_note(
         // A second reopen in a week suggests a rule (1.48, `crate::week`).
         if ok && !b.works {
             crate::week::reopen_rule(c, id, now)?;
-            // Held checks run fresh at the next check-it (1.58).
-            crate::desk::checks::clear_results(c, id, note)?;
         }
         Ok(ok)
     }) {
@@ -1510,13 +1501,8 @@ pub(crate) fn brief_on(app: &App) -> bool {
     !off_flag(app, "brief").exists()
 }
 
-/// Whether an agent's aside is taken: on unless the reader turned asides off
-/// in About. A file, like the brief's, read on every aside.
-pub(crate) fn asides_on(app: &App) -> bool {
-    !off_flag(app, "asides").exists()
-}
-
-/// The file that says one of About's switches is off: `brief-off`, `asides-off`.
+/// The file that says one of About's switches is off: `brief-off`,
+/// `claude-mod-off`. An `asides-off` left by 1.78 or older is read by nothing.
 fn off_flag(app: &App, name: &str) -> std::path::PathBuf {
     app.paths.config_dir.join(format!("{name}-off"))
 }
@@ -1596,23 +1582,6 @@ pub(crate) async fn set_mod_setting(
     Json(b): Json<SwitchBody>,
 ) -> Response {
     switch(&app, &headers, &q, "claude-mod", mod_on, Some(b.on))
-}
-
-pub(crate) async fn asides_setting(
-    State(app): S,
-    headers: HeaderMap,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Response {
-    switch(&app, &headers, &q, "asides", asides_on, None)
-}
-
-pub(crate) async fn set_asides_setting(
-    State(app): S,
-    headers: HeaderMap,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-    Json(b): Json<SwitchBody>,
-) -> Response {
-    switch(&app, &headers, &q, "asides", asides_on, Some(b.on))
 }
 
 /// Whether a first desk still shows its three steps (#191): until they are
@@ -1779,20 +1748,10 @@ pub(crate) async fn delete_desk(
     }
     // Closed, not deleted (`desk::close`): its panes stop and keep their
     // text, as a closed panel's does, and its notes stay on it, until prune.
-    // Which panel each was, for what its agent left in a widget: the rows
-    // go with the desk, so they are read first.
-    let slots: std::collections::HashMap<String, i64> = app
-        .store
-        .desk(id)
-        .ok()
-        .flatten()
-        .map(|d| d.panes.iter().map(|p| (p.id.clone(), p.slot)).collect())
-        .unwrap_or_default();
     match app.store.close_desk(id) {
         Ok(Some(panes)) => {
             for p in &panes {
                 app.panes.forget(p);
-                pane_widgets_ended(&app, p, slots.get(p).copied());
             }
             desks_moved(&app);
             Json(json!({ "ok": true, "restore": format!("/api/desks/{id}/reopen") }))
@@ -1870,14 +1829,11 @@ pub(crate) async fn close_pane(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    // Which panel it was, for what its agent left in a widget.
-    let slot = app.store.pane(&id).ok().flatten().map(|p| p.pane.slot);
     match app.store.close_pane(&id) {
         // Stopped and kept: the row waits in `panes_closed` and the text on
         // disk, for Undo, until `prune`.
         Ok(true) => {
             app.panes.forget(&id);
-            pane_widgets_ended(&app, &id, slot);
             desks_moved(&app);
             Json(json!({ "ok": true })).into_response()
         }

@@ -9,20 +9,22 @@
 //! had: nothing a tool does changed, only how it is reached.
 //!
 //! The old names still answer for one release (`TOOLS`): a session that
-//! started before the update has them in its list. They are not listed.
+//! started before the update has them in its list. They are not listed. So
+//! do the names of a feature that went (1.79), in words that say what to do
+//! instead.
 
 use super::{arg, said, Session};
 use serde_json::{json, Map, Value};
 
-/// The names no longer listed: each answers through the merged tool's way.
-pub(super) const AWAY: [&str; 17] = [
+/// The names no longer listed: each answers through the merged tool's way,
+/// or, for a feature that went, says what to use instead.
+pub(super) const AWAY: [&str; 21] = [
     "read_desk_notes",
     "read_focus",
     "read_widgets",
     "tick_desk_note",
     "suggest_desk_note",
     "suggest_launch",
-    "suggest_check",
     "suggest_panel",
     "suggest_desk",
     "offer_document",
@@ -33,16 +35,25 @@ pub(super) const AWAY: [&str; 17] = [
     "pin_link",
     "frame_look",
     "board_export",
+    // 1.79: asides are documents (`aside_gone`).
+    "send_aside",
+    "send_note",
+    // 1.79: the desk's page went (`page_gone`); `offer_post` is above.
+    "page_draft",
+    // 1.79: widgets went (`widget_gone`); `read_widgets` is above.
+    "set_widget",
+    "propose_widget",
 ];
 
-/// The sections `read_desk` reads besides the desk's own (1.67): the notes,
-/// where the user is, and the widgets. Read only when named.
-const MORE: [&str; 3] = ["notes", "focus", "widgets"];
+/// The sections `read_desk` reads besides the desk's own (1.67): the notes
+/// and where the user is. Read only when named. `widgets` was one until
+/// 1.79; a session from before that names it has it left out.
+const MORE: [&str; 2] = ["notes", "focus"];
 
 const READ: &str = "Read this snyvi desk before asking the user where things stand. By `sections`: notes (the \
 user's desk notes, with ids and stages), threads, panels, folder (checkouts against main), decisions (open, \
 answered, dropped; `query` finds one by its words), desks (the others, by name), focus (what the user has \
-open: a board's selection, a file and lines), widgets. Left out: threads, panels, folder, decisions and desks. \
+open: a board's selection, a file and lines). Left out: threads, panels, folder, decisions and desks. \
 Read notes when the user refers to their list; focus before acting on \"this\".";
 
 const MARK: &str = "Say how far you have got with one of the user's desk notes, by `id` (or `ids`), only when \
@@ -53,20 +64,18 @@ to check. A done with neither is claimed, not checked. You can move a note back 
 
 const SUGGEST: &str = "Suggest something the user decides on, by `what`. note: a line for this desk's notes \
 (`text`, or dated `lines`; `desk` names another desk). launch: after a ship, its dated steps (`lines`, each \
-with `due`; drafts by the skill's grow.md, you never post). check: up to five lines the user will try once \
-a note is done (`note`, `texts`). panel: a command to open (`name`, `cmd`, `why`, `back`). desk: a folder \
+with `due`; drafts by the skill's grow.md, you never post). panel: a command to open (`name`, `cmd`, `why`, `back`). desk: a folder \
 that deserves one (`folder`, `why`). Nothing happens until they press.";
 
 const OFFER: &str = "Offer something the user sends on their own press: this call sends and publishes nothing. \
-By `what`: document, to a friend the desk brief lists (`to`, `id`; `review` asks them to review it); line, to \
-a friend (`to`, `text`, at most 200 characters); post, a moment for the desk's page, never twice for the same \
-thing (`title`, `text`, `about`); routine, work on a schedule or a watch, never cron, /loop or /schedule \
+By `what`: document, to a friend the desk brief lists (`to`, `id`); line, to \
+a friend (`to`, `text`, at most 200 characters); routine, work on a schedule, never cron, /loop or /schedule \
 (`command`, `when`, `asked`, `tried`; read the skill's routine.md first).";
 
 const CARD: &str = "Keep one thing in view on this desk's rail while you work, only when the user asked: a \
 `text` card (a status, a count) or a `link` card (a dev server, a preview), with `id` to update it and `for` \
 seconds to let it go; `pin`, a link that stays after this session (the live site, staging). `clear` with \
-its `id` takes a card off. A figure kept current is a widget instead.";
+its `id` takes a card off.";
 
 /// The tools that took others in, specs built from the ones they had so a
 /// field keeps the words it had. `friends`: a friend to offer to, so
@@ -142,19 +151,17 @@ fn mark_spec() -> Value {
 }
 
 fn suggest_spec() -> Value {
-    let checks = super::checks::specs();
     let threads = super::threads::specs();
     let parts = [
         super::suggest_spec(),
         super::launch_spec(),
-        named(&checks, "suggest_check").clone(),
         named(&threads, "suggest_panel").clone(),
         named(&threads, "suggest_desk").clone(),
     ];
     let mut props = Map::new();
     props.insert(
         "what".into(),
-        json!({ "type": "string", "enum": ["note", "launch", "check", "panel", "desk"] }),
+        json!({ "type": "string", "enum": ["note", "launch", "panel", "desk"] }),
     );
     props.extend(union(&parts));
     props.insert("desk".into(), json!({ "type": "string", "description": "With note: another desk, by its name, when the line is for work there (one `text`)." }));
@@ -167,20 +174,22 @@ fn suggest_spec() -> Value {
 }
 
 fn offer_spec(friends: bool) -> Value {
-    let page = super::page::specs();
-    let mut parts = vec![super::routine_spec(), named(&page, "offer_post").clone()];
+    let mut parts = vec![super::routine_spec()];
     let whats = if friends {
         parts.insert(0, super::offer_spec());
         parts.insert(1, super::offer_line_spec());
-        vec!["document", "line", "post", "routine"]
+        vec!["document", "line", "routine"]
     } else {
-        vec!["post", "routine"]
+        vec!["routine"]
     };
     let mut props = Map::new();
     props.insert("what".into(), json!({ "type": "string", "enum": whats }));
     props.extend(union(&parts));
     if friends {
-        props.insert("text".into(), json!({ "type": "string", "description": "line: the line, at most 200 characters. post: a few lines in the maker's words." }));
+        props.insert(
+            "text".into(),
+            json!({ "type": "string", "description": "line: the line, at most 200 characters." }),
+        );
     }
     let spec = json!({ "name": "offer", "title": "Offer something the user sends",
         "inputSchema": { "type": "object", "additionalProperties": false },
@@ -251,7 +260,7 @@ fn joined(parts: Vec<(&str, Value)>) -> Value {
 }
 
 impl Session {
-    /// `read_desk`, with the notes, focus and widgets as sections.
+    /// `read_desk`, with the notes and focus as sections.
     pub(super) fn read_desk_all(&self, args: &Value) -> Value {
         let asked: Vec<String> = args
             .get("sections")
@@ -259,6 +268,7 @@ impl Session {
             .map(|a| {
                 a.iter()
                     .filter_map(Value::as_str)
+                    .filter(|s| *s != "widgets")
                     .map(String::from)
                     .collect()
             })
@@ -284,8 +294,7 @@ impl Session {
         for m in more {
             let v = match m {
                 "notes" => self.read_desk_notes(&json!({})),
-                "focus" => self.read_focus(&json!({})),
-                _ => self.read_widgets(&json!({})),
+                _ => self.read_focus(&json!({})),
             };
             parts.push((m, v));
         }
@@ -301,15 +310,30 @@ impl Session {
         }
     }
 
+    /// `send_aside` and `send_note`, from a session started before 1.79:
+    /// nothing is kept, and the agent is told what does the job now.
+    pub(super) fn aside_gone(&self, _args: &Value) -> Value {
+        said(
+            "Asides are gone: send a short document with send_document instead.",
+            true,
+        )
+    }
+
+    /// `page_draft` and `offer_post`, from a session started before 1.79:
+    /// the desk's page went, so nothing is drafted or offered, and the
+    /// agent is told so rather than shown a bare error.
+    pub(super) fn page_gone(&self, _args: &Value) -> Value {
+        said("snyvi has no page any more.", true)
+    }
+
     pub(super) fn suggest(&self, args: &Value) -> Value {
         match arg(args, "what").as_str() {
             "note" => self.suggest_desk_note(args),
             "launch" => self.suggest_launch(args),
-            "check" => self.suggest_check(args),
             "panel" => self.suggest_panel(args),
             "desk" => self.suggest_desk(args),
             w => said(
-                format!("suggest takes `what`: note, launch, check, panel or desk, not \"{w}\"."),
+                format!("suggest takes `what`: note, launch, panel or desk, not \"{w}\"."),
                 true,
             ),
         }
@@ -319,10 +343,9 @@ impl Session {
         match arg(args, "what").as_str() {
             "document" => self.offer_document(args),
             "line" => self.offer_line(args),
-            "post" => self.offer_post(args),
             "routine" => self.offer_routine(args),
             w => said(
-                format!("offer takes `what`: document, line, post or routine, not \"{w}\"."),
+                format!("offer takes `what`: document, line or routine, not \"{w}\"."),
                 true,
             ),
         }
@@ -393,13 +416,11 @@ mod tests {
             assert!(props("mark_desk_note").get(k).is_some(), "{k}");
         }
         for k in [
-            "text", "lines", "due", "doc", "desk", "note", "texts", "cmd", "back", "folder",
+            "text", "lines", "due", "doc", "desk", "cmd", "back", "folder",
         ] {
             assert!(props("suggest").get(k).is_some(), "{k}");
         }
-        for k in [
-            "to", "id", "review", "command", "when", "asked", "tried", "title", "about",
-        ] {
+        for k in ["to", "id", "command", "when", "asked", "tried"] {
             assert!(props("offer").get(k).is_some(), "{k}");
         }
         assert!(props("show_card").get("url").is_some());
@@ -408,10 +429,7 @@ mod tests {
         // No friend to offer to: the friends' ways are not listed.
         let lone = specs(false);
         let what = &named(&lone, "offer")["inputSchema"]["properties"]["what"]["enum"];
-        assert_eq!(what, &json!(["post", "routine"]));
-        assert!(named(&lone, "offer")["inputSchema"]["properties"]
-            .get("review")
-            .is_none());
+        assert_eq!(what, &json!(["routine"]));
     }
 
     #[test]
@@ -428,8 +446,102 @@ mod tests {
         assert!(out["content"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("note, launch, check, panel or desk"));
+            .contains("note, launch, panel or desk"));
         let out = s.offer(&json!({}));
         assert_eq!(out["isError"], true);
+    }
+
+    /// 1.79: a session from before the update still has `send_aside` (and
+    /// `send_note`) in its list. Each answers in words, reaching no daemon,
+    /// and neither is listed.
+    #[test]
+    fn an_aside_from_an_old_session_is_told_to_send_a_document() {
+        let s = Session {
+            paths: crate::config::paths(),
+            cwd: None,
+            key: String::new(),
+            pane: None,
+            sender: None,
+        };
+        for name in ["send_aside", "send_note"] {
+            let (_, tool) = super::super::TOOLS
+                .iter()
+                .find(|(n, _)| *n == name)
+                .unwrap();
+            let out = tool(&s, &json!({ "text": "It held." }));
+            assert_eq!(out["isError"], true);
+            let words = out["content"][0]["text"].as_str().unwrap();
+            assert!(words.contains("send_document"), "{words}");
+            assert!(AWAY.contains(&name));
+        }
+        assert!(!super::super::tools(true, Some(true))
+            .iter()
+            .chain(super::super::tools(false, None).iter())
+            .any(|t| t["name"] == "send_aside" || t["name"] == "send_note"));
+    }
+
+    /// 1.79: a session from before the update still has `page_draft` and
+    /// `offer_post` in its list. Each answers in words, reaching no daemon,
+    /// and neither is listed; `offer` post is no way back to it either.
+    #[test]
+    fn the_page_from_an_old_session_is_told_it_went() {
+        let s = Session {
+            paths: crate::config::paths(),
+            cwd: None,
+            key: String::new(),
+            pane: None,
+            sender: None,
+        };
+        for name in ["page_draft", "offer_post"] {
+            let (_, tool) = super::super::TOOLS
+                .iter()
+                .find(|(n, _)| *n == name)
+                .unwrap();
+            let out = tool(&s, &json!({ "title": "1.79", "about": "trim" }));
+            assert_eq!(out["isError"], true);
+            let words = out["content"][0]["text"].as_str().unwrap();
+            assert!(words.contains("no page any more"), "{words}");
+            assert!(AWAY.contains(&name));
+        }
+        assert!(!super::super::tools(true, Some(true))
+            .iter()
+            .chain(super::super::tools(false, None).iter())
+            .any(|t| t["name"] == "page_draft" || t["name"] == "offer_post"));
+        let out = s.offer(&json!({ "what": "post", "title": "x" }));
+        assert_eq!(out["isError"], true);
+    }
+
+    /// 1.79: a session from before the update still has the widget tools.
+    /// Each answers in words, reaching no daemon, and none is listed; a
+    /// `read_desk` that names `widgets` reads the rest.
+    #[test]
+    fn widgets_from_an_old_session_are_told_they_went() {
+        let s = Session {
+            paths: crate::config::paths(),
+            cwd: None,
+            key: String::new(),
+            pane: None,
+            sender: None,
+        };
+        for name in ["set_widget", "propose_widget", "read_widgets"] {
+            let (_, tool) = super::super::TOOLS
+                .iter()
+                .find(|(n, _)| *n == name)
+                .unwrap();
+            let out = tool(&s, &json!({ "name": "ci", "body": "3/5" }));
+            assert_eq!(out["isError"], true);
+            let words = out["content"][0]["text"].as_str().unwrap();
+            assert!(
+                words.contains("number on the organization's dashboard"),
+                "{words}"
+            );
+            assert!(AWAY.contains(&name));
+        }
+        assert!(!super::super::tools(true, Some(true))
+            .iter()
+            .any(|t| t["name"].as_str().is_some_and(|n| n.contains("widget"))));
+        assert!(super::super::tools(true, Some(true))
+            .iter()
+            .any(|t| t["name"] == "add_to_gallery"));
     }
 }

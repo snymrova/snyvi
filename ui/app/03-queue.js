@@ -665,14 +665,6 @@
     if (fa) { e.preventDefault(); searchFor(fa.dataset.findall); return; }
     const fold = e.target.closest("[data-fold]");
     if (fold) { e.preventDefault(); toggleFold(fold.dataset.fold); return; }
-    const wa = e.target.closest("[data-wallow]");
-    if (wa) { allowWidget(wa); return; }
-    const ws = e.target.closest("[data-wretry], [data-wnot], [data-wtell]");
-    if (ws) { seatAct(ws); return; }
-    // A widget's body or failed line past its room opens where it is, and
-    // closes again.
-    const wb = !e.target.closest("a") && e.target.closest(".wg-body, .wg-why");
-    if (wb) { seatOpen(wb); return; }
     // The organization's name (1.77): its list, under it (menu.js).
     const og = e.target.closest("[data-orgs]");
     if (og) { const r = og.getBoundingClientRect(); menuFor(og, r.left, r.bottom + 4, og.matches(":focus-visible")); return; }

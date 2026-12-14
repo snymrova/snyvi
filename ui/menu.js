@@ -418,46 +418,6 @@ async function openFriend(ctx, row) {
  *  to a friend…. A reader who never pairs is never offered it. */
 const booted = (() => { try { return +JSON.parse(document.getElementById("boot").textContent).friends || 0; } catch { return 0; } })();
 const friendsOf = ctx => ctx.state.friends ?? booted;
-/** The desk a widget's box belongs to, from its section: its desk when it
- *  is that desk's own (`data-wsrc` "own"), 0 when shared or global. */
-const ownerOf = sec => sec?.dataset.wsrc === "own" ? +sec.dataset.wdesk : 0;
-/** A widget's box, from its head (#111): a desk's own widget file can be
- *  shared with other desks (1.32); a shared one on a desk made this desk's
- *  own or taken off it; and any widget turned off -- which /sidebars turns
- *  on again (snyvi never deletes). */
-function widgetItems(ctx, sec) {
-  if (!sec) return [];
-  const name = sec.dataset.w, desk = +sec.dataset.wdesk, owner = ownerOf(sec), file = sec.dataset.wsrc === "file";
-  // A pushed box is switched off on its own desk alone (1.36): its switch
-  // is kept under its desk, as a desk's own widget's is.
-  const offKey = sec.dataset.wsrc === "push" ? desk : owner;
-  const set = (body, what, then) => async () => {
-    try { await ctx.api(`/api/widgets/${name}/prefs`, { owner, ...body }); then?.(); }
-    catch (e) { ctx.toast(`Could not ${what}`, { sub: e }); }
-  };
-  return [
-    owner && { label: "Share with other desks…", run: set({ share: true }, "share it", () => ctx.showSidebars(true)) },
-    file && desk && { label: "Make it this desk's own", run: set({ keep_here: desk }, "make it this desk's") },
-    file && desk && { label: "Not on this desk", run: set({ not_desk: desk }, "take it off this desk") },
-    (file || owner) && { label: "Open its folder", run: () => reveal(ctx, { widget: name, owner }) },
-    { label: "Turn off", run: set({ hidden: true, owner: offKey }, "turn it off") },
-    RULE,
-  ].filter(Boolean);
-}
-/** An agent's widget on a desk -- its own widget file, or a box a panel
- *  pushed -- can be removed, last and below a rule: its folder is kept in
- *  widgets/.removed/ and the box says Undo where it was. The reader's own
- *  widgets have Turn off alone. */
-function removeItem(ctx, sec) {
-  const name = sec?.dataset.w, desk = +sec?.dataset.wdesk;
-  if (!desk || !ctx.desk?.seatOf?.(desk, name)?.agent) return [];
-  return [RULE, { label: "Remove", danger: true, run: () => removeWidget(ctx, name, desk, ownerOf(sec)) }];
-}
-async function removeWidget(ctx, name, desk, owner) {
-  ctx.desk.widgetGone(desk, name, owner);
-  try { const j = await ctx.api(`/api/widgets/${name}/remove`, { desk, owner }); ctx.desk.widgetKept(name, j.from); }
-  catch (e) { ctx.desk.widgetBack(name); ctx.toast(`Could not remove ${name}`, { sub: e }); }
-}
 /** The chime's switch (#190), as ui/corner.js reads it: `snyvi.chime`, or
  *  off for a reader whose mascot was quiet before it had a switch of its own.
  *  Turned on, the corner plays it once, so the reader knows the sound. */
@@ -475,9 +435,7 @@ function entries(ctx, el, byKey = false) {
   if (el.matches(".nv-b")) return { head: "Where you've been", items: ctx.navList() };
   // A section's head, on either side: where they are arranged.
   if (el.matches(".sec-head")) return { head: el.querySelector(".sec-nm")?.textContent || "Sidebars", items: [
-    ...widgetItems(ctx, el.closest("section.wg")),
     { label: "Arrange sidebars…", moves: 1, run: () => ctx.showSidebars(true) },
-    ...removeItem(ctx, el.closest("section.wg")),
   ] };
   // snyvi's own mark: the one setting that is about snyvi itself.
   if (el.matches(".brand-mark")) return { head: "snyvi", items: [
@@ -549,12 +507,7 @@ function entries(ctx, el, byKey = false) {
       dk && d.panes.some(p => !(p.status && p.status.running)) && { label: "Start all", run: () => dk.startAll() },
       dk && d.panes.length && (!vs.length || vs[0].on) && { label: dk.isFull() ? "Back to the grid" : "Full view", key: ctx.keyHint("ctrl+alt+z"), run: () => dk.zoomOn() },
       { label: "Rename…", key: here ? "" : "F2", moves: 1, run: () => dk ? dk.renameHere() : rename(ctx, el, "desk", id) },
-      dk && { label: "Keys and account…", about: document.querySelector("#doc .dk-keys-b")?.dataset.tip || "what this desk's panels start with", run: () => dk.keysHere() }, dk && dk.viewHere && { label: "Public page…", about: "a page to show people what this is", run: () => dk.viewHere("page") },
-      // 1.69: both sides away, and back as they were (ui/desk/34-rest.js).
-      dk && dk.restHere && { label: document.documentElement.dataset.rest ? "Wake the desk" : "Rest the desk", key: ctx.keyHint("ctrl+alt+s"), about: "both sides away, the panels the window", run: () => dk.restHere() },
-      // 1.69: Next up is not drawn until it has a goal or a note; this is
-      // the goal's way in (ui/desk/31-line.js).
-      dk && dk.goalHere && { label: dk.goalSet() ? "Change the goal…" : "Set a goal…", about: "one line: what this desk is for", run: () => dk.goalHere() },
+      dk && { label: "Keys and account…", about: document.querySelector("#doc .dk-keys-b")?.dataset.tip || "what this desk's panels start with", run: () => dk.keysHere() },
       // 1.57: more panels on this desk, in its folder (#217): the head's + too.
       dk && dk.newTab && { label: "New tab", run: () => dk.newTab() },
       // 1.67: what a ✕ took from view here, after its six-second Undo.
@@ -645,49 +598,10 @@ async function order(ctx, ids, moved, byKey) {
   catch (e) { ds.desks = was; ctx.deskSaid(moved, "Couldn't move it", e); if (byKey) ctx.focusDesk(moved); }
 }
 
-/** Allow a widget file to run, from its seat: the window's capability,
- *  which a tab has not. Its next run, a moment later, fills the seat. */
-export async function allowWidget(ctx, b) {
-  b.disabled = true;
-  try { await ctx.api(`/api/widgets/${b.dataset.wallow}/allow`, { owner: ownerOf(b.closest("section.wg")) }); b.textContent = "Allowed"; }
-  catch (e) {
-    b.disabled = false;
-    // Said in the seat's own line, where the click was: a tab's missing
-    // capability, or the daemon's reason (a folder gone, a bad file).
-    const line = b.parentElement?.querySelector("span");
-    const why = e?.status === 403 ? "Allow works in the snyvi window, not a tab" : `Not allowed: ${e?.message || e}`;
-    if (line) { line.textContent = why; line.dataset.tip = why; } else ctx.toast(why);
-  }
-}
-/** A seat's own buttons: Try again on one that stopped, Turn off here,
- *  Tell the agent on one that failed (#112), Undo on one just removed.
- *  Said in the seat, where the click was. */
-export async function seatAct(ctx, b) {
-  // A gallery's tile: its viewer, fetched on the first one.
-  // Its ?v= is this chunk's own, so the two are of one build.
-  if (b.dataset.gal) return (await import(`/assets/gallery.js${new URL(import.meta.url).search}`)).show(ctx, b);
-  const name = b.dataset.wretry || b.dataset.wnot || b.dataset.wtell || b.dataset.wundo, desk = +b.dataset.wd, owner = ownerOf(b.closest("section.wg"));
-  b.disabled = true;
-  if (b.dataset.wundo) {
-    try { await ctx.api(`/api/widgets/${name}/restore`, { desk, owner: +b.dataset.wown, from: b.dataset.wfrom || "" }); ctx.desk?.widgetBack?.(name, +b.dataset.wown !== 0); }
-    catch (e) { b.disabled = false; ctx.toast(`Could not bring ${name} back`, { sub: e }); }
-    return;
-  }
-  try {
-    if (b.dataset.wtell) {
-      const j = await ctx.api(`/api/widgets/${name}/tell`, { desk });
-      b.textContent = j.told ? "Told · on its next prompt" : "No agent proposed it";
-      return;
-    }
-    if (b.dataset.wretry) await ctx.api(`/api/widgets/${name}/retry`, { desk, owner });
-    else await ctx.api(`/api/widgets/${name}/prefs`, { not_desk: desk, owner });
-    b.textContent = b.dataset.wretry ? "Running…" : "Turned off";
-  } catch (e) { b.disabled = false; b.textContent = "Could not · again"; b.dataset.tip = e?.message || ""; }
-}
-/** A cut body or line opened where it is, or closed again. */
-export function seatOpen(ctx, x) {
-  const o = x.classList.toggle("open"), b = x.lastElementChild;
-  if (b?.matches(".wg-more")) { b.ariaExpanded = o; b.textContent = o ? "less" : "more"; }
+/** A desk's Gallery, from a tile or its head: the viewer, fetched on the
+ *  first one. Its ?v= is this chunk's own, so the two are of one build. */
+export async function openGallery(ctx, b) {
+  return (await import(`/assets/gallery.js${new URL(import.meta.url).search}`)).show(ctx, b);
 }
 
 /** Desk `id` one place up (-1) or down (1), or to the top ("top"): its menu
@@ -996,9 +910,9 @@ const $ = s => document.querySelector(s), root = document.documentElement;
 // it, out of sight, in #trees between openings (`lately`), so it opens and
 // closes as the sections do.
 // The Inbox is its head, its find box and its list (#206): one popover.
-const POPS = { inbox: ["#inbox-row", "#tree"], desks: ["#desk-nav"], widgets: ["#widgets-nav"], lately: ["#lately-nav"] };
+const POPS = { inbox: ["#inbox-row", "#tree"], desks: ["#desk-nav"], lately: ["#lately-nav"] };
 /** #trees' order: the reader's (app.js `placeLeft` writes it), or index.html's. */
-const home = () => ($("#trees").dataset.order || "#inbox-row #tree #desk-nav #widgets-nav").split(" ");
+const home = () => ($("#trees").dataset.order || "#inbox-row #tree #desk-nav").split(" ");
 let popBtn = null, popWired = false;
 /** Whether the last thing the reader did was a key, for the ring. */
 let popKey = false;
@@ -1132,7 +1046,7 @@ export function anotherSheet(ctx) {
     `<div class="an-row"><span class="an-l">Its folder</span><div class="an-where" data-an-where><button type="button" class="w-btn" data-an="pick">Choose its folder…</button><button type="button" class="text" data-an="new">Start something new</button></div></div>` +
     `<label class="an-l" for="an-goal">What is it, in a sentence? <i>optional</i></label>` +
     `<input id="an-goal" name="goal" maxlength="120" autocomplete="off" placeholder="A site for the garden club, with the spring dates">` +
-    `<p class="an-fine">Your agent reads this first. The desk you are on keeps running.</p>` +
+    `<p class="an-fine">Home shows it on its card. The desk you are on keeps running.</p>` +
     `<p class="an-err" role="alert" hidden></p>` +
     `<div class="an-go"><button type="button" class="text" data-an="cancel">Cancel</button><button type="submit" class="w-btn" disabled>Open its desk →</button></div></form>`;
   document.body.append(box);
@@ -1195,7 +1109,7 @@ export function anotherSheet(ctx) {
       catch (err) { say(ctx.sayErr(err).why); go.disabled = false; return; }
     }
     await make(ctx, { root: r.id, path: "" }, { done: async id => {
-      if (goal) try { await ctx.api(`/api/desks/${id}/line`, { goal }); } catch (err) { toast("Could not keep that sentence", { sub: err }); }
+      if (goal) try { await ctx.api(`/api/desks/${id}/goal`, { goal }); } catch (err) { toast("Could not keep that sentence", { sub: err }); }
       shut();
       ctx.show(id, true);
     } });

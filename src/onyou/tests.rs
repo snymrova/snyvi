@@ -368,14 +368,29 @@ fn a_routine_to_start_allow_or_mend_waits() {
     assert_eq!(kinds(&oy), ["routine_stuck"]);
     assert_eq!(oy.rows[0].text, "digest can't run: its command is gone");
     crate::routine::unstuck(&c, start).unwrap();
+    // A 1.66-1.78 change to only its watch is nothing to allow now.
     c.execute(
-        "UPDATE routines SET pending = '{\"watch\":\"watch.sh\"}' WHERE id = ?1",
+        "UPDATE routines SET pending = '{\"watch\":\"w.sh\",\"by\":\"claude-code\"}' WHERE id = ?1",
+        params![start],
+    )
+    .unwrap();
+    assert!(
+        gather(&c, NOW).unwrap().rows.is_empty(),
+        "a watch-only change waits on nothing"
+    );
+    assert!(crate::routine::get(&c, start)
+        .unwrap()
+        .unwrap()
+        .pending
+        .is_empty());
+    c.execute(
+        "UPDATE routines SET pending = '{\"gate\":\"gate.sh\"}' WHERE id = ?1",
         params![start],
     )
     .unwrap();
     let oy = gather(&c, NOW).unwrap();
     assert_eq!(kinds(&oy), ["routine_allow"]);
-    assert_eq!(oy.rows[0].may, ["watch: watch.sh"]);
+    assert_eq!(oy.rows[0].may, ["gate: gate.sh"]);
 }
 
 /// A card of questions asked together is one row and one agent (U3), its

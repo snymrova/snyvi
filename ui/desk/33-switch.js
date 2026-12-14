@@ -7,8 +7,8 @@
  * same ✕ on the new-sections chip meant "not now". The reader got lost
  * coming back from a board and missed the boards an agent made.
  *
- * So the head has a switcher, after the tabs, always the same four segments
- * in the same order: Panels, Folder, Page, Boards. The one on screen says its
+ * So the head has a switcher, after the tabs, always the same three segments
+ * in the same order: Panels, Folder, Boards. The one on screen says its
  * name; the others are icons with a tip and their key. Its width is fixed --
  * Boards takes what the others leave -- so opening a view moves nothing,
  * and coming back is always the same press: Panels (Esc, ⌃⌥D, ⌃⌥F too).

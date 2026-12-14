@@ -168,10 +168,7 @@ async function main() {
     if (git) symlinkSync(git, join(openers, "git"));
   }
   const path = [openers, ...(process.env.PATH ?? "").split(sep).filter(d => d && !existsSync(join(d, app)))].join(sep);
-  // The wall, stood in for (1.59): Home's section asks the daemon, and the
-  // daemon asks this, never wall.snyvi.com, so no run reaches the internet.
-  const wall = await fakeWall();
-  const env = { ...process.env, HOME: home, SNYVI_DATA_DIR: join(tmp, "data"), SNYVI_CONFIG_DIR: join(tmp, "config"), SNYVI_PORT: PORT, PATH: path, SNYVI_WALL: wall.url };
+  const env = { ...process.env, HOME: home, SNYVI_DATA_DIR: join(tmp, "data"), SNYVI_CONFIG_DIR: join(tmp, "config"), SNYVI_PORT: PORT, PATH: path };
   const stub = join(bin, app);
   const base = `http://127.0.0.1:${PORT}`;
   let chromeProc = null, failed = false;
@@ -287,9 +284,6 @@ async function main() {
     await section("arrivals, while reading", () => queueRows(p, url, arrive));
     await section("a draft, then the send", () => draftRows(p, url, arrive));
     await section("a delete, and the way back", () => deleteRows(p, arrive));
-    // Before any other section sends an aside: only the first in ten minutes
-    // lights up, and only one that lights up rises (src/aside.rs).
-    await section("an aside, in the corner", () => asideRows(p, base, token));
     await section("nothing lost when snyvi says no", () => lossRows(p, base, token, arrive, browsed));
     await section("by keyboard, and back", () => reachRows(p, base, token, arrive));
     await section("the ✕ over what is read", () => backRows(p, browsed));
@@ -312,7 +306,7 @@ async function main() {
     await section("a desk for each project", () => projectDeskRows(cdp, base, token, tmp));
     await section("two projects of one name, told apart", () => nestRows(cdp, base, token, tmp));
     await section("nothing lost on a desk when snyvi says no", () => deskLossRows(cdp, base, token));
-    await section("a widget's box, failing and long", () => widgetBoxRows(cdp, base, tmp));
+    await section("a desk's gallery in its rail", () => galleryRows(cdp, base, token));
     await section("the keys sheet: Claude as, then keys", () => keysSheetRows(cdp, base));
     await section("panels: full view, moved, linked, and their menus", () => panelRows(cdp, base, token));
     await section("panels in the back: a chip, a drawer, one that dies", () => backPanelRows(cdp, base));
@@ -325,8 +319,6 @@ async function main() {
     await section("#188: files by name in ⌘K", () => findRows(cdp, base, token, env, tmp));
     await section("#214: a desk opens its own folder", () => deskFolderRows(cdp, base, token, env, tmp));
     await section("1.58: views over a desk, a board and the folder, a panel beside each", () => viewRows(cdp, base, token, env, tmp));
-    await section("1.59: a desk's page, drafted, kept, and the agent's card", () => pageRows(cdp, base, token, env, tmp));
-    await section("1.59: what people are building, on Home", () => wallRows(cdp, base));
     await section("#161-#164: the feet, the cards, focus that follows, a run in steps", () => footRows(cdp, base, token));
     await section("Home, and what a Claude in a panel is told", () => homeRows(cdp, base, token, arrive, tmp));
     await section("1.14: desks in your order, a repo link, one paste, a ; that draws", () => orderRepoRows(cdp, base, token, env, tmp));
@@ -833,7 +825,7 @@ async function sideRailRows(p, url, arrive) {
   const rows = [];
   await p.goto(url);
   await p.pointerAway();
-  const HOME = ["inbox-row", "tree", "desk-nav", "widgets-nav", "pop"];
+  const HOME = ["inbox-row", "tree", "desk-nav", "pop"];
   // The fold eases over 160 ms; the widths below are read where it lands.
   const eased = () => p.ev(`Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => 0))).then(() => 1)`);
   await p.press("\\");
@@ -1695,23 +1687,21 @@ async function lossRows(p, base, token, arrive, browsed) {
   rows.push(["inbox fetch refused → Retry line, not Welcome", await refused(p) && !!inbox.line && !inbox.welcome && listed,
     !(await refused(p)) ? "the Inbox never asked the daemon" : inbox.welcome ? "the page is Welcome, as if the library were empty" : !inbox.line ? "nothing says it could not load" : listed ? `"${inbox.line}", and the Retry brought the list` : "the Retry did not bring the list"]);
 
-  // An aside's Undo, refused: the daemon still holds it removed, so the
-  // corner's row must not show it again; it says so, where the Undo was.
-  const say = async text => {
-    const r = await fetch(`${base}/api/notes`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ text, sender: "bench-agent" }) });
-    return (await r.json()).note;
-  };
+  // A Lately row's Undo, refused: the daemon still holds it removed, so the
+  // row must not show again; it says so, where the Undo was. The row is a
+  // document's, sent the way an agent sends (asides went in 1.79).
   if (!LATELY) return rows;
-  const aside = await say("An aside whose Undo will be refused.");
+  const sent = await arrive({ name: "loss-lately.md", body: "# Loss lately\n\nIts Undo will be refused.\n" });
+  const lately = async () => (await (await fetch(`${base}/api/lately`)).json()).rows || [];
+  const it = (await lately()).find(r => r.doc === sent.id);
   await p.goto(`${origin}/`);
   await p.pointerAway();
-  // 1.43: asides are Lately's, and Lately is the sidebar's (the head's
-  // clock opens it); the corner's pill is On you's alone. An aside inside
-  // the daemon's quiet may not rise, so its card is not waited for.
+  // Lately is the sidebar's (the head's clock opens it); the corner's pill
+  // is On you's alone.
   await until(`!!document.querySelector("#cn .cn-card")`, 10);
   await p.ev(`document.querySelector("#cn [data-a=cn-later]")?.click(); 1`);
   await p.clickOn("#btn-lately");
-  const row = `#lately-nav .cn-row:has(.cn-t) .cn-rx[data-r="${aside.id}"]`;
+  const row = `#lately-nav .cn-row:has(.cn-t) .cn-rx[data-r="${it?.id}"]`;
   await until(`!!document.querySelector(${JSON.stringify(row)})`);
   await p.ev(`document.querySelector(${JSON.stringify(row)}).click(); 1`);
   await sleep(500);
@@ -1719,8 +1709,8 @@ async function lossRows(p, base, token, arrive, browsed) {
   await p.ev(`document.querySelector("#lately-nav .cn-gone .cn-undo")?.click(); 1`);
   await sleep(300);
   const card = await p.ev(`document.querySelector("#lately-nav .cn-gone")?.textContent || null`);
-  const still = (await (await fetch(`${base}/api/notes`)).json()).notes.find(n => n.id === aside.id)?.dismissed === true;
-  rows.push(["aside undo refused → its row says so, the Undo a Retry", await refused(p) && /Could not bring it back/.test(card || "") && still,
+  const still = !!it && !(await lately()).some(r => r.id === it.id);
+  rows.push(["Lately undo refused → its row says so, the Undo a Retry", await refused(p) && /Could not bring it back/.test(card || "") && still,
     !(await refused(p)) ? "the Undo never asked the daemon" : !/Could not bring it back/.test(card || "") ? `the row reads "${card}"` : "the row says so, and the daemon still has it removed"]);
   await p.press("Escape");
   await p.pointerAway();
@@ -1775,16 +1765,10 @@ async function reachRows(p, base, token, arrive) {
   rows.push(["Del on a row → focus on Undo; Enter brings it back", !!undone,
     !onUndo ? `the focus is on ${JSON.stringify(await p.ui("focus"))}, not the Undo` : undone ? "the hand was on the Undo, and Enter brought the document back" : "Enter on the Undo did not bring it back"]);
 
-  // An older aside in Lately is reached by Ctrl Alt Y and Tab, and opened
-  // by Enter (the corner, plan b0bca0a11f).
+  // A document in Lately is reached by its clock and Tab, and opened by
+  // Enter (the corner, plan b0bca0a11f).
   if (!LATELY) return rows;
-  const say = async (text, about) => {
-    const r = await fetch(`${base}/api/notes`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ text, sender: "bench-agent", ...(about ? { about } : {}) }) });
-    return (await r.json()).note;
-  };
-  await say("The first older aside, about the reach document.", d.id);
-  await say("The second older aside, about it too.", d.id);
-  await say("The newest aside.");
+  const lt = await arrive({ name: "reach-lately.md", body: "# Reach lately\n\nOpened from Lately.\n" });
   await p.goto(`${origin}/`);
   await p.pointerAway();
   // 1.43: Lately is the sidebar's, behind the clock in its head, which Tab
@@ -1795,14 +1779,14 @@ async function reachRows(p, base, token, arrive) {
   await p.press("Enter");
   await until(`document.documentElement.dataset.pop === "lately" && !!document.querySelector("#lately-nav .cn-t")`);
   let on = null;
-  for (let i = 0; i < 12 && !/first older aside/.test(on || ""); i++) {
+  for (let i = 0; i < 12 && !/Reach lately/.test(on || ""); i++) {
     await p.press("Tab", { raw: true });
     on = await p.ev(`document.activeElement?.matches("#lately-nav .cn-t") ? document.activeElement.textContent : null`);
   }
   await p.press("Enter");
-  const went = await until(`document.title === ${JSON.stringify(d.title)}`);
-  rows.push(["Lately's clock and Tab reach an older aside; Enter opens it", /first older aside/.test(on || "") && went,
-    !on ? `Tab went to ${JSON.stringify(await p.ui("focus"))}, not Lately` : !/first older aside/.test(on) ? `Tab reached "${on}"` : went ? "reached, and Enter opened the document it is about" : `Enter left the page on "${await p.ev("document.title")}"`]);
+  const went = await until(`document.title === ${JSON.stringify(lt.title)}`);
+  rows.push(["Lately's clock and Tab reach a document's row; Enter opens it", /Reach lately/.test(on || "") && went,
+    !on ? `Tab went to ${JSON.stringify(await p.ui("focus"))}, not Lately` : !/Reach lately/.test(on) ? `Tab reached "${on}"` : went ? "reached, and Enter opened the document" : `Enter left the page on "${await p.ev("document.title")}"`]);
   await p.pointerAway();
   return rows;
 }
@@ -1942,15 +1926,16 @@ async function sidebarsRows(p, token) {
   const rows = [];
   const origin = await p.ev("location.origin");
   const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
-  // The list names every widget folder and setting, so since 1.46 it is the
-  // window's or the token's: the bench reads what was kept with the token,
-  // and the page is a window's for this section (a capability on its
-  // fragment), handed back at the end so the sections after are a tab again.
-  const kept = async () => (await (await fetch(`${origin}/api/widgets`, { headers: { authorization: `Bearer ${token}` } })).json()).layout;
+  // What the daemon kept is what a page is served with (1.79: the widgets'
+  // list that carried it went), and the page is a window's for this
+  // section (a capability on its fragment), handed back at the end so the
+  // sections after are a tab again.
+  const kept = async () => JSON.parse((await (await fetch(`${origin}/`)).text()).match(/<script id="boot" type="application\/json">([\s\S]*?)<\/script>/)[1]).layout;
   const cap = (await (await fetch(`${origin}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
   const listed = () => p.ev(`[...document.querySelectorAll('.sb-list[data-side="left"] .sb-row')].map(r => r.dataset.sb.split(":")[1]).join(" ")`);
-  // Folders left the sidebar in 1.56 (#214): the left is Inbox, Desks, Widgets.
-  const onLeft = () => p.ev(`[...document.querySelectorAll("#trees > #inbox-row, #trees > #desk-nav, #trees > #widgets-nav")].map(n => ({ "inbox-row": "inbox", "desk-nav": "desks", "widgets-nav": "widgets" })[n.id]).join(" ")`);
+  // Folders left the sidebar in 1.56 (#214), the widgets in 1.79: the left
+  // is Inbox and Desks.
+  const onLeft = () => p.ev(`[...document.querySelectorAll("#trees > #inbox-row, #trees > #desk-nav")].map(n => ({ "inbox-row": "inbox", "desk-nav": "desks" })[n.id]).join(" ")`);
   const errs = [];
   await p.goto(`${origin}/sidebars#cap=${cap}`);
   await until(`!!document.querySelector('.sb-row[data-sb="left:inbox"]')`);
@@ -1961,133 +1946,37 @@ async function sidebarsRows(p, token) {
   await sleep(500);
   const k1 = await kept();
   errs.push(...await p.ev("window.__sbErr"));
-  rows.push(["Alt+↓ on /sidebars moves Inbox down, and the daemon keeps it", k1.left.join(" ") === "desks inbox widgets",
+  rows.push(["Alt+↓ on /sidebars moves Inbox down, and the daemon keeps it", k1.left.join(" ") === "desks inbox",
     `listed "${before}" → "${await listed()}", the daemon kept "${k1.left.join(" ")}"${errs.length ? `; threw: ${errs[0]}` : ""}`]);
   const focus = await p.ev(`document.activeElement?.dataset?.sb || document.activeElement?.tagName`);
   rows.push(["the focus stays on the row that moved", focus === "left:inbox", `on ${focus}`]);
-  rows.push(["the left sidebar follows at once", (await onLeft()) === "desks inbox widgets", `"${await onLeft()}"`]);
+  rows.push(["the left sidebar follows at once", (await onLeft()) === "desks inbox", `"${await onLeft()}"`]);
 
-  // A drag, as the page receives one: Widgets dropped on Inbox.
+  // A drag, as the page receives one: Inbox dropped on Desks, back on top.
   await p.ev(`(() => {
     const dt = new DataTransfer(), at = s => document.querySelector('.sb-row[data-sb="left:' + s + '"]');
-    at("widgets").focus();   // the press that starts a drag focuses the row
-    at("widgets").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
-    at("inbox").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
-    at("inbox").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
-    at("widgets")?.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+    at("inbox").focus();   // the press that starts a drag focuses the row
+    at("inbox").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+    at("desks").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    at("desks").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    at("inbox")?.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
     return 1;
   })()`);
   await sleep(500);
   const k2 = await kept();
-  rows.push(["a drag saves too", k2.left.join(" ") === "desks widgets inbox", `the daemon kept "${k2.left.join(" ")}"`]);
+  rows.push(["a drag saves too", k2.left.join(" ") === "inbox desks", `the daemon kept "${k2.left.join(" ")}"`]);
 
   await p.goto(`${origin}/sidebars`);
   await until(`!!document.querySelector('.sb-row[data-sb="left:inbox"]')`);
-  rows.push(["/sidebars read again shows the order it was left in", (await listed()) === "desks widgets inbox", `"${await listed()}"`]);
+  rows.push(["/sidebars read again shows the order it was left in", (await listed()) === "inbox desks", `"${await listed()}"`]);
 
   const under = await p.ev(`(() => { const b = document.querySelector("[data-reset]"); b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t === b ? "" : (t?.id || t?.className || t?.tagName || "nothing"); })()`);
   await p.clickOn("[data-reset]");
   await sleep(500);
   const k3 = await kept();
-  rows.push(["Reset to default puts today's order back", k3.left.join(" ") === "inbox desks widgets" && (await onLeft()) === "inbox desks widgets",
+  rows.push(["Reset to default puts today's order back", k3.left.join(" ") === "inbox desks" && (await onLeft()) === "inbox desks",
     `the daemon kept "${k3.left.join(" ")}", the left reads "${await onLeft()}"${under ? `; over the button: ${under}` : ""}`]);
   await p.ev(`sessionStorage.removeItem("snyvi.cap"), 1`);
-  return rows;
-}
-
-/** An aside in the corner (plan b0bca0a11f): it rises, a click elsewhere
- *  settles it into the pill with a dot, and the pill's tray lists it under
- *  Lately. Its ✕ there leaves one line holding the Undo, as a removed
- *  document's row does; the daemon only flags it, so Undo is real. */
-async function asideRows(p, base, token) {
-  const rows = [];
-  const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
-  const say = async text => {
-    const r = await fetch(`${base}/api/notes`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text, sender: "bench-agent" }),
-    });
-    if (!r.ok) throw new Error(`aside: ${r.status} ${await r.text()}`);
-    return (await r.json()).note;
-  };
-  const daemon = async () => (await (await fetch(`${base}/api/notes`)).json()).notes;
-  const lately = async () => (await (await fetch(`${base}/api/lately`)).json());
-  // 1.43: what settles goes to Lately, the sidebar's: its clock in the head
-  // takes the dot, and opens it. The corner's pill is On you's alone.
-  const row = id => `#lately-nav .cn-rx[data-r="${id}"]`;
-  const dotLit = `!!document.querySelector("#btn-lately .lt-dot")?.getClientRects().length`;
-  // The quiet is the daemon's: an aside within ten minutes of one that lit
-  // up does not light up, and does not rise. Seen, so the dot starts out.
-  await p.goto(`${base}/`);
-  await p.pointerAway();
-  await p.ev(`fetch("/api/lately/seen", { method: "POST" }).then(r => r.status)`);
-
-  const lit = await say("An aside that rises in the corner.");
-  const rose = await until(`document.querySelector("#cn .cn-card .cn-text")?.textContent === ${JSON.stringify(lit.text)}`);
-  const by = await p.ev(`document.querySelector("#cn .cn-card .cn-from")?.textContent || ""`);
-  rows.push(["an aside rises in the corner, its byline first who spoke", rose && /^bench-agent/.test(by),
-    !rose ? `the corner reads ${JSON.stringify(await p.ev(`document.querySelector("#cn")?.textContent || null`))}` : !/^bench-agent/.test(by) ? `the byline reads "${by}"` : `"${by}"`]);
-
-  // Hidden, a click elsewhere settles it with nothing left behind: no
-  // clock, no dot, no blinking mark that nothing could put out.
-  if (!LATELY) {
-    await p.click(400, 300);
-    const out = await until(`!document.querySelector("#cn .cn-card")`);
-    const none = await p.ev(`!document.querySelector("#btn-lately, #rail-lately")?.getClientRects().length && !document.documentElement.dataset.note && !document.documentElement.hasAttribute("data-lately")`);
-    rows.push(["Lately hidden: a settled aside leaves no clock, dot or blinking mark", out && none,
-      !out ? "the card did not go" : !none ? "a clock, a dot or the mark's blink is still drawn" : "the card went, and nothing points at Lately"]);
-    await p.ev(`fetch("/api/lately/seen", { method: "POST" }).then(r => r.status)`);
-    await p.pointerAway();
-    return rows;
-  }
-  // A click elsewhere settles it into Lately, its clock dotted: nothing
-  // that came goes on a timer, or on a click (plan b0bca0a11f).
-  await p.click(400, 300);
-  const settled = await until(`!document.querySelector("#cn .cn-card") && ${dotLit}`);
-  rows.push(["a click elsewhere settles it into Lately, its clock dotted", settled,
-    settled ? "the card went, and Lately's clock holds a dot" : `the corner reads ${JSON.stringify(await p.ev(`document.querySelector("#cn")?.innerHTML.slice(0, 160) || null`))}`]);
-
-  await p.clickOn("#btn-lately");
-  const listed = await until(`!!document.querySelector(${JSON.stringify(row(lit.id))})`);
-  await sleep(300);
-  const seen = !(await lately()).unseen && !(await p.ev(dotLit));
-  rows.push(["Lately's clock opens it: the aside is listed, and seen", listed && seen,
-    !listed ? "Lately has no row for it" : !seen ? "it is still unseen, in the daemon or on the clock" : "listed in Lately, the daemon has it seen, and the dot is out"]);
-
-  await p.ev(`document.querySelector(${JSON.stringify(row(lit.id))}).click(); 1`);
-  await sleep(300);
-  const gone = await p.ev(`document.querySelector("#lately-nav .cn-gone")?.textContent || null`);
-  const flagged = (await daemon()).find(n => n.id === lit.id)?.dismissed === true;
-  rows.push(["✕ removes it, and Undo stands in its row", /Removed/.test(gone || "") && flagged,
-    !gone ? "the row went with nothing in its place" : !flagged ? "the daemon was not told" : "one line, \"Removed · Undo\", and the daemon keeps it flagged"]);
-
-  await p.ev(`document.querySelector("#lately-nav .cn-gone .cn-undo").click(); 1`);
-  await sleep(300);
-  const back = !!(await p.ev(`!!document.querySelector(${JSON.stringify(row(lit.id))})`)) && (await daemon()).find(n => n.id === lit.id)?.dismissed === false;
-  rows.push(["Undo puts it back", back, back ? "the row is back, and unflagged in the daemon" : "the row did not come back"]);
-
-  await p.ev(`(document.querySelector("#lately-nav .cn-t") || document.querySelector("#pop"))?.focus(); 1`);
-  const was = await p.ev("location.pathname");
-  await p.press("Escape");
-  await sleep(300);
-  const closed = await p.ev(`!document.documentElement.dataset.pop && document.querySelector("#pop").hidden`), stayed = await p.ev(`location.pathname === ${JSON.stringify(was)}`);
-  rows.push(["Esc closes Lately, and only that", closed && stayed,
-    !stayed ? `Esc also left the page for ${await p.ev("location.pathname")}` : !closed ? "Esc did not close it" : "closed, and the page stayed"]);
-
-  // Within the quiet: kept, the dot lit, and nothing rises.
-  const quiet = await say("A quiet aside, inside the ten minutes.");
-  const dotted = await until(dotLit);
-  const roseQuiet = await p.ev(`!!document.querySelector("#cn .cn-card")`);
-  const kept = (await lately()).rows.some(r => r.id === quiet.id);
-  rows.push(["a quiet aside is kept and dotted, and does not rise", dotted && !roseQuiet && kept,
-    !kept ? "the daemon did not keep it" : roseQuiet ? "it rose, inside the quiet" : !dotted ? "Lately's clock has no dot" : "in Lately, its clock dotted, no card"]);
-  // Seen, the way a reader does: an aside left waiting keeps the logo
-  // blinking, and the rows after this one count every animation that runs.
-  await p.clickOn("#btn-lately");
-  await sleep(300);
-  await p.press("Escape");
-  await p.pointerAway();
   return rows;
 }
 
@@ -2696,32 +2585,7 @@ async function deskRows(cdp, base, token) {
     rows.push(["a panel that needs you changes only its mark", rang && after.rowA && after.row && after.lit,
       !rang ? "no ! on the desk or the head" : !after.rowA ? "the desk's row was drawn again rather than its mark" : !after.row || !after.lit ? "the row under the pointer was replaced" : "the ! on the desk and on the head, and every row is the row it was"]);
 
-    if (LATELY) {
-    // An aside sent from a panel is a way back to it. From the other
-    // desk, a click on its row in the corner's Lately opens this one with
-    // that panel focused (it may be inside the daemon's quiet, so it is
-    // opened from the tray rather than waited for as a card).
     second = (await post(`/api/desks/${da}/panes`)).pane.id;
-    await p.clickOn(`a[data-desk="${db}"]`);
-    await until(`location.pathname === "/desk/${db}"`);
-    const r = await fetch(`${base}/api/notes`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text: "Four evenings on that one, and it held.", sender: "bench-agent", pane: second }) });
-    const note = r.ok && (await r.json()).note, from = note && note.from;
-    // 1.43: the row is in Lately, the sidebar's, opened by its clock in the
-    // head or on the folded rail -- On you's tray holds only what is on you.
-    await until(`!!document.querySelector("#onyou .cn-card")`, 10);
-    await p.ev(`document.querySelector("#onyou [data-a=cn-later]")?.click(); 1`);
-    // 1.44: the clock is in the sidebar's foot, which a browser with no
-    // hover (this one) lays out as a row too wide for it, the clock past
-    // its edge; so it is pressed, not clicked where it is drawn.
-    await p.ev(`document.querySelector(document.querySelector("#btn-lately").getClientRects().length ? "#btn-lately" : "#rail-lately").click(), 1`);
-    const go = `#lately-nav .cn-t[data-a="cn-go"][data-r="${note && note.id}"]`;
-    const led = !!from && from.id === da && from.slot === 2 && await until(`!!document.querySelector(${JSON.stringify(go)})`);
-    if (led) await p.clickOn(go);
-    const there = led && await until(`location.pathname === "/desk/${da}" && document.querySelector(".pn.on .pn-body")?.getAttribute("aria-label") === "Panel 2"`);
-    rows.push(["an aside from a panel goes back to that panel", !!there,
-      !from ? "the daemon did not say where the aside came from" : !led ? "the card does not lead to the panel" : !there ? `the click landed on ${await p.ev("location.pathname")}, not panel 2 of still-a` : "the click opened still-a with panel 2 focused"]);
-    } else second = (await post(`/api/desks/${da}/panes`)).pane.id;
 
     // 1.32: no queue bar on a desk (audit dc5adb4641). 1.33: no slot in the
     // head either -- the rail's Documents already shows what waits here, in
@@ -3000,9 +2864,8 @@ async function orderRepoRows(cdp, base, token, env, tmp) {
  *  with its notes and brought back; Left off, set, shown in the desk's head,
  *  cleared and undone; an agent's suggestion kept; the brief a Claude
  *  starting in a panel is handed, and its off switch; an agent's HTML sent
- *  inline opening as a page; the aside card laid over the tree so nothing in
- *  it moves; and a document reopened where it was left. In a tab of its own,
- *  with the capability. */
+ *  inline opening as a page; and a document reopened where it was left. In
+ *  a tab of its own, with the capability. */
 async function homeRows(cdp, base, token, arrive, tmp) {
   const rows = [];
   const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
@@ -3181,20 +3044,6 @@ async function homeRows(cdp, base, token, arrive, tmp) {
     const framed = await until(`!!document.querySelector("#doc .preview iframe")`);
     rows.push(["an HTML page sent as content opens as the page", framed, framed ? "framed, its source one click away" : "it opened as its source"]);
 
-    // An aside rises in the corner, over the page: nothing in the tree, or
-    // in the Inbox, moves when it comes.
-    await p.goto(`${base}/inbox`);
-    await sleep(400);
-    const place = `(() => { const t = document.querySelector("#trees"), d = document.querySelector("#doc"); return { h: t.getBoundingClientRect().height, top: [...t.querySelectorAll("a")].slice(-1)[0]?.getBoundingClientRect().top, doc: Math.round(d.getBoundingClientRect().height) }; })()`;
-    const before = await p.ev(place);
-    await post("/api/notes", { text: "An aside over the page.", sender: "bench-agent" }, T);
-    await until(`!!document.querySelector("#cn .cn-card") || !!document.querySelector("#btn-lately .lt-dot")?.getClientRects().length`);
-    await sleep(400);
-    const after = await p.ev(place);
-    const still = before.h === after.h && before.top === after.top && before.doc === after.doc;
-    rows.push(["an aside arriving moves nothing on the page", still,
-      still ? "the tree, its last row and the Inbox stayed where they were" : `#trees ${before.h} → ${after.h} px, last row ${before.top} → ${after.top}, #doc ${before.doc} → ${after.doc}`]);
-
     // A long document reopened from the Inbox opens where it was left.
     const long = await arrive({ name: "long-read.md", body: "# Long\n\n" + Array.from({ length: 120 }, (_, i) => `Paragraph ${i + 1}, to be read past.`).join("\n\n") + "\n" });
     await p.goto(`${base}/d/${long.id}`);
@@ -3208,34 +3057,6 @@ async function homeRows(cdp, base, token, arrive, tmp) {
     await sleep(500);
     const at = await p.ev(`(document.querySelector("#main") || document.querySelector("main")).scrollTop`);
     rows.push(["a document opens where it was left", at > 200, `${Math.round(at)} px down on reopening from the Inbox`]);
-
-    // 1.25: Home under a burst of events. Twenty asides, spaced past the
-    // read's debounce: each is Lately's, which Home draws large, so only
-    // that section is drawn again -- no redraw of the page (the row under
-    // the pointer, the hand in the bar, left alone), no read of /api/home
-    // and none of /api/peers, which only a friends event asks for.
-    await p.goto(`${base}/#cap=${cap}`);
-    await until(`!!document.querySelector(".hm .hm-floor")`);
-    await sleep(600);
-    await p.ev(`(() => { const d = document.querySelector("#doc"); window.__hm = { draws: 0, peers: 0, home: 0 }; new MutationObserver(() => window.__hm.draws++).observe(d, { childList: true }); const f = window.fetch; window.fetch = (u, ...r) => { const s = String(u); if (/\\/api\\/peers(\\?|$)/.test(s)) window.__hm.peers++; if (/\\/api\\/home(\\?|$)/.test(s)) window.__hm.home++; return f(u, ...r); }; return 1; })()`);
-    for (let i = 0; i < 20; i++) {
-      await post("/api/notes", { text: `Quiet aside ${i + 1}.`, sender: "bench-agent" }, T);
-      await sleep(320);
-    }
-    await sleep(800);
-    const ev20 = await p.ev(`window.__hm`);
-    const inLately = await p.ev(`/Quiet aside 20\\./.test(document.querySelector(".hm-arrived")?.textContent || "")`);
-    // Home shows the newest five, as Arrived did, and the sidebar's Lately
-    // the rest (1.43; it was the corner's tray).
-    if (!LATELY) {
-      const shown = await p.ev(`!!document.querySelector(".hm .cn-lately")`);
-      rows.push(["Home under 20 asides, Lately hidden: no Lately drawn, no redraw, no friends read", ev20.draws === 0 && ev20.peers === 0 && !shown,
-        `${ev20.draws} redraw${ev20.draws === 1 ? "" : "s"}, ${ev20.peers} read${ev20.peers === 1 ? "" : "s"} of /api/peers${shown ? ", and Lately drawn on Home" : ", nothing of Lately on Home"}`]);
-    } else {
-    const capped = await p.ev(`(() => { const l = document.querySelector(".hm-arrived .cn-large"); return { n: l?.querySelectorAll(".cn-row").length ?? -1, more: !!l?.querySelector("[data-a=cn-lately]") }; })()`);
-    rows.push(["Home under 20 asides: Lately takes them in, five shown and the rest in the sidebar's, no redraw, no friends read", ev20.draws === 0 && ev20.peers === 0 && inLately && capped.n === 5 && capped.more,
-      `${ev20.draws} redraw${ev20.draws === 1 ? "" : "s"}, ${ev20.peers} read${ev20.peers === 1 ? "" : "s"} of /api/peers, ${ev20.home} of /api/home${inLately ? ", the last in Lately" : ", the last not in Lately"}, ${capped.n} rows shown${capped.more ? " and a way to the rest" : ", no way to the rest"}`]);
-    }
   } finally {
     if (other) await post(`/api/desks/${other}/delete`).catch(() => {});
     await post(`/api/panes/${pane}/stop`).catch(() => {});
@@ -3400,146 +3221,40 @@ async function keysSheetRows(cdp, base) {
  *  field with the reason under it; the rail puts back what it changed when
  *  the daemon says no, and says which thing failed, in that thing's row. In
  *  a tab of its own, with the capability, as `deskRows` is. */
-/** A widget's box (#112): its own title, how often it runs, a failure
- *  in a line with more and Tell the agent, laid over the box's room, which
- *  is kept whether it printed or not (1.36: no layout shift), and a body
- *  past its room that says so with "more". */
-async function widgetBoxRows(cdp, base, tmp) {
-  if (process.platform === "win32") return [["a widget's box (its scripts are sh here)", true, "not on Windows"]];
+/** 1.79: a desk's Gallery is a section of its rail once the desk has an
+ *  output, last, so its coming moves nothing above it: a tile for the
+ *  output, the count on its head, and the viewer opened at a click. Nothing
+ *  asks: the token's add is shown at once. */
+async function galleryRows(cdp, base, token) {
   const rows = [];
   const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
   const H = { "x-snyvi-capability": cap, "content-type": "application/json" };
-  const post = async (path, body = {}) => (await fetch(base + path, { method: "POST", headers: H, body: JSON.stringify(body) })).json().catch(() => ({}));
-  const d = await post("/api/desks", { name: "boxes" });
+  const post = async (path, body = {}, h = H) => (await fetch(base + path, { method: "POST", headers: h, body: JSON.stringify(body) })).json().catch(() => ({}));
+  const d = await post("/api/desks", { name: "gallery" });
   const desk = d.desk ? d.desk.id : d.id;
-  // One that cannot reach its script from a desk: refused before it runs,
-  // so its box has the line and nothing it ever printed.
-  const widgets = join(tmp, "config", "widgets");
-  const put = (name, spec, script) => {
-    mkdirSync(join(widgets, name), { recursive: true });
-    writeFileSync(join(widgets, name, "widget.json"), JSON.stringify({ name, ...spec }));
-    writeFileSync(join(widgets, name, "run.sh"), script, { mode: 0o755 });
-  };
-  put("wbox", { title: "Box title", scope: "desk", run: { command: "sh run.sh", every: 5 } }, "#!/bin/sh\necho hi\n");
-  // And one that is this desk's own (1.32), in the desk's folder of widgets.
-  const own = join(widgets, `@${desk}`, "wown");
-  mkdirSync(own, { recursive: true });
-  writeFileSync(join(own, "widget.json"), JSON.stringify({ name: "wown", title: "Own one", scope: "desk", run: { command: "run.sh", every: 5 } }));
-  writeFileSync(join(own, "run.sh"), "#!/bin/sh\necho own\n", { mode: 0o755 });
-  // And a global one that prints more than its one line holds.
-  put("wlong", { title: "Long one", scope: "global", run: { command: "run.sh", every: 5 }, lines: 1 },
-    `#!/bin/sh\necho '${"A line that goes on. ".repeat(12)}'\n`);
   const { targetId, sessionId } = await tab(cdp);
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${prelude})()` }, sessionId);
   const p = new Driver(cdp, sessionId);
-  const until = async (expr, tries = 80) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
+  const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
   try {
     await p.goto(`${base}/desk/${desk}#cap=${cap}`);
-    const box = `#wg-${desk}-wbox`;
-    const came = await until(`!!document.querySelector("${box} .wg-why")`);
-    const b = came && await p.ev(`(() => { const el = document.querySelector("${box}");
-      return { head: el.querySelector(".sec-head").textContent, by: el.querySelector(".sec-fold").dataset.tipSub,
-        body: !!el.querySelector(".wg-body"), over: getComputedStyle(el.querySelector(".wg-err")).position === "absolute",
-        tell: !!el.querySelector("[data-wtell]"),
-        cut: el.querySelector(".wg-why").classList.contains("cut"), more: __ui.vis("${box} .wg-why > .wg-more"),
-        whole: el.querySelector(".wg-why").textContent.includes("runs by itself") }; })()`);
-    // Shared, on every desk: its by-line, the name's tip, says so, ahead of how often.
-    rows.push(["a widget's box says its own title, where it runs, and how often", !!b && /Box title/.test(b.head) && /^every desk · every 5 s/.test(b.by),
-      !came ? "no box with a line came for a widget that cannot reach its script" : `head "${b.head.trim()}", by-line "${b.by}"`]);
-    const obox = `#wg-${desk}-wown`;
-    const ocame = await until(`!!document.querySelector("${obox} .sec-fold[data-tip-sub]")`);
-    const o = ocame && await p.ev(`(() => { const el = document.querySelector("${obox}");
-      return { by: el.querySelector(".sec-fold").dataset.tipSub, src: el.dataset.wsrc }; })()`);
-    rows.push(["a desk's own widget says only how often, and its frame is the desk's", !!o && /^every 5 s/.test(o.by) && o.src === "own",
-      !ocame ? "no box came for a widget in the desk's own folder" : `by-line "${o.by}", data-wsrc "${o.src}"`]);
-    // A seat waiting on Allow holds the file's own room (1.46): the first
-    // body, six lines tall, moves nothing below it.
-    const six = join(widgets, `@${desk}`, "wsix");
-    mkdirSync(six, { recursive: true });
-    writeFileSync(join(six, "widget.json"), JSON.stringify({ name: "wsix", title: "Six", scope: "desk", run: { command: "run.sh", every: 5 }, lines: 6 }));
-    writeFileSync(join(six, "run.sh"), "#!/bin/sh\necho six\n", { mode: 0o755 });
-    const sbox = `#wg-${desk}-wsix`;
-    const scame = await until(`!!document.querySelector("${sbox} [data-wallow]")`);
-    const h0 = scame && await p.ev(`document.querySelector("${sbox}").offsetHeight`);
-    const lines0 = scame && await p.ev(`document.querySelector("${sbox} .wg-body").style.getPropertyValue("--lines")`);
-    if (scame) await p.clickOn(`${sbox} [data-wallow]`);
-    const ran = scame && await until(`/six/.test(document.querySelector("${sbox} .wg-body")?.textContent || "")`, 120);
-    const h1 = ran && await p.ev(`document.querySelector("${sbox}").offsetHeight`);
-    rows.push(["a seat waiting on Allow keeps the file's own room, so its first body moves nothing", !!ran && lines0 === "6" && h1 === h0,
-      !scame ? "no Allow line came for a six-line widget" : lines0 !== "6" ? `the waiting seat had ${lines0 || "no"} lines, not 6` : !ran ? "its body never came after Allow" : h1 !== h0 ? `the seat grew: ${h0} px → ${h1} px` : `${h0} px before and after`]);
-    // A body that fills its room exactly is not "cut" by its own padding.
-    put("wfit", { title: "Fits", scope: "global", run: { command: "run.sh", every: 5 }, lines: 2 }, "#!/bin/sh\nprintf 'line one  \\nline two\\n'\n");
-    const fbox = "#wg-0-wfit";
-    const fcame = await until(`!!document.querySelector("${fbox} [data-wallow]")`);
-    if (fcame) await post("/api/widgets/wfit/allow", { owner: 0 });
-    const fran = fcame && await until(`/line two/.test(document.querySelector("${fbox} .wg-body")?.textContent || "")`, 120);
-    const fcut = fran && await p.ev(`document.querySelector("${fbox} .wg-body").classList.contains("cut")`);
-    rows.push(["a body that fills its room exactly is not cut", !!fran && fcut === false,
-      !fcame ? "no Allow line came for the two-line widget" : !fran ? "its body never came" : fcut ? "two lines in a two-line room were marked cut" : "two lines, no more"]);
-    // An agent's widget is removed from its box's menu: Undo stands where
-    // it was, at its height, and puts the folder back.
-    if (o) {
-      const h0 = await p.ev(`document.querySelector("${obox}").offsetHeight`);
-      await p.ev(`(() => { const h = document.querySelector("${obox} .sec-head"), r = h.getBoundingClientRect();
-        h.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + 8, clientY: r.y + 4 })); return 1; })()`);
-      const offered = await until(`[...document.querySelectorAll("#ctx:not([hidden]) button.danger")].some(b => b.textContent.trim() === "Remove")`, 30);
-      if (offered) await p.ev(`[...document.querySelectorAll("#ctx:not([hidden]) button.danger")].find(b => b.textContent.trim() === "Remove").click(), 1`);
-      const undo = offered && await until(`!!document.querySelector('[data-wundo="wown"]:not(:disabled)')`, 30);
-      const h1 = undo && await p.ev(`document.querySelector('[data-wundo="wown"]').closest("section").offsetHeight`);
-      const kept = existsSync(join(widgets, ".removed")) && readdirSync(join(widgets, ".removed")).some(n => n.startsWith(`${desk}-wown-`));
-      rows.push(["Remove on an agent's widget keeps its folder, and says Undo where it was", !!undo && h1 === h0 && kept && !existsSync(own),
-        !offered ? "no Remove in a desk's own widget's menu" : !undo ? "no Undo where the box was" : h1 !== h0 ? `the rail moved: ${h0} px → ${h1} px` : !kept ? "nothing kept in widgets/.removed" : "Undo, at its height, and the folder kept"]);
-      if (undo) {
-        await p.clickOn('[data-wundo="wown"]');
-        // Its place holds, saying so, until the runner has run it again: a
-        // round or two, and its period when Undo beat the round.
-        const holding = await until(`/Bringing .* back/.test(document.querySelector('section.wg[data-w="wown"]')?.textContent || "")`, 30);
-        const back = await until(`!!document.querySelector("${obox} .sec-fold[data-tip-sub]")`, 150);
-        rows.push(["Undo puts it back, its place held until it runs", holding && back && existsSync(own), !existsSync(own) ? "the folder did not come back" : !holding ? "its place did not hold" : back ? "Bringing it back…, then its box" : "the folder is back, its box not"]);
-      }
-      const shared = await p.ev(`(() => { const h = document.querySelector("${box} .sec-head"), r = h.getBoundingClientRect();
-        h.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + 8, clientY: r.y + 4 })); return 1; })()`)
-        && await until(`!!document.querySelector("#ctx:not([hidden]) button")`, 30)
-        && await p.ev(`[...document.querySelectorAll("#ctx:not([hidden]) button")].some(b => b.textContent.trim() === "Remove")`);
-      await p.press("Escape");
-      rows.push(["a shared widget, the reader's own, has no Remove", !shared, shared ? "Remove offered on a shared widget" : "Turn off alone"]);
-    }
-    rows.push(["a failed one keeps its room, its line laid over it", !!b && b.body && b.over, !b ? "no box" : !b.body ? "no room kept: its first print will move the rail" : !b.over ? "the line is in flow: a failure moves the rail" : "the room, and the line over it"]);
-    rows.push(["its reason is kept whole, a line of it shown with more", !!b && b.whole && b.cut && b.more,
-      !b ? "no box" : !b.whole ? "the reason is cut short" : !b.cut ? "the line is not cut to its one line" : !b.more ? "no more on a cut line" : "a line, and more"]);
-    if (b && b.more) {
-      await p.clickOn(`${box} .wg-why > .wg-more`);
-      const open = await until(`document.querySelector("${box} .wg-why").classList.contains("open") && document.querySelector("${box} .wg-why > .wg-more").textContent === "less"`, 20);
-      rows.push(["more opens the reason where it is", open, open ? "open, and its button says less" : "the click did not open it"]);
-    }
-    // The reader's own widget (shared, written by hand) has no agent to
-    // tell: no Tell the agent on its failure (1.36).
-    rows.push(["a widget the reader wrote has no Tell the agent", !!b && !b.tell, !b ? "no box" : b.tell ? "Tell the agent on a widget no agent proposed" : "its failure, and no agent to tell"]);
-
-    // The long one, allowed: its body is cut at one line, says more, and
-    // opens where it is.
-    await post("/api/widgets/wlong/allow", {});
-    const lbox = "#wg-0-wlong";
-    const drew = await until(`!!document.querySelector("${lbox} .wg-body") && document.querySelector("${lbox} .wg-body").classList.contains("cut")`);
-    const more = drew && await p.ev(`__ui.vis("${lbox} .wg-body > .wg-more")`);
-    rows.push(["a body past its room says more", !!more, !drew ? "the long body never came, or was not measured as cut" : !more ? "cut, but no more to see" : "cut at its line, with more"]);
-    if (more) {
-      const h0 = await p.ev(`document.querySelector("${lbox} .wg-body").clientHeight`);
-      await p.clickOn(`${lbox} .wg-body > .wg-more`);
-      // menu.js opens it, fetched on the first such click.
-      await until(`document.querySelector("${lbox} .wg-body").clientHeight > ${h0}`, 20);
-      const h1 = await p.ev(`document.querySelector("${lbox} .wg-body").clientHeight`);
-      rows.push(["and more opens it where it is", h1 > h0, `${h0} px → ${h1} px`]);
-    }
+    await until(`!!document.querySelector('#toc [data-sec="panels"]')`);
+    const none = await p.ev(`!document.querySelector('#toc [data-sec="gallery"]')`);
+    const top = await p.ev(`Math.round(document.querySelector('#toc [data-sec="panels"]').getBoundingClientRect().top)`);
+    // A failed output needs no file: the rail draws it as a tile all the same.
+    const TK = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const added = await post("/api/gallery", { desk, name: "renders", job: "bench-1", failed: "the model said no", caption: "a dog" }, TK);
+    const came = await until(`!!document.querySelector('#toc [data-sec="gallery"] .gal-t[data-gal]')`);
+    const g = await p.ev(`(() => { const s = document.querySelector('#toc section[data-sec="gallery"]'); return s && { n: s.querySelector(".sec-n")?.textContent || "", last: s === s.parentElement.lastElementChild, top: Math.round(document.querySelector('#toc [data-sec="panels"]').getBoundingClientRect().top) }; })()`);
+    rows.push(["a desk with no output has no Gallery, and its first brings one, last on the rail", none && came && !!g && g.n === "1" && g.last && g.top === top,
+      !none ? "a Gallery on a desk with nothing in it" : !added.ok ? `the add was refused: ${JSON.stringify(added)}` : !came ? "no tile came after the add" : g.n !== "1" ? `the head counts "${g.n}"` : !g.last ? "the Gallery is not last" : g.top !== top ? `the panels moved ${top} → ${g.top} px` : "one tile, counted, last, nothing moved"]);
+    if (came) await p.clickOn('#toc [data-sec="gallery"] .gal-t[data-gal]');
+    const viewer = came && await until(`!!document.querySelector(".gal-lb")`, 30);
+    rows.push(["a tile opens the viewer", !came || viewer, !came ? "no tile" : viewer ? "the viewer, over the desk" : "no viewer"]);
+    await p.ev(`document.querySelector(".gal-lb")?.remove(), 1`);
   } finally {
+    await post(`/api/desks/${desk}/delete`).catch(() => {});
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
-    // Opened last, this desk would be Home's Pick up for the sections after;
-    // on the shelf it is out of their way.
-    await post(`/api/desks/${desk}/park`, { next: "bench: the boxes are read" });
-    rmSync(join(widgets, "wbox"), { recursive: true, force: true });
-    rmSync(join(widgets, "wlong"), { recursive: true, force: true });
-    rmSync(join(widgets, `@${desk}`), { recursive: true, force: true });
-    rmSync(join(widgets, ".removed"), { recursive: true, force: true });
   }
   return rows;
 }
@@ -3767,37 +3482,6 @@ async function panelRows(cdp, base, token) {
     await sayCtx(87.4);
     await until(`${rowBtn}?.querySelector(".ctx")?.textContent === "ctx 87%"`, 30);
 
-    // 1.68: a note is added to Next up from a row and its menu, which lies
-    // over what is under it: the section below stays where it was.
-    // 1.69: with no goal and no queue the section is not drawn at all; a
-    // goal draws it (the desk's ⋯ sets one, here the route it calls).
-    const lnHidden = await q.ev(`!document.querySelector("#toc .dk-line")`);
-    await post(`/api/desks/${desk}/line`, { goal: "bench: a goal" });
-    const lnNote = (await post(`/api/desks/${desk}/notes`, { text: "a note for next up" })).note;
-    const lnAdd = `document.querySelector('#toc .dk-ln-add[data-a="line-add"]')`;
-    const under = `Math.round(document.querySelector("#toc .dk-line")?.nextElementSibling?.getBoundingClientRect().top ?? -1)`;
-    const lnThere = !!lnNote && await until(`!!${lnAdd}`, 40);
-    await q.ev(`${lnAdd}?.click(); 1`);
-    const lnOpen = await until(`!!document.querySelector('#toc .dk-ln-pop [data-a="line-put"][data-n="${lnNote?.id}"]')`, 30);
-    const topOpen = await q.ev(under);
-    await q.ev(`${lnAdd}?.click(); 1`);
-    const lnShut = await until(`!document.querySelector("#toc .dk-ln-pop")`, 30);
-    const topShut = await q.ev(under);
-    // A press anywhere else shuts it as well: here, on a panel.
-    await q.ev(`${lnAdd}?.click(); 1`);
-    await until(`!!document.querySelector("#toc .dk-ln-pop")`, 30);
-    await q.ev(`document.querySelector('${P(pa)}')?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); 1`);
-    const lnAway = await until(`!document.querySelector("#toc .dk-ln-pop") && ${lnAdd}?.getAttribute("aria-expanded") === "false"`, 30);
-    await q.ev(`${lnAdd}?.click(); 1`);
-    await until(`!!document.querySelector("#toc .dk-ln-pop")`, 30);
-    await q.ev(`document.querySelector('#toc .dk-ln-pop [data-n="${lnNote?.id}"]')?.click(); 1`);
-    const lnPut = await until(`/a note for next up/.test(document.querySelector("#toc .dk-ln-row .dk-ln-t")?.textContent || "") && !document.querySelector("#toc .dk-ln-pop")`, 40);
-    // The focus comes back to the row the menu hung from, or the goal when no note is left to add.
-    const lnBack = lnPut && await until(`document.activeElement?.matches(".dk-ln-add, .dk-ln-goal")`, 30);
-    rows.push(["Next up is not drawn until it has a goal or a note", lnHidden && lnThere, !lnHidden ? "an empty Next up stood in the rail" : !lnThere ? "a goal did not draw it" : "nothing at rest; drawn once it had a goal"]);
-    rows.push(["Next up takes a note from a row's menu, which a press elsewhere shuts, and the menu moves nothing", lnThere && lnOpen && lnShut && lnAway && topOpen === topShut && topOpen >= 0 && lnPut && lnBack && !(await q.ev(`!!document.querySelector("#toc select")`)),
-      !lnThere ? "no + Add a note row" : !lnOpen ? "its menu did not open on the note" : !lnShut ? "a second press did not shut it" : !lnAway ? "a press on a panel left it open" : topOpen !== topShut ? `the section under it at ${topOpen} open, ${topShut} shut` : !lnPut ? "the note did not land in the order" : !lnBack ? `the focus went to ${await q.ev(`document.activeElement?.tagName + "." + document.activeElement?.className`)}` : "the note is first in the order, the focus back on its row; what is under the menu stayed put"]);
-
     // 1.29.0 (#107): the same hover says what is left of the account, from
     // the freshest panel -- a reading from the other panel is news here too;
     // 1.30.0, and when the week's window resets.
@@ -3985,32 +3669,6 @@ async function panelRows(cdp, base, token) {
       loopSaid && !asked && notYet && reopened,
       !loopSaid ? "the agent's line never showed under the note" : asked ? "a shipped thread still offered works on notes no commit named" : !notYet ? `the agent's tick offered no not yet… (tick answered ${tk4.status})` :
         !loopField ? "not yet… opened no field" : !reopened ? "the note did not read reopened, with your words" : "said, shipped and not asked, ticked, reopened"]);
-
-    // 1.58, H2.1: a check the reader holds on a note. The agent reads only
-    // how many (`checks_held`), never the words; it may suggest three to a
-    // note and a fourth is refused; the row's mark says so.
-    const n6 = (await post(`/api/desks/${desk}/notes`, { text: "bench: held checks" })).note.id;
-    const held = await post(`/api/desks/${desk}/notes/${n6}/checks`, { text: "bench: the path shows beside Download" });
-    const agentRead = await (await fetch(`${base}/api/panes/${pa}/notes`, { headers: { authorization: `Bearer ${token}` } })).text();
-    const readN6 = (JSON.parse(agentRead).notes || []).find(n => n.id === n6) || {};
-    const sug = await (await agent(`notes/${n6}/suggest-check`, { texts: ["bench s1", "bench s2", "bench s3", "bench s4"], by: "bench-agent" })).json().catch(() => ({}));
-    const markSays = await until(`/^1 check/.test(document.querySelector('${row95(n6)} .dk-held')?.textContent || "")`, 40);
-    rows.push(["a check you hold shows on its note, and the agent reads only its count; a fourth suggestion is refused",
-      !!held.check && readN6.checks_held === 1 && !agentRead.includes("the path shows") && sug.suggested === 3 && sug.refused === 1 && markSays,
-      !held.check ? "the check was not held" : readN6.checks_held !== 1 ? `the agent read checks_held ${readN6.checks_held}` : agentRead.includes("the path shows") ? "the agent's read carries the check's words" :
-        sug.suggested !== 3 || sug.refused !== 1 ? `suggest answered ${JSON.stringify(sug)}` : !markSays ? "the row has no \"1 check\" mark" : "held, counted, suggestions capped"]);
-
-    // At check-it the row lists the check with ✓ and ✗; a ✗ opens not yet…
-    // with the check's words in it, and Enter reopens the note with them.
-    await agent(`notes/${n6}/tick`, { by: "bench-agent", commit: "5c2d3e4f" });
-    const listed = await until(`!!document.querySelector('.dk-note.done:has([data-n="${n6}"]) .dk-checks.inrow [data-a="check-fail"]')`, 40);
-    if (listed) await q.clickOn(`.dk-note.done:has([data-n="${n6}"]) [data-a="check-fail"]`);
-    const prefilled = listed && await until(`(document.activeElement?.matches?.('${row95(n6)} textarea.dk-note-over') && document.activeElement.value.startsWith("✗ bench: the path shows beside Download"))`, 20);
-    if (prefilled) { await q.type("only a tick showed"); await q.press("Enter", { raw: true }); }
-    const failed = prefilled && await until(`(document.querySelector('${row95(n6)}:not(.done) .dk-reply.mine')?.textContent || "").includes("✗ bench: the path shows beside Download")`, 40);
-    rows.push(["at check-it a held check has ✓ and ✗ on the row; ✗ reopens the note with that check's words",
-      listed && prefilled && failed,
-      !listed ? "the ticked row listed no check with ✗" : !prefilled ? "✗ opened no field with the check in it" : !failed ? "the note did not reopen with the check's words" : "listed, ✗, reopened with its words"]);
 
     // #110: decisions asked together are one card: a row each, the
     // recommended option marked; the card counts down as they are answered,
@@ -4407,28 +4065,6 @@ async function backPanelRows(cdp, base) {
     rows.push(["several in the back are one chip, and its list moves nothing", /^1:2:\d+$/.test(w1) && listed && still && onIt,
       !/^1:2:/.test(w1) ? `the head has ${w1} (chips:count:width)` : !listed ? "the chip opened no list of two" : !still ? "the head or the grid moved under the list" : !onIt ? "a row did not open its panel's drawer" : `one chip, ${w1.split(":")[2]} px, a list of two over the head`]);
 
-    // 1.69 (Round C): the desk at rest. ⌃⌥S folds both sides by the two
-    // attributes the sides' own keys set, and again puts them back as they
-    // were; at rest ⌃⌥⇧S lays the right side over the panels, whose box
-    // does not change, so no program is sent a new size.
-    const chord = shift => q.ev(`document.querySelector(".dk-grid").dispatchEvent(new KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, altKey: true, shiftKey: ${!!shift}, bubbles: true, cancelable: true })); 1`);
-    const sides = `(() => { const r = document.documentElement.dataset, e = document.querySelector("#rail"); return [r.side || "1", r.rail || "1", r.rest || "", getComputedStyle(e).display === "none" ? "gone" : getComputedStyle(e).position].join(":"); })()`;
-    const sides0 = await q.ev(sides), gridDocked = await q.ev(box(".dk-grid"));
-    await chord(false);
-    const rested = await until(`document.documentElement.dataset.rest === "1"`, 30);
-    const sides1 = await q.ev(sides), gridRest = await q.ev(box(".dk-grid"));
-    await chord(true);
-    const over = await until(`document.documentElement.dataset.rest === "over"`, 30);
-    const sides2 = await q.ev(sides), gridOver = await q.ev(box(".dk-grid"));
-    await chord(true);
-    const down = await until(`document.documentElement.dataset.rest === "1"`, 30);
-    await chord(false);
-    const woke = await until(`!document.documentElement.dataset.rest`, 30);
-    const sides3 = await q.ev(sides), gridBack = await q.ev(box(".dk-grid"));
-    rows.push(["Ctrl Alt S rests the desk, and again brings both sides back as they were", rested && sides1 === "0:0:1:gone" && woke && sides3 === sides0 && gridBack === gridDocked,
-      !rested ? `the chord did not rest the desk (${sides1})` : sides1 !== "0:0:1:gone" ? `at rest the sides are ${sides1} (side:rail:rest:rail's box)` : !woke ? "the chord did not wake it" : sides3 !== sides0 ? `back as ${sides3}, was ${sides0}` : gridBack !== gridDocked ? `the grid came back ${gridBack}, was ${gridDocked}` : `${sides0} → ${sides1} → ${sides3}`]);
-    rows.push(["at rest the right side comes over the panels, and the grid's box does not change", over && sides2 === "0:0:over:fixed" && gridOver === gridRest && down,
-      !over ? "Ctrl Alt Shift S did not bring it over" : sides2 !== "0:0:over:fixed" ? `over, the sides are ${sides2}` : gridOver !== gridRest ? `the grid went ${gridRest} → ${gridOver}` : !down ? "the same chord did not put it down" : `fixed over a grid still ${gridOver}`]);
     // Round D: ⌘K, `> note` and words adds the note, the palette's own way.
     const said = "rest bench says this";
     // By its button: with a panel focused, Ctrl K is the panel's program's.
@@ -4890,8 +4526,9 @@ async function placeRows(cdp, base, token) {
     await p.clickOn('#another [type="submit"]');
     const opened = await until(`!document.querySelector("#another") && /^\\/desk\\/\\d+$/.test(location.pathname) && location.pathname !== "/desk/${desk}"`, 80);
     made = (await desks()).find(x => x.name === "bench-sheet") || null;
-    const line = made ? await (await fetch(`${base}/api/desks/${made.id}/line`, { headers: H })).json().catch(() => ({})) : {};
-    const kept = JSON.stringify(line).includes("A project the bench made from the sheet");
+    // The goal is Home's to show (POST /goal, 1.79): read it there.
+    const home = made ? await (await fetch(`${base}/api/home`, { headers: H })).json().catch(() => ({})) : {};
+    const kept = JSON.stringify(home).includes("A project the bench made from the sheet");
     rows.push(["Start something new, a name and a sentence: its folder and desk are made, the sentence its goal, and the desk opens", opened && !!made && kept && (await p.ev("location.pathname")) === `/desk/${made.id}`,
       !opened ? `the page is on ${await p.ev("location.pathname")}${await p.ev(`document.querySelector("#another .an-err")?.textContent || ""`)}` : !made ? "no desk named bench-sheet" : !kept ? "the sentence was not kept" : "bench-sheet, its goal kept"]);
   } finally {
@@ -5006,7 +4643,7 @@ async function deskFolderRows(cdp, base, token, env, tmp) {
     const door = await until(`!!document.querySelector('${dirSel}')`);
     const left = await p.ev(`({ folders: !!document.querySelector("#browse-nav"), icon: !!document.querySelector('#rail-nav [data-pop="browse"]') })`);
     rows.push(["the sidebar has no Folders, and its rail no folder icon", !left.folders && !left.icon,
-      left.folders ? "#browse-nav is still in the sidebar" : left.icon ? "the rail still has the folder icon" : "Inbox, Desks, Widgets"]);
+      left.folders ? "#browse-nav is still in the sidebar" : left.icon ? "the rail still has the folder icon" : "Inbox and Desks"]);
     if (door) await p.clickOn(dirSel);
     const over = door && await until(`location.pathname.startsWith("/b/") && !!document.querySelector('${sub}')`);
     // 1.70 (head A): the view is the path's last part.
@@ -5038,10 +4675,10 @@ async function deskFolderRows(cdp, base, token, env, tmp) {
 
     // A layout saved before 1.56, naming Folders shown and hidden.
     const laid = await p.ev(`fetch("/api/layout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ left: ["folders", "inbox", "desks", "widgets"], right: [], hidden: ["folders"] }) }).then(r => r.json())`);
-    rows.push(["a layout saved with Folders keeps the rest without it", !!laid && laid.left.join(" ") === "inbox desks widgets" && !laid.hidden.includes("folders"),
+    rows.push(["a layout saved with Folders and Widgets keeps the rest without them", !!laid && laid.left.join(" ") === "inbox desks" && !laid.hidden.includes("folders"),
       `the daemon kept "${laid ? laid.left.join(" ") : "nothing"}"`]);
   } finally {
-    await post("/api/layout", { left: ["inbox", "desks", "widgets"], right: [], hidden: [] }, TK).catch(() => {});
+    await post("/api/layout", { left: ["inbox", "desks"], right: [], hidden: [] }, TK).catch(() => {});
     await post(`/api/desks/${desk}/delete`).catch(() => {});
     await post(`/api/browse/${rid}/close`, {}, TK).catch(() => {});
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
@@ -5080,7 +4717,7 @@ async function viewRows(cdp, base, token, env, tmp) {
   const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
   const untilAsync = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(100); } return null; };
   // 1.70 (head A, plan 94e0a0f735): the views are the first rows of the
-  // path's desk part, Panels, Folder and each board; Page is in ⋯. The
+  // path's desk part, Panels, Folder and each board. The
   // view up is the path's last part.
   const { menuViews, viaMenu } = viewMenu(p, until);
   const headAt = `[...document.querySelectorAll(".dk-head .dk-path, .dk-head .dk-oy, .dk-head .dk-keys, .dk-head .dk-plus, .dk-head .dk-menu")].map(e => Math.round(e.getBoundingClientRect().left)).join(",")`;
@@ -5229,7 +4866,6 @@ async function viewRows(cdp, base, token, env, tmp) {
     const opened = card && await until(`!!document.querySelector('.dk-view .bd-frame[data-id="a"]') && !document.querySelector(".dk-head .dk-sw-tip")`);
     rows.push(["a board an agent made gets a card under the desk's name once, naming its panel, and Open opens it", !!opened && cardSays.includes("Claude in panel"),
       agentMade !== 201 ? `the write answered ${agentMade}` : !card ? `no card under the desk's name: "${cardSays}"` : !cardSays.includes("Claude in panel") ? `the card says "${cardSays}"` : !opened ? "Open did not open the board, or the card stayed" : `"${cardSays}"`]);
-    const swPage = await (async () => { await viaMenu("Page"); await until(`!!document.querySelector(".dk-view .pg")`); return p.ev(swAt); })();
 
     // Folder: the desk's own folder over the desk, a panel docked beside it.
     await viaMenu("Folder");
@@ -5240,9 +4876,9 @@ async function viewRows(cdp, base, token, env, tmp) {
     const swFolder = folder && await p.ev(swAt);
     rows.push(["Folder keeps the desk's head where the desk has it, the path ending Folder, and the page's bar steps aside", !!kept && kept.head && kept.bar === "none" && kept.name === deskName,
       !kept ? "no folder" : !kept.head ? "the path over the folder does not end Folder" : kept.bar !== "none" ? `the page's bar is ${kept.bar}` : `the name is at ${kept.name}, on the desk at ${deskName}`]);
-    // One width, one place, in all four views (audit F9: + tab went in Folder).
-    const swAll = [swPanels, swBoard, swPage, swFolder];
-    rows.push(["the desk's part of the path stands in one place, at one width, on the panels, a board, the page and the folder", !!swPanels && swAll.every(w => w === swPanels), swAll.join(" · ")]);
+    // One width, one place, in all three views (audit F9: + tab went in Folder).
+    const swAll = [swPanels, swBoard, swFolder];
+    rows.push(["the desk's part of the path stands in one place, at one width, on the panels, a board and the folder", !!swPanels && swAll.every(w => w === swPanels), swAll.join(" · ")]);
     rows.push(["Folder reads the desk's folder with a panel docked below it, as wide as the folder", folder && !!below && below.under && below.wide,
       !folder ? `the page is on ${await p.ev("location.pathname")}, docked: ${await p.ev(dockedIn("#doc > .dk-fdock .dk-dock-b"))}` : !below ? "no dock box" : !below.under ? "the dock is not under the folder" : "the dock is narrower than the folder"]);
 
@@ -5291,8 +4927,7 @@ async function viewRows(cdp, base, token, env, tmp) {
 
 /** The desk's views, as the path's desk part lists them (1.70, head A):
  *  its rows before the first rule, the one on screen as "Panels ✓", a board
- *  as "Board · home"; and one of them pressed. Page is not a view of that
- *  menu but the desk ⋯'s Public page…. */
+ *  as "Board · home"; and one of them pressed. */
 function viewMenu(p, until) {
   const part = "#doc .dk-head .dk-pp-d";
   const shut = async () => { await p.press("Escape"); await until(`!!document.querySelector("#ctx")?.hidden`, 20); };
@@ -5304,195 +4939,11 @@ function viewMenu(p, until) {
       return v;
     },
     viaMenu: async label => {
-      if (label === "Page") { await p.menuPick("#doc .dk-head [data-desk-menu]", /^Public page…$/); return; }
       await p.menuPick(part, new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
     },
   };
 }
 
-/** What reached the stand-in wall, in order: method, path, and whether it
- *  came signed (`x-snyvi-from`, `x-snyvi-auth`), as the real one checks. */
-const wallSeen = [];
-
-/** A full wall, twelve pages (Home shows twelve), on a port of its own, shaped as wall/src/render.ts's
- *  `card` and index.ts's heart answer. Nothing is checked here: the Worker's
- *  own test (wall/test/wall.test.mjs) does that against the daemon's vectors. */
-function fakeWall() {
-  const page = { slug: "breeds-of-dogs", title: "Breeds of dogs", lede: "A field guide, one breed a chapter.", kind: "Book", tone: "book", stage: "drafting",
-    accent: "teal", wash: "#2a9d8f", logo: "", cover: "", checked_at: 1, moment: { id: 4, title: "Chapter 4 accepted", at: Math.floor(Date.now() / 1000) - 3600, file: "" } };
-  let hearts = 3, on = false;
-  const s = createServer((req, res) => {
-    req.resume();
-    req.on("end", () => {
-      wallSeen.push({ method: req.method, path: req.url, signed: !!req.headers["x-snyvi-from"] && !!req.headers["x-snyvi-auth"] });
-      const json = (code, v) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(v));
-      const more = Array.from({ length: 11 }, (_, i) => ({ ...page, slug: `page-${i + 2}`, title: `Page ${i + 2}`, accent: "violet", wash: "", hearts: i, moment: i % 2 ? null : page.moment }));
-      if (req.method === "GET" && req.url === "/wall.json") return json(200, { v: 1, at: Math.floor(Date.now() / 1000), pages: [{ ...page, hearts }, ...more] });
-      if (req.method === "POST" && req.url === `/pages/${page.slug}/hearts`) { on = !on; hearts += on ? 1 : -1; return json(200, { on, hearts }); }
-      json(404, { error: "not on this wall" });
-    });
-  });
-  return new Promise(ok => s.listen(0, "127.0.0.1", () => { s.unref(); ok({ url: `http://127.0.0.1:${s.address().port}` }); }));
-}
-
-/** 1.59 (plan 48ca2d5b9e): a desk's page. Page stands in the switcher after
- *  Folder; pressed, it is a draft from the desk's own README with the chip
- *  that says so, and nothing is kept until Make it your page. Publish waits
- *  for who sees it. A field is edited where it stands, a moment shows on the
- *  page, and an agent's offer_post is one card in the grid's corner that
- *  moves no panel; Not now is final, through a reload and a second offer. */
-async function pageRows(cdp, base, token, env, tmp) {
-  const rows = [];
-  const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
-  const H = { "x-snyvi-capability": cap, "content-type": "application/json" };
-  const TK = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  const post = async (path, body = {}, h = H) => (await fetch(base + path, { method: "POST", headers: h, body: JSON.stringify(body) })).json().catch(() => ({}));
-  const dir = join(tmp, "page-159");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "README.md"), "# Breeds of dogs\n\nA field guide, one breed a chapter, written with a Claude beside it.\n");
-  const rid = execFileSync(BIN, ["browse", dir, "--no-open"], { env, cwd: tmp, encoding: "utf8" }).trim().split("\n").pop().match(/\/b\/([^/?#]+)/)[1];
-  const made = await post("/api/desks", { root: rid, path: "" }), desk = made.desk ? made.desk.id : made.id;
-  const sleepBin = execFileSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).trim();
-  const pa = (await post(`/api/desks/${desk}/panes`)).pane.id, pb = (await post(`/api/desks/${desk}/panes`)).pane.id;
-  for (const pane of [pa, pb]) await post(`/api/panes/${pane}/start`, { cmd: `while :; do ${sleepBin} 1; done` });
-  const read = async (q = "") => (await (await fetch(`${base}/api/desks/${desk}/page${q}`, { headers: H })).json().catch(() => ({}))) || {};
-  const offer = async () => { const r = await fetch(`${base}/api/panes/${pa}/post`, { method: "POST", headers: TK, body: JSON.stringify({ title: "Chapter 5 is drafted", text: "The terriers, all eleven.", about: "chapter-5", by: "claude" }) }); return { status: r.status, said: ((await r.json().catch(() => ({}))).said) || "" }; };
-  const { targetId, sessionId } = await tab(cdp);
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${prelude})()` }, sessionId);
-  const p = new Driver(cdp, sessionId);
-  const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
-  const untilAsync = async (fn, tries = 40) => { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(100); } return null; };
-  const { menuViews, viaMenu } = viewMenu(p, until);
-  const panes = `[...document.querySelectorAll(".dk-grid > .pn")].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(","); }).join(" ")`;
-  try {
-    await p.goto(`${base}/desk/${desk}#cap=${cap}`);
-    await until(`document.querySelectorAll(".dk-grid > .pn").length === 2`);
-    // 1.70 (head A): the public page is the desk ⋯'s, not one of its views.
-    const sw = await menuViews(), dots = await p.menuPick(".dk-head [data-desk-menu]");
-    if (dots) await p.press("Escape");
-    rows.push(["Page is the desk ⋯'s Public page…, not one of the views", sw === "Panels ✓ | Folder" && !!dots && dots.includes("Public page…"), `views "${sw}", ⋯ ${dots ? (dots.includes("Public page…") ? "has" : "lacks") : "did not open"} Public page…`]);
-
-    // P3: the first time, it shows what a page is beside a made-up example,
-    // marked as one, and Make mine → goes on to the desk's own draft.
-    await viaMenu("Page");
-    const hi = await until(`!!document.querySelector(".dk-view .pg-hi [data-pg-mine]") && document.querySelector(".dk-view .pg-hi-tag")?.textContent === "Example" && !!document.querySelector(".dk-view .pg-hi-ex .pg-sheet[inert]")`);
-    rows.push(["the first Page shows what a page is beside an inert example, marked Example, with Make mine →", hi, hi ? "three points, Tidepool, Make mine →" : "no introduction, or the example is not marked and inert"]);
-    if (hi) await p.clickOn(".dk-view .pg-hi [data-pg-mine]");
-    const open = await until(`!!document.querySelector(".dk-view .pg .pt-title") && !!document.querySelector(".dk-view .pg-intro") && !!document.querySelector(".dk-view .dk-dock-b > .pn")`);
-    const drafted = open && await p.ev(`({ title: document.querySelector(".pt-title").textContent, chip: document.querySelector('.pt-claim .pg-chip[data-redraft="title"]')?.textContent || "" })`);
-    const none = (await read()).page == null;
-    rows.push(["Make mine → gives a draft from the desk's README, its chip says so, and nothing is kept yet", !!drafted && drafted.title === "Breeds of dogs" && drafted.chip === "from README" && none,
-      !open ? "no page over the grid, or no panel beside it" : !none ? "a page was kept before the press" : `title "${drafted.title}", chip "${drafted.chip}"`]);
-
-    if (open) await p.ev(`document.querySelector(".pg-intro [data-start]").click(); 1`);
-    const kept = open && await untilAsync(async () => { const r = await read(); return r.page && r.page.title === "Breeds of dogs" ? r : null; });
-    const side = kept && await until(`!!document.querySelector('.pg-side [data-who="off"][aria-pressed="true"]')`) &&
-      await p.ev(`({ disabled: document.querySelector(".pg-press[data-publish]")?.disabled, said: document.querySelector(".pg-said")?.textContent || "" })`);
-    rows.push(["Make it your page keeps it, Off, with Publish waiting for who sees it", !!side && side.disabled === true && /Choose who sees it/.test(side.said),
-      !kept ? `the daemon has ${JSON.stringify((await read()).page)}` : !side ? "the side has no Who sees it, set to Off" : `Publish ${side.disabled ? "disabled" : "pressable"}, the row says "${side.said}"`]);
-
-    const renamed = "Breeds of dogs, a field guide";
-    if (kept) await p.ev(`(() => { const t = document.querySelector(".pt-title"); t.focus(); t.textContent = ${JSON.stringify(renamed)}; t.blur(); return 1; })()`);
-    const edited = kept && await untilAsync(async () => { const r = await read(); return r.page && r.page.title === renamed ? r : null; });
-    const chipGone = edited && await until(`document.querySelector(".pt-title")?.textContent === ${JSON.stringify(renamed)} && !document.querySelector('.pt-claim .pg-chip[data-redraft="title"]')`);
-    rows.push(["a field edited where it stands is kept, and is the builder's own: its chip goes", !!edited && chipGone,
-      !edited ? `the daemon kept "${((await read()).page || {}).title}"` : !chipGone ? "the drafted chip is still on the title" : `"${renamed}", no chip`]);
-
-    if (kept) await p.ev(`(() => { document.querySelector('[data-fold="moment"]').open = true; const f = document.querySelector(".pg-moment"); f.title.value = "Chapter 4 accepted"; f.body.value = "Working dogs, done."; f.requestSubmit(); return 1; })()`);
-    const moment = kept && await until(`[...document.querySelectorAll(".pg-sheet .pt-tl li h4")].some(b => b.firstChild?.textContent.trim() === "Chapter 4 accepted")`);
-    rows.push(["a moment kept shows on the page", !!moment, moment ? "Chapter 4 accepted is on it" : `moments: ${JSON.stringify(((await read()).moments || []).map(m => m.title))}`]);
-
-    await p.menuPick(".dk-head .dk-pp-d", /^Panels$/);
-    const back = await until(`!document.querySelector(".dk-view") && document.querySelectorAll(".dk-grid > .pn").length === 2`);
-    await sleep(300);
-    const before = await p.ev(panes);
-    const first = await offer();
-    const card = back && first.status === 201 && await until(`!!document.querySelector(".dk-grid > .pg-card [data-pgcard]")`);
-    const after = await p.ev(panes), says = card ? await p.ev(`document.querySelector(".pg-card-h")?.textContent || ""`) : "";
-    rows.push(["an agent's offer_post is one card in the grid's corner, and no panel moves", !!card && before === after && /Chapter 5 is drafted/.test(says),
-      !back ? "the page did not close" : first.status !== 201 ? `offer_post answered ${first.status}: "${first.said}"` : !card ? "no card came" : before !== after ? `the panels moved: ${before} → ${after}` : `the card says "${says}"`]);
-
-    if (card) await p.ev(`document.querySelector('.pg-card [data-pgcard="notnow"]').click(); 1`);
-    const gone = card && await until(`!document.querySelector(".pg-card")`);
-    const again = gone && await offer();
-    if (gone) { await p.reload(); await until(`document.querySelectorAll(".dk-grid > .pn").length === 2`); await sleep(500); }
-    const stays = gone && !(await p.ev(`!!document.querySelector(".pg-card")`)) && ((await read("?offers=1")).offers || []).length === 0;
-    rows.push(["Not now is final: gone, not back after a reload, and the same offer again is told so", !!stays && /answered/.test(again.said),
-      !gone ? "the card stayed" : !stays ? "the card came back" : `the second offer was told "${again.said}"`]);
-  } finally {
-    for (const pane of [pa, pb]) await post(`/api/panes/${pane}/stop`).catch(() => {});
-    await post(`/api/desks/${desk}/delete`).catch(() => {});
-    await post(`/api/browse/${rid}/close`, {}, TK).catch(() => {});
-    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
-  }
-  return rows;
-}
-
-/** 1.59: Home's "What people are building". The section holds its place
- *  while the chunk and the wall load, so the cards fill in and nothing
- *  after them moves; the window itself fetches nothing off this machine;
- *  a heart goes through the daemon, signed, and the count follows. */
-async function wallRows(cdp, base) {
-  const rows = [];
-  const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
-  const { targetId, sessionId } = await tab(cdp);
-  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${prelude})()` }, sessionId);
-  const p = new Driver(cdp, sessionId);
-  const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
-  const W = `.hm [data-w="wall"]`;
-  // What could move: the section's own height, Home's foot under the grid,
-  // and the side column, which is under the main one at 1000 px.
-  const box = `(() => { const s = document.querySelector('${W}'), y = sel => Math.round(document.querySelector(sel)?.getBoundingClientRect().top ?? -1); return s ? { h: Math.round(s.getBoundingClientRect().height), foot: y(".hm-foot"), side: y(".hm-side") } : null; })()`;
-  const same = (a, b) => !!a && !!b && a.h === b.h && a.foot === b.foot && a.side === b.side;
-  const says = (a, b) => `${a.h} px, foot at ${a.foot}, side at ${a.side} before the cards; ${b.h} px, ${b.foot}, ${b.side} after`;
-  try {
-    // The section as it stands before its chunk arrives: held back here.
-    await cdp.send("Network.enable", {}, sessionId);
-    await cdp.send("Network.setBlockedURLs", { urls: ["*/assets/wall.js*"] }, sessionId);
-    await p.goto(`${base}/#cap=${cap}`);
-    const slot = await until(`!!document.querySelector('${W} [data-wall]')`);
-    await sleep(300);
-    const held = await p.ev(box);
-    await p.width(1000);
-    const heldNarrow = await p.ev(box);
-    await p.wide();
-    await cdp.send("Network.setBlockedURLs", { urls: [] }, sessionId);
-    await p.reload();
-    const filled = await until(`!!document.querySelector('${W} .wl-card')`);
-    await sleep(300);
-    const after = await p.ev(box);
-    await p.width(1000);
-    const afterNarrow = await p.ev(box);
-    await p.wide();
-    rows.push(["the wall fills in place on Home: the section keeps its height, and the foot does not move", slot && filled && same(held, after),
-      !slot ? "no wall section on Home" : !filled ? "no card came" : says(held, after)]);
-    rows.push(["at 1000 px, one column, the side under it does not move either", slot && filled && same(heldNarrow, afterNarrow),
-      !slot || !filled ? "no wall, or no card" : says(heldNarrow, afterNarrow)]);
-
-    // Twelve cards are one row, which scrolls sideways inside the section.
-    const row = filled && await p.ev(`(() => { const cs = [...document.querySelectorAll('${W} .wl-card')], box = document.querySelector('${W} .wl-cards'), tops = new Set(cs.map(c => Math.round(c.getBoundingClientRect().top))), hs = new Set(cs.map(c => Math.round(c.getBoundingClientRect().height)));
-      return { n: cs.length, tops: tops.size, hs: [...hs].join(","), scrolls: box.scrollWidth > box.clientWidth, page: document.documentElement.scrollWidth <= document.documentElement.clientWidth }; })()`);
-    rows.push(["twelve cards are one row of one height that scrolls sideways, and the page itself does not", !!row && row.n === 12 && row.tops === 1 && !row.hs.includes(",") && row.scrolls && row.page,
-      row ? `${row.n} cards on ${row.tops} row(s), heights ${row.hs}, ${row.scrolls ? "scrolls" : "does not scroll"} sideways, the page ${row.page ? "does not" : "does"}` : "no card"]);
-    const card = filled && await p.ev(`(() => { const c = document.querySelector('${W} .wl-card'); return { t: c.querySelector(".wl-t b")?.textContent, m: c.querySelector(".wl-m span")?.textContent, h: c.querySelector(".wl-heart")?.textContent.trim() }; })()`);
-    rows.push(["a card says the page, its newest moment and its hearts", !!card && card.t === "Breeds of dogs" && card.m === "Chapter 4 accepted" && card.h === "♥ 3",
-      card ? `"${card.t}", "${card.m}", "${card.h}"` : "no card"]);
-
-    const off = await p.ev(`performance.getEntriesByType("resource").map(e => e.name).filter(u => !u.startsWith(location.origin))`);
-    rows.push(["the window fetches nothing off this machine: the wall comes through the daemon", filled && off.length === 0, off.length ? off.slice(0, 3).join(", ") : "every request was to the daemon"]);
-
-    const n0 = wallSeen.length;
-    if (filled) await p.ev(`document.querySelector('${W} .wl-heart').click(); 1`);
-    const on = filled && await until(`document.querySelector('${W} .wl-heart')?.getAttribute("aria-pressed") === "true"`);
-    const sent = wallSeen.slice(n0).find(r => r.method === "POST" && r.path === "/pages/breeds-of-dogs/hearts");
-    const shown = on && await p.ev(`document.querySelector('${W} .wl-heart').textContent.trim()`);
-    rows.push(["a heart goes to the wall through the daemon, signed, and the count follows", !!on && !!sent && sent.signed && shown === "♥ 4",
-      !on ? `the heart did not take; the card says "${await p.ev(`document.querySelector('${W} .wl-said')?.textContent || ""`)}"` : !sent ? "nothing reached the wall" : !sent.signed ? "it reached the wall unsigned" : `the heart says "${shown}"`]);
-  } finally {
-    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
-  }
-  return rows;
-}
 async function senderRows(cdp, base, token) {
   const rows = [];
   const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
@@ -6266,8 +5717,8 @@ async function startRows(p, url, arrive, base) {
   rows.push(["a menu's danger row reads after about.js has loaded", !!danger && danger.fg !== danger.bg && !/^rgb\(/.test(danger.bg),
     !danger ? "no danger row in a document's menu" : danger.fg === danger.bg || /^rgb\(/.test(danger.bg) ? `"${danger.label}" is ${danger.fg} on ${danger.bg}` : `"${danger.label}" in ${danger.fg}, on no fill`]);
 
-  // snyvi's own aside: said once, when two are waiting, and never over an
-  // agent's that is still unread. It rises in the corner (ui/corner.js).
+  // snyvi's own aside: said once, when two are waiting. It rises in the
+  // corner (ui/corner.js).
   // From the page, as corner.js asks it: a reader's action needs our Origin.
   await p.ev(`fetch("/api/lately/seen", { method: "POST" }).then(r => r.status)`);
   await p.ev(`Object.keys(localStorage).filter(k => k.startsWith("snyvi.seen.") || k.startsWith("snyvi.own.")).forEach(k => localStorage.removeItem(k)); 1`);

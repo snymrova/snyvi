@@ -20,7 +20,7 @@ snyvi gives each project a desk: its agents side by side in real shells, everyth
 
 ## Positioning
 
-The agents work where you can see them, and what they write lands where you can read it, on your machine. One static binary on 127.0.0.1, no account, and nothing leaves your machine unless you press. A document goes sealed to a paired friend. A page goes to the wall, in the clear, signed by you, and you can take it down. What others say comes back to you as words you read; it never reaches an agent unless you make it a note (docs/WALL.md).
+The agents work where you can see them, and what they write lands where you can read it, on your machine. One static binary on 127.0.0.1, no account, and nothing leaves your machine unless you press. A document goes sealed to a paired friend. What a friend sends comes back to you as words you read; it never reaches an agent unless you make it a note.
 
 ## Operating Context
 
@@ -28,7 +28,7 @@ Installed by brew, winget, scoop, a curl one-liner, .deb or `cargo install snyvi
 
 ## Capabilities and Constraints
 
-Desks with up to four panels; documents (Markdown with Mermaid, HTML, images, diffs) versioned and searchable (⌘K); desk notes agents read and tick; Home showing where each desk was left; a friend's snyvi (pairing, Send to…); widgets; 8 themes × 8 accents. Free, MIT, no paid tier. mrova.rocks/snyvi stays as the maker's page; snyvi.com is the product's home beside it.
+Desks with up to four panels; documents (Markdown with Mermaid, HTML, images, diffs) versioned and searchable (⌘K); desk notes agents read and tick; Home showing where each desk was left; a friend's snyvi (pairing, Send to…); a desk's gallery; 8 themes × 8 accents. Free, MIT, no paid tier. mrova.rocks/snyvi stays as the maker's page; snyvi.com is the product's home beside it.
 
 ## Brand Commitments
 

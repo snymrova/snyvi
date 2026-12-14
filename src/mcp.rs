@@ -1,5 +1,5 @@
-//! A stdio MCP server exposing send_document, send_aside for the rare line
-//! beside the work, and -- only to an agent running in a desk's pane --
+//! A stdio MCP server exposing send_document, and -- only to an agent running
+//! in a desk's pane --
 //! read_desk_notes, which reads that desk's list, mark_desk_note, saying how
 //! far the agent has got with a line, tick_desk_note, marking a line done,
 //! suggest_desk_note, offering one for the reader to keep, offer_document, asking that one go to a friend,
@@ -17,26 +17,17 @@ use std::io::{self, BufRead, Write};
 
 mod board;
 mod cards;
-mod checks;
 mod desk;
-mod line;
+mod gallery;
 mod merged;
 mod org;
-mod page;
 mod threads;
-mod widgets;
 
-const TOOL_DESCRIPTION: &str = "Send a finished document to snyvi for the user to read: a plan, report or review, or a file they ask to see. \
-`path` for a file on disk, `content` for text that is not one. Markdown for prose; Mermaid blocks are drawn \
-as diagrams. A mockup or chart is one self-contained HTML file: it makes no network requests, so inline its \
-assets. A picture, video, audio or PDF goes by `path`, and Markdown sent by `path` shows the pictures and \
-clips beside it. The result says how to tell the user where it is.";
-
-const ASIDE_DESCRIPTION: &str = "Leave the user a short personal aside in snyvi, as a friend working beside them would: a hard part landed, a \
-worry turned out fine, it is late and the rest keeps. Ground it in something that happened here (a note, a \
-commit, a test) or do not send it. Rarely: a few in a long session, never a status update, a summary or \
-advice. One or two plain sentences, at most 280 characters, no emoji. Do not mention it in your reply. If \
-snyvi answers that asides are off, send no more.";
+const TOOL_DESCRIPTION: &str = "Send a finished document to snyvi for the user to read: a plan, report or review, a file they ask to see, \
+or, rarely, a few sentences of your own that a moment here earned. `path` for a file, `content` for text. \
+Markdown for prose; Mermaid blocks are drawn as diagrams. A mockup or chart is one self-contained HTML file, \
+no network requests. A picture, video, audio or PDF goes by `path`, and so does Markdown whose pictures and \
+clips sit beside it. The result says how to tell the user where it is.";
 
 const TICK_DESCRIPTION: &str = "Tick one of the user's desk notes as done, by `id`, or several by `ids` when the same work finished each. \
 Tick when the work is finished and you have checked it; do not wait for the merge. Never for work that is \
@@ -79,7 +70,7 @@ grow.md; you never post.";
 /// it was the last clause of `suggest_desk_note`'s -- Claude picks a tool by
 /// its name, and "every morning" found cron, `/loop` or `/schedule` first.
 const ROUTINE_DESCRIPTION: &str = "Make or update a routine: a command of this project snyvi runs on its own, at the hours in \
-`when` or when its watch sees something. Use it whenever the user wants work on a schedule; cron, /loop and \
+`when`. Use it whenever the user wants work on a schedule; cron, /loop and \
 /schedule end with your session. Write the command, try it once here, then call this with what the user asked \
 and what your try did. The same command updates its routine, never a second. Nothing runs until the user \
 presses Start. The skill's routine.md is the recipe.";
@@ -101,10 +92,10 @@ the task changes; not on every turn. It shows in the panel's head and on the des
 rename it. It lasts as long as this conversation. An empty name gives the panel back to its program's title.";
 
 /// What the server tells every agent that connects: what snyvi is, and the
-/// two tools every agent has. No word of a panel (a test holds it to that).
-const INSTRUCTIONS: &str = "snyvi is where the user builds, releases and grows their projects with agents. \
-What they should read goes to snyvi with send_document; say where it went the way the result says. A word \
-of your own (send_aside) is earned by a moment, not a step; with nothing to cite, say nothing.";
+/// tool every agent has. No word of a panel (a test holds it to that).
+const INSTRUCTIONS: &str =
+    "snyvi is where the user builds, releases and grows their projects with agents. \
+What they should read goes to snyvi with send_document; say where it went the way the result says.";
 
 /// And, outside a panel only (1.66.2): where the rest is. A panel's own
 /// instructions end on the same address, and the two together would pass
@@ -125,8 +116,8 @@ project (snyvi send -p, snyvi note suggest --desk): snyvi://skill/SKILL.md.";
 /// in words. The phrases the tests pin are each from a bug: keep them.
 const PANEL_INSTRUCTIONS: &str = "You are in a panel of this project's desk. They decide; you do the rest \
 and show it.\n\n\
-Always. Before you change the project, send the plan as a document and wait for their yes. A suggest, \
-offer or propose_widget call is itself the asking: make it, with no plan before it. Taking on a task: name_panel, \
+Always. Before you change the project, send the plan as a document and wait for their yes. A suggest \
+or offer call is itself the asking: make it, with no plan before it. Taking on a task: name_panel, \
 then start_thread. When a stretch ends, leave_off says the next step. The desk brief is context, not a \
 request. Unsure where the work is, or what was decided: read_desk.\n\n\
 Build. Desk notes are the user's. Never act on a note unasked. Set on one: mark it read, send the plan with \
@@ -138,9 +129,9 @@ they can do: a merge, a key, a \
 payment, a command that is theirs to run (as run, never as text to type). Asking them to try a change goes in \
 your reply. A decision you are stuck on goes with ask (several at once as its questions), or your question \
 tool when they are at this panel; answered in talk, settle with what they said.\n\n\
-Get users. After a ship: suggest the launch (what: launch), offer a post for the page (what: post), each post drafted as a \
+Get users. After a ship: suggest the launch (what: launch); each post in it is drafted as a \
 document by the skill's grow.md; you never post.\n\n\
-Only when asked. A figure kept in view: read_desk's widgets, then set_widget or propose_widget; never unasked. Work \
+Only when asked. A figure kept in view is a number on the organization's dashboard; never unasked. Work \
 on a schedule is a routine: offer it (what: routine), never cron, /loop or /schedule.\n\n\
 Each tool says when; the skill says how. Its files are this server's resources too: snyvi://skill/SKILL.md.";
 
@@ -164,13 +155,15 @@ struct Session {
 /// A tool's handler: the arguments in, the `result` of `tools/call` out.
 type Tool = fn(&Session, &Value) -> Value;
 
-/// Every tool `tools/call` answers, by name. `send_note` is the name
-/// `send_aside` had through 1.4.0: a session that started before an upgrade
-/// still has it from `tools/list`.
+/// Every tool `tools/call` answers, by name. `send_aside` (and `send_note`,
+/// its name through 1.4.0), `page_draft`, `offer_post` and the widget tools
+/// went in 1.79: a
+/// session that started before the update still has them from `tools/list`,
+/// and is told in words (`merged::AWAY`).
 const TOOLS: &[(&str, Tool)] = &[
     ("send_document", Session::send_document),
-    ("send_aside", Session::send_aside),
-    ("send_note", Session::send_aside),
+    ("send_aside", Session::aside_gone),
+    ("send_note", Session::aside_gone),
     ("read_desk_notes", Session::read_desk_notes),
     // 1.65: the desk past its notes -- threads, panels, folder, decisions.
     ("read_desk", Session::read_desk_all),
@@ -179,9 +172,6 @@ const TOOLS: &[(&str, Tool)] = &[
     ("suggest_desk_note", Session::suggest_desk_note),
     // 1.61: a launch by its own name, where it was `suggest_desk_note`'s `lines`.
     ("suggest_launch", Session::suggest_launch),
-    ("suggest_check", Session::suggest_check),
-    // 1.67: the next note of the desk's line, claimed for this panel.
-    ("next_work", Session::next_work),
     // 1.58: a board in the desk's folder, and where the reader is (`board`).
     ("board_read", Session::board_read_or_look),
     ("frame_write", Session::frame_write),
@@ -196,10 +186,9 @@ const TOOLS: &[(&str, Tool)] = &[
     ("name_panel", Session::name_panel),
     ("offer_document", Session::offer_document),
     ("offer_line", Session::offer_line),
-    // 1.59: a card for the desk's page; the user publishes (`page`).
-    ("offer_post", Session::offer_post),
-    // 1.62: the page's words, when the user asked Claude to build it.
-    ("page_draft", Session::page_draft),
+    // 1.59-1.78: the desk's page, gone in 1.79 (`page_gone`).
+    ("offer_post", Session::page_gone),
+    ("page_draft", Session::page_gone),
     ("start_thread", Session::start_thread),
     ("move_thread", Session::move_thread),
     ("ask", Session::ask),
@@ -210,9 +199,10 @@ const TOOLS: &[(&str, Tool)] = &[
     ("remove_card", Session::remove_card),
     ("suggest_panel", Session::suggest_panel),
     ("suggest_desk", Session::suggest_desk),
-    ("read_widgets", Session::read_widgets),
-    ("set_widget", Session::set_widget),
-    ("propose_widget", Session::propose_widget),
+    // Widgets, through 1.78: gone in 1.79 (`widget_gone`).
+    ("read_widgets", Session::widget_gone),
+    ("set_widget", Session::widget_gone),
+    ("propose_widget", Session::widget_gone),
     ("add_to_gallery", Session::add_to_gallery),
     ("show_card", Session::card),
     ("clear_card", Session::clear_card),
@@ -290,12 +280,12 @@ pub fn run(paths: Paths) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What `tools/list` offers: the two any agent has, and in a panel the
+/// What `tools/list` offers: the one any agent has, and in a panel the
 /// desk's. `offer_document` only for a reader with a friend to offer to --
 /// an agent shown a tool it can never use tries it -- and when the daemon
 /// did not say (`None`), as before.
 fn tools(panel: bool, friends: Option<bool>) -> Vec<Value> {
-    let mut tools = vec![tool_spec(), aside_spec()];
+    let mut tools = vec![tool_spec()];
     if panel {
         // 1.67: the merged tools first, then the rest that stand alone; a
         // name a merged tool took in is not listed (`merged::AWAY`).
@@ -305,10 +295,8 @@ fn tools(panel: bool, friends: Option<bool>) -> Vec<Value> {
         let rest = [leave_off_spec(), name_spec()]
             .into_iter()
             .chain(threads::specs())
-            .chain(widgets::specs())
-            .chain(line::specs())
+            .chain(gallery::specs())
             .chain(board::specs())
-            .chain(page::specs())
             .filter(|t| !taken(t))
             .filter(|t| !merged::AWAY.iter().any(|n| t["name"] == *n));
         tools.extend(rest);
@@ -562,19 +550,6 @@ impl Session {
         }
     }
 
-    fn send_aside(&self, args: &Value) -> Value {
-        match call_aside(
-            &self.paths,
-            args,
-            self.cwd.as_deref(),
-            self.sender.as_deref(),
-            self.pane.as_deref(),
-        ) {
-            Ok(()) => said("Left in snyvi. No need to mention it to the user.", false),
-            Err(e) => said(format!("snyvi could not take the aside: {e}"), true),
-        }
-    }
-
     fn read_desk_notes(&self, _args: &Value) -> Value {
         match self
             .pane
@@ -691,6 +666,8 @@ impl Session {
                 let w = t.get("words").and_then(Value::as_str).unwrap_or_default();
                 parts.push(format!("{e} {w}").trim().to_string());
             }
+            // An older session's watch is passed on, for the daemon to say
+            // in words that a routine no longer wakes on one (1.79).
             if !arg(args, "watch").trim().is_empty() {
                 parts.push("on watch".into());
             }
@@ -702,7 +679,6 @@ impl Session {
             "asked": arg(args, "asked"),
             "tried": arg(args, "tried"),
             "waits": args.get("waits").cloned().unwrap_or(json!([])),
-            "shape": arg(args, "shape"),
             "model": arg(args, "model"),
             "effort": arg(args, "effort"),
             "by": self.by(),
@@ -805,10 +781,9 @@ impl Session {
     fn offer_document(&self, args: &Value) -> Value {
         let to = arg(args, "to");
         let id = arg(args, "id");
-        let review = args.get("review").and_then(Value::as_bool).unwrap_or(false);
         match self.pane.as_deref() {
             None => said("This session is not running in a snyvi desk, so there is no one to offer to.", true),
-            Some(p) => match client::offer_document(&self.paths, p, &to, &id, review, self.by()) {
+            Some(p) => match client::offer_document(&self.paths, p, &to, &id, self.by()) {
                 Ok(v) => said(
                     format!(
                         "Offered \"{}\" to {}; the user decides whether it goes. Say so in your reply.",
@@ -872,24 +847,6 @@ fn tool_spec() -> Value {
                 "lang": { "type": "string", "description": "Format hint when it cannot be inferred from the path: md, diff, rs, py, ts, ..." },
                 "notes": { "type": "array", "items": { "type": "integer" }, "description": "When this is the plan for desk notes the user set you on: their ids, from read_desk's notes. Each is marked planned with this document, as mark_desk_note would." }
             },
-            "additionalProperties": false
-        },
-        "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
-    })
-}
-
-fn aside_spec() -> Value {
-    json!({
-        "name": "send_aside",
-        "title": "Leave an aside in snyvi",
-        "description": ASIDE_DESCRIPTION,
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "text": { "type": "string", "description": "The aside: one or two sentences, at most 280 characters." },
-                "about": { "type": "string", "description": "Optional id of a document sent with send_document (its result's structuredContent.id) that the aside is about; clicking the aside opens it." }
-            },
-            "required": ["text"],
             "additionalProperties": false
         },
         "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
@@ -993,11 +950,10 @@ fn routine_spec() -> Value {
             "type": "object",
             "properties": {
                 "command": { "type": "string", "description": "The slash command or skill and its words: `pro-forum`, `standup short`. It must exist as .claude/commands/<name>.md or .claude/skills/<name>/SKILL.md." },
-                "when": { "type": "string", "description": "Every time it runs, in one line, split by `;`: `every day 09:30 13:00; sun 20:00 news; on watch`. Words after an hour are added to the prompt at that hour (`news`). `on watch` runs .claude/routines/<name>/watch.sh; `on watch fast` answers in seconds. A gate.sh there is asked before each timed run; end a time with `always` to skip it." },
+                "when": { "type": "string", "description": "Every time it runs, in one line, split by `;`: `every day 09:30 13:00; sun 20:00 news`. Words after an hour are added to the prompt at that hour (`news`). A .claude/routines/<name>/gate.sh is asked before each timed run; end a time with `always` to skip it." },
                 "asked": { "type": "string", "description": "What the user asked for, in their words: `answer Pro tags within a minute`." },
                 "tried": { "type": "string", "description": "One line on what your own try of it did, run once in your panel: `drafted 2 replies for tags 5304 5311, queued, nothing posted`." },
                 "waits": { "type": "array", "maxItems": 12, "items": { "type": "string" }, "description": "Bash patterns the routine must hand to the user instead of running: a publish, a deploy, a spend. `python3 newsroom/publish.py *`." },
-                "shape": { "type": "string", "description": "What its watch's or gate's lines look like, the only thing that reaches its prompt: `tag <number> | reply <number>`. Empty is up to four short plain words." },
                 "model": { "type": "string", "enum": ["", "haiku", "sonnet", "opus", "fable"], "description": "The model its runs use; empty for the user's default." },
                 "effort": { "type": "string", "enum": ["", "low", "medium", "high"], "description": "Its runs' effort; empty for the default." }
             },
@@ -1089,7 +1045,7 @@ struct Prompt {
     text: &'static str,
 }
 
-const PROMPTS: [Prompt; 7] = [
+const PROMPTS: [Prompt; 6] = [
     Prompt {
         name: "wrap-up",
         title: "Wrap up",
@@ -1133,22 +1089,6 @@ the last document if you need it. In at most five lines: where we are, what is o
 checked and how, and anything you are unsure of. If a diagram would make it clearer, send it with send_document \
 as Markdown with Mermaid, and say where it is.",
     },
-    Prompt {
-        name: "widget",
-        title: "Make a widget",
-        description: "Keep a figure in view on this desk's rail: a box you update, or a widget file snyvi runs.",
-        panel: true,
-        arg: Some(("what", "The figure to keep in view: CI, a deploy, a dev server, a queue.")),
-        text: "Make me a widget on this desk for this. First read_desk's widgets: update a box of yours rather than \
-make a second, pick a name that is free, and leave alone what I said not now to or removed. A widget is a count \
-of at most 8 characters and one short line, for a figure that changes by itself and I would otherwise go and \
-check -- not a to-do, not instructions. If it only matters while you work here, use set_widget and keep it up \
-to date as the work goes. If it should keep going after this session, write a script that prints the widget's \
-JSON ({\"body\",\"tone\",\"count\"}) or Markdown into a folder of your own with its widget.json, check it with \
-snyvi widget check NAME --dir FOLDER (it runs as snyvi would, with the same environment; a key it needs is \
-named in keys, never read with snyvi key), then propose_widget with the script, any settings I would want to \
-change, and why. Tell me in one line which you did; the card on my On you list is where I allow it.",
-    },
     // 1.61 (C4): the after-build in the `/` menu, where a builder looks
     // first. Both use the desk's tools, so only in a panel.
     Prompt {
@@ -1173,7 +1113,7 @@ the posts yet. Tell me in two lines what the set holds, and that Keep all is min
 and the post's line on the desk (read_desk's notes), and the facts in the README, the changelog and the commits; \
 don't invent users, numbers or quotes. Draft it for that channel by grow.md's rules and check them: the hour in my \
 time and in UTC, the title's length counted, the disclosure, one link. Send it with send_document and say which \
-rules you checked. If the desk has a page (the brief says so), offer it once as a post (offer, what: post). You never post, and the line is \
+rules you checked. You never post, and the line is \
 mine to tick with the post's URL when I have posted it.",
     },
 ];
@@ -1204,8 +1144,7 @@ fn offer_spec() -> Value {
             "type": "object",
             "properties": {
                 "to": { "type": "string", "description": "The friend's name, as the desk brief lists it." },
-                "id": { "type": "string", "description": "The document's id, as send_document answered it." },
-                "review": { "type": "boolean", "description": "Ask the friend to review it: they get Approve and Changes." }
+                "id": { "type": "string", "description": "The document's id, as send_document answered it." }
             },
             "required": ["to", "id"],
             "additionalProperties": false
@@ -1307,19 +1246,13 @@ fn say_notes(v: &Value) -> String {
         } else {
             ""
         };
-        // How many checks the user holds on it (1.58): a count, never the lines.
-        let held = match n.get("checks_held").and_then(Value::as_i64).unwrap_or(0) {
-            0 => String::new(),
-            1 => " (1 check held)".into(),
-            k => format!(" ({k} checks held)"),
-        };
         // A friend's line is their words, link and all, not the user's: said
         // as the brief says it (`brief.rs`).
         let from = field("sent_by")
             .map(|f| format!(" (from {f}, a friend)"))
             .unwrap_or_default();
         out.push_str(&format!(
-            "- [{}] #{id} {text}{from}{by}{due}{ok}{held}\n",
+            "- [{}] #{id} {text}{from}{by}{due}{ok}\n",
             if done { "x" } else { " " }
         ));
         // The one line said about it: an agent's, or the user's own words.
@@ -1366,7 +1299,6 @@ fn say_routines(v: &Value) -> String {
         };
         let state = match f("state") {
             "live" if !f("next").is_empty() => format!("next {}", f("next")),
-            "live" if !f("watch").is_empty() => "on, woken by its watch".into(),
             "live" => "on".into(),
             "draft" => "a draft the user has not started".into(),
             "offer" => format!("offered by {}, not accepted yet", f("by")),
@@ -1390,24 +1322,6 @@ fn say_routines(v: &Value) -> String {
         out.push_str(&format!("- {name} · {} · {state}{last}\n", f("every")));
     }
     out
-}
-
-fn call_aside(
-    paths: &Paths,
-    args: &Value,
-    cwd: Option<&str>,
-    sender: Option<&str>,
-    pane: Option<&str>,
-) -> anyhow::Result<()> {
-    let s = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
-    let aside = crate::aside::NewAside {
-        text: s("text").unwrap_or_default(),
-        about: s("about"),
-        sender: sender.map(str::to_string),
-        cwd: cwd.map(str::to_string),
-        pane: pane.map(str::to_string),
-    };
-    client::aside(paths, &aside).map(|_| ())
 }
 
 /// What became of a document, and how to tell the user about it.
@@ -1933,10 +1847,12 @@ mod tests {
         // sitting in front of (audit e467fa057a).
         assert!(instructions(true).contains("hand_over only what blocks you"));
         assert!(instructions(true).contains("try a change goes in your reply"));
-        // Widgets are named, so an agent asked to watch CI reaches for one,
-        // and the rule that it is only on asking is beside them.
-        assert!(instructions(true).contains("read_desk's widgets, then set_widget"));
+        // A figure kept in view is named, so an agent asked to watch CI
+        // reaches for a number (1.79: widgets went), and the rule that it is
+        // only on asking is beside it.
+        assert!(instructions(true).contains("number on the organization's dashboard"));
         assert!(instructions(true).contains("never unasked"));
+        assert!(!instructions(true).contains("widget"));
     }
 
     /// What the agent is told to say matches what the user will see: the
@@ -1972,10 +1888,10 @@ mod tests {
         }
     }
 
-    /// Five prompts; the three that use a desk's tools only in a panel, and
+    /// Six prompts; the four that use a desk's tools only in a panel, and
     /// an argument only where one helps.
     #[test]
-    fn the_loop_kit_is_seven_prompts() {
+    fn the_loop_kit_is_six_prompts() {
         let names: Vec<&str> = PROMPTS.iter().map(|p| p.name).collect();
         assert_eq!(
             names,
@@ -1984,31 +1900,21 @@ mod tests {
                 "plan",
                 "catch-up",
                 "explain-back",
-                "widget",
                 "launch",
                 "post"
             ]
         );
         // C4: the after-build, a panel's, and the posting is the user's.
-        let (launch, post) = (&PROMPTS[5], &PROMPTS[6]);
+        let (launch, post) = (&PROMPTS[4], &PROMPTS[5]);
         assert!(launch.panel && post.panel);
         assert!(
             launch.text.contains("suggest call (what: launch)")
                 && launch.text.contains("Don't post")
         );
-        for w in [
-            "send_document",
-            "what: post",
-            "You never post",
-            "grow.md",
-            "UTC",
-        ] {
+        for w in ["send_document", "You never post", "grow.md", "UTC"] {
             assert!(post.text.contains(w), "{w}");
         }
         assert_eq!(prompt_spec(post)["arguments"][0]["name"], "channel");
-        assert!(PROMPTS[4]
-            .text
-            .starts_with("Make me a widget on this desk for this. First read_desk's widgets"));
         let outside: Vec<&str> = PROMPTS
             .iter()
             .filter(|p| !p.panel)
@@ -2026,7 +1932,7 @@ mod tests {
         // 1.66.2: catching up is the desk's threads and decisions, and a
         // post's line is the user's to tick, the same as grow.md says.
         assert!(PROMPTS[2].text.contains("read_desk (threads"));
-        assert!(PROMPTS[6].text.contains("the line is mine to tick"));
+        assert!(PROMPTS[5].text.contains("the line is mine to tick"));
         // An agent read "You cannot add" as no, and stopped (the OMD host).
         let read = merged::specs(true)[0]["description"].to_string();
         assert!(!read.contains("cannot add"));
@@ -2044,26 +1950,19 @@ mod tests {
         Some(w.iter().map(|v| v.as_str().unwrap().to_string()).collect())
     }
 
+    /// 1.79: the page went, and `offer` with it lost `post`; it still sends
+    /// and publishes nothing itself, friends or none.
     #[test]
-    fn offer_post_is_a_panels_and_publishes_nothing() {
-        let spec = &page::specs()[1];
-        assert_eq!(spec["name"], "offer_post");
-        assert_eq!(spec["inputSchema"]["required"], json!(["title", "about"]));
-        let d = spec["description"].as_str().unwrap();
-        assert!(d.contains("Nothing is published by this call"), "{d}");
-        assert!(d.contains("never twice for the same thing"), "{d}");
-        assert!(TOOLS.iter().any(|(n, _)| *n == "offer_post"));
-        // 1.67: as `offer` post, with the same two rules in its words.
+    fn offer_has_no_post_and_publishes_nothing() {
         let d = merged::specs(true)[3]["description"]
             .as_str()
             .unwrap()
             .to_string();
         assert!(d.contains("sends and publishes nothing"), "{d}");
-        assert!(d.contains("never twice for the same"), "{d}");
-        // A page is the desk's, friends or none; outside a desk there is none.
+        assert!(!d.contains("post,"), "{d}");
         let post = String::from("post");
-        assert!(offer_whats(true, Some(false)).unwrap().contains(&post));
-        assert!(offer_whats(true, Some(true)).unwrap().contains(&post));
+        assert!(!offer_whats(true, Some(false)).unwrap().contains(&post));
+        assert!(!offer_whats(true, Some(true)).unwrap().contains(&post));
         assert!(offer_whats(false, None).is_none());
     }
 

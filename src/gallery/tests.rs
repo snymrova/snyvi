@@ -1,15 +1,14 @@
 use super::*;
 use crate::store::tempdir::Dir;
 
-/// The widgets' tables, and the desks and turns a pick writes to, as
+/// The gallery's table, and the desks and turns a pick writes to, as
 /// `thread`'s tests build them.
 fn db() -> Connection {
     use crate::{desk, thread};
     let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(super::super::SCHEMA).unwrap();
+    conn.execute_batch(crate::layout::SCHEMA).unwrap();
     conn.execute_batch(desk::SCHEMA).unwrap();
-    conn.execute_batch(crate::desk::checks::COLUMNS_1_58)
-        .unwrap();
+    conn.execute_batch(crate::store::COLUMNS_1_58).unwrap();
     for c in [
         desk::POS_COLUMN,
         desk::HELD_COLUMN,
@@ -151,7 +150,6 @@ fn a_job_is_made_then_filled_and_nothing_is_lost() {
         (shown[0].file.as_str(), shown[0].model.as_str()),
         ("", "kling")
     );
-    assert!(strip_html(&shown, 4).contains("making"));
     let mut done = out(1, "0123456789abcdef.png");
     done.job = "r2-b".into();
     done.cost_micros = Some(40_000);
@@ -174,35 +172,13 @@ fn a_job_is_made_then_filled_and_nothing_is_lost() {
     };
     add(&c, 3, "gallery", &failed, 40).unwrap();
     let shown = items(&c, 3, "gallery", false, 10).unwrap();
-    assert!(strip_html(&shown, 4).contains("gal-x"));
-    let (b, _) = body_now(
-        &c,
-        3,
-        "gallery",
-        &Body {
-            md: MARK.into(),
-            tone: Tone::None,
-            count: String::new(),
-            lines: 4,
-            stale_after: 1800,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        b.tone,
-        Tone::None,
-        "a failure is its tile's, not the count's"
-    );
-    assert_eq!(b.count, "$0.08");
-    assert_eq!(b.stale_after, 0, "a gallery never dims");
-    assert!(
-        is_gallery(&b.md) && b.md.contains("failed: the model timed out"),
-        "{}",
-        b.md
-    );
+    assert_eq!(shown[0].failed, "the model timed out");
+    let (n, cost) = totals(&c, 3, "gallery").unwrap();
+    assert_eq!(count_label(n, cost), "$0.08");
 }
 
-/// A desk's box shows its own; All desks shows every desk's, newest first.
+/// A gallery shows its own, a desk every gallery on it, and All desks every
+/// desk's, newest first.
 #[test]
 fn all_desks_lists_every_gallery() {
     let c = db();
@@ -211,6 +187,12 @@ fn all_desks_lists_every_gallery() {
     add(&c, 3, "renders", &out(3, "3333333333333333.png"), 30).unwrap();
     let mine = items(&c, 3, "gallery", false, 10).unwrap();
     assert_eq!(mine.iter().map(|i| i.desk_id).collect::<Vec<_>>(), [3]);
+    let desk = items(&c, 3, "", false, 10).unwrap();
+    assert_eq!(
+        desk.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+        ["renders", "gallery"]
+    );
+    assert_eq!(totals(&c, 3, "").unwrap().0, 2);
     let all = items(&c, 3, "gallery", true, 10).unwrap();
     assert_eq!(
         all.iter()
@@ -228,35 +210,19 @@ fn the_count_is_what_it_cost_or_how_many() {
     assert_eq!(count_label(3, 840_000), "$0.84");
     assert_eq!(count_label(3, 1_234_000_000), "$1234");
     for (n, m) in [(1, 99_999_000_000), (100_000, 0), (1, 999_999_999_999)] {
-        assert!(
-            count_label(n, m).chars().count() <= super::super::COUNT_MAX,
-            "{n} {m}"
-        );
+        assert!(count_label(n, m).chars().count() <= 8, "{n} {m}");
     }
     assert_eq!(micros(0.04), Some(40_000));
     assert_eq!(micros(-1.0), None);
     assert_eq!(micros(f64::NAN), None);
 }
 
-/// What an agent writes is text in the tiles, never markup.
 #[test]
-fn a_caption_is_never_markup() {
-    let c = db();
-    let mut a = out(1, "0123456789abcdef.png");
-    a.caption = "\"><script>alert(1)</script>".into();
-    a.model = "<b>m</b>".into();
-    add(&c, 3, "gallery", &a, 10).unwrap();
-    let h = strip_html(&items(&c, 3, "gallery", false, 10).unwrap(), 4);
-    assert!(!h.contains("<script") && !h.contains("<b>"), "{h}");
-    assert!(h.contains("--gal:76px"), "{h}");
-    let mut v = out(2, "1111111111111111.mp4");
-    v.stored.as_mut().unwrap().kind = "video";
-    add(&c, 3, "gallery", &v, 20).unwrap();
-    let h = strip_html(&items(&c, 3, "gallery", false, 10).unwrap(), 4);
-    assert!(
-        h.contains("gal-v") && !h.contains("/gallery/1111111111111111.mp4"),
-        "a clip with no poster is a mark: {h}"
-    );
+fn a_gallerys_name_is_a_plain_word() {
+    assert!(name_ok("gallery") && name_ok("r2-renders"));
+    for bad in ["", "-x", "Big", "a b", "../x", &"x".repeat(33)] {
+        assert!(!name_ok(bad), "{bad}");
+    }
 }
 
 /// Pick is an answered turn for the panel that added the output, which its

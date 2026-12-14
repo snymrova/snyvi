@@ -43,8 +43,12 @@ sum=$(curl -fsSL "$url" | awk '{print $1; exit}') || {
   echo "winget.sh: $url did not contain a sha256: $sum" >&2; exit 1; }
 
 # The release's own date, from GitHub, so a manifest written again later
-# still says the day it shipped.
-date=$(curl -fsSL "https://api.github.com/repos/$repo/releases/tags/v$version" |
+# still says the day it shipped. With the workflow's token when there is one:
+# GitHub refuses an unsigned API call from a shared runner's address once
+# others there have spent its hourly allowance (a 403 on PR 147).
+auth=()
+[[ -n ${GH_TOKEN:-} ]] && auth=(-H "Authorization: Bearer $GH_TOKEN")
+date=$(curl -fsSL ${auth[@]+"${auth[@]}"} "https://api.github.com/repos/$repo/releases/tags/v$version" |
   sed -n 's/.*"published_at": *"\([0-9-]\{10\}\)T.*/\1/p' | head -1)
 
 dir=$out/manifests/s/snymrova/snyvi/$version

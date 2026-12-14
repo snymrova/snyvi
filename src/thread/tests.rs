@@ -4,8 +4,7 @@ fn db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
     conn.execute_batch(crate::desk::SCHEMA).unwrap();
-    conn.execute_batch(crate::desk::checks::COLUMNS_1_58)
-        .unwrap();
+    conn.execute_batch(crate::store::COLUMNS_1_58).unwrap();
     conn.execute_batch(crate::desk::POS_COLUMN).unwrap();
     conn.execute_batch(crate::desk::HELD_COLUMN).unwrap();
     conn.execute_batch(crate::desk::SENT_BY_COLUMN).unwrap();
@@ -916,8 +915,8 @@ fn suggestions_wait_settle_and_are_told_once() {
     assert!(take_opened(&conn, d, "p1", &[], 6).unwrap().is_empty());
 }
 
-/// 1.49: a panel card can be for the back; a widget's word for how long
-/// is not one a panel keeps, nor `back` one a widget does.
+/// 1.49: a panel card can be for the back; a word for how long is not one
+/// a panel keeps, nor `back` one a desk's card does.
 #[test]
 fn a_panel_card_can_be_for_the_back() {
     let mut conn = db();
@@ -939,7 +938,7 @@ fn a_panel_card_can_be_for_the_back() {
     };
     assert_eq!(lasts(&mut conn, "panel", "back"), "back");
     assert_eq!(lasts(&mut conn, "panel", "week"), "");
-    assert_eq!(lasts(&mut conn, "widget", "back"), "");
+    assert_eq!(lasts(&mut conn, "desk", "back"), "");
 }
 
 #[test]
@@ -1047,203 +1046,57 @@ fn a_panel_holds_one_thread_and_the_rest_rest() {
     assert_eq!(of_pane(&conn, d, "p1").unwrap().unwrap().name, "D");
 }
 
+/// 1.79: widgets went. A widget's or a box's card a 1.78 daemon left
+/// waiting stays a row, and is shown nowhere: not among the desk's cards,
+/// not taking a place a panel's card needs, and never told to an agent.
+/// A panel's word for a closed panel still reaches the next one.
 #[test]
-fn a_box_is_one_card_and_its_answer_is_told() {
+fn a_widget_or_box_card_from_1_78_is_shown_and_told_nowhere() {
     let mut conn = db();
     let (d, _) = desk(&mut conn);
-    let b = Suggest {
-        kind: "box".into(),
-        name: "deploy".into(),
-        cmd: "**3/5**".into(),
-        why: "panel 1 wants a box on this desk".into(),
-        pane: "p1".into(),
-        lasts: "panel".into(),
-        ..Suggest::default()
-    };
-    let Suggested::Card(c) = suggest(&mut conn, d, &b, 1).unwrap() else {
-        panic!()
-    };
-    assert_eq!((c.kind.as_str(), c.lasts.as_str()), ("box", "panel"));
-    assert!(box_waiting(&conn, d, "deploy").unwrap());
-    // Not now is told to the panel, as an opened card is.
-    settle(&conn, d, c.id, "dismissed", 2).unwrap();
-    assert!(!box_waiting(&conn, d, "deploy").unwrap());
-    let told = take_opened(&conn, d, "p1", &[], 3).unwrap();
-    assert_eq!((told.len(), told[0].outcome.as_str()), (1, "dismissed"));
-    // Anything else the agent suggests lasts until the reader says.
-    assert_eq!(lasts("forever"), "");
-}
-
-#[test]
-fn a_stopped_widget_is_told_to_the_agent_that_proposed_it() {
-    let mut conn = db();
-    let (d, _) = desk(&mut conn);
-    let w = Suggest {
-        kind: "widget".into(),
-        name: "arena".into(),
-        cmd: "arena-status.sh".into(),
-        folder: "/cfg/widgets/.proposed/1-arena".into(),
-        why: "the queue at a glance".into(),
-        pane: "p1".into(),
-        detail: r#"{"where":"here","every":120}"#.into(),
-        ..Suggest::default()
-    };
-    let Suggested::Card(c) = suggest(&mut conn, d, &w, 1).unwrap() else {
-        panic!()
-    };
-    assert_eq!(c.detail["every"], 120);
-    settle(&conn, d, c.id, "opened", 2).unwrap();
-    assert!(take_opened(&conn, d, "p1", &[], 3).unwrap()[0]
-        .note
+    for (kind, name, settled, outcome) in [
+        ("widget", "ci", 0, ""),
+        ("box", "deploy", 0, ""),
+        ("widget", "arena", 2, "opened"),
+        ("box", "queue", 2, "dismissed"),
+    ] {
+        conn.execute(
+            "INSERT INTO desk_suggestions (desk_id, kind, name, why, pane, created_at, settled_at, outcome)
+             VALUES (?1, ?2, ?3, 'a figure', 'p1', 1, ?4, ?5)",
+            params![d, kind, name, settled, outcome],
+        )
+        .unwrap();
+    }
+    assert!(suggestions(&conn, d).unwrap().is_empty());
+    assert!(take_opened(&conn, d, "p1", &["p1".into()], 3)
+        .unwrap()
         .is_empty());
-    // Another desk's own arena is not this one.
-    assert!(!tell_widget(&conn, d + 1, "arena", "not this one").unwrap());
-    assert!(tell_widget(&conn, d, "arena", "Your widget arena stopped").unwrap());
-    let again = take_opened(&conn, d, "p1", &[], 4).unwrap();
-    assert_eq!(again[0].note, "Your widget arena stopped");
-    assert!(take_opened(&conn, d, "p1", &[], 5).unwrap().is_empty());
-}
-
-#[test]
-fn a_widget_proposed_again_by_its_panel_replaces_its_card() {
-    let mut conn = db();
-    let (d, _) = desk(&mut conn);
-    let w = |pane: &str, folder: &str| Suggest {
-        kind: "widget".into(),
-        name: "ci".into(),
-        cmd: "run.sh".into(),
-        folder: folder.into(),
-        why: "CI at a glance".into(),
-        pane: pane.into(),
-        ..Suggest::default()
-    };
-    let Suggested::Card(first) = suggest(&mut conn, d, &w("p1", "/w/.proposed/1-ci"), 1).unwrap()
-    else {
-        panic!()
-    };
-    let Suggested::Card(second) = suggest(&mut conn, d, &w("p1", "/w/.proposed/2-ci"), 2).unwrap()
-    else {
-        panic!()
-    };
-    let waiting = suggestions(&conn, d).unwrap();
-    assert_eq!(waiting.len(), 1);
-    assert_eq!(waiting[0].id, second.id);
-    assert_eq!(
-        suggestion(&conn, d, first.id).unwrap().unwrap().outcome,
-        "replaced"
-    );
-    // Not something the agent is told of on its next prompt.
-    assert!(take_opened(&conn, d, "p1", &[], 3).unwrap().is_empty());
-    // Another panel's proposal of the same name replaces the card too (1.46):
-    // one card per name on a desk, and the panel replaced is told whose.
-    suggest(&mut conn, d, &w("p2", "/w/.proposed/3-ci"), 4).unwrap();
-    assert_eq!(suggestions(&conn, d).unwrap().len(), 1);
-    let told = take_opened(&conn, d, "p1", &["p1".into(), "p2".into()], 5).unwrap();
-    assert_eq!(told.len(), 1);
-    assert!(told[0].note.contains("replaced yours"), "{}", told[0].note);
-    // The cap is by kind: three panel cards never block a widget's.
     let panel = Suggest {
         kind: "panel".into(),
         name: "x".into(),
         cmd: "true".into(),
         why: "to try".into(),
-        ..Suggest::default()
-    };
-    for _ in 0..SUGGESTIONS_PER_DESK {
-        suggest(&mut conn, d, &panel, 6).unwrap();
-    }
-    assert!(matches!(
-        suggest(
-            &mut conn,
-            d,
-            &Suggest {
-                name: "deploy".into(),
-                ..w("p3", "/w/.proposed/5-deploy")
-            },
-            7,
-        )
-        .unwrap(),
-        Suggested::Card(_)
-    ));
-}
-
-/// A word for a panel that has closed -- the stop of its widget, the
-/// reader's Tell the agent, a card gone stale -- reaches the next panel on
-/// the desk, as answers do; a widget's Not now is told as a box's is.
-#[test]
-fn a_widgets_word_reaches_the_next_panel_when_its_own_has_closed() {
-    let mut conn = db();
-    let (d, _) = desk(&mut conn);
-    let w = Suggest {
-        kind: "widget".into(),
-        name: "ci".into(),
-        cmd: "run.sh".into(),
-        folder: "/w/.proposed/1-ci".into(),
-        why: "CI at a glance".into(),
         pane: "p1".into(),
         ..Suggest::default()
     };
-    let Suggested::Card(c) = suggest(&mut conn, d, &w, 1).unwrap() else {
-        panic!()
-    };
-    settle(&conn, d, c.id, "opened", 2).unwrap();
-    take_opened(&conn, d, "p1", &["p1".into()], 3).unwrap();
-    tell_widget(&conn, d, "ci", "Your widget ci stopped").unwrap();
-    // p1 still open: p2 does not hear p1's word.
-    assert!(take_opened(&conn, d, "p2", &["p1".into(), "p2".into()], 4)
+    let mut ids = Vec::new();
+    for _ in 0..SUGGESTIONS_PER_DESK {
+        let Suggested::Card(c) = suggest(&mut conn, d, &panel, 4).unwrap() else {
+            panic!("the old cards took a place")
+        };
+        ids.push(c.id);
+    }
+    assert_eq!(suggest(&mut conn, d, &panel, 5).unwrap(), Suggested::Full);
+    // A card gone stale, its panel closed: the next panel hears why, once.
+    settle_with(&conn, d, ids[0], "stale", "its command is gone", 6).unwrap();
+    let told = take_opened(&conn, d, "p2", &["p2".into()], 7).unwrap();
+    assert_eq!(
+        (told.len(), told[0].note.as_str()),
+        (1, "its command is gone")
+    );
+    assert!(take_opened(&conn, d, "p2", &["p2".into()], 8)
         .unwrap()
         .is_empty());
-    assert!(widget_heard(&conn, d, "ci", &["p1".into()]).unwrap());
-    // p1 closed: p2 hears it, once.
-    let heard = take_opened(&conn, d, "p2", &["p2".into()], 5).unwrap();
-    assert_eq!(
-        (heard.len(), heard[0].note.as_str()),
-        (1, "Your widget ci stopped")
-    );
-    assert!(take_opened(&conn, d, "p2", &["p2".into()], 6)
-        .unwrap()
-        .is_empty());
-    assert!(
-        !widget_heard(&conn, d, "ci", &[]).unwrap(),
-        "no panel at all"
-    );
-    // Not now on a widget's card is told, and a stale card with its reason.
-    let Suggested::Card(c2) = suggest(
-        &mut conn,
-        d,
-        &Suggest {
-            name: "deploy".into(),
-            ..w.clone()
-        },
-        7,
-    )
-    .unwrap() else {
-        panic!()
-    };
-    settle(&conn, d, c2.id, "dismissed", 8).unwrap();
-    let told = take_opened(&conn, d, "p1", &["p1".into()], 9).unwrap();
-    assert_eq!(
-        (told[0].kind.as_str(), told[0].outcome.as_str()),
-        ("widget", "dismissed")
-    );
-    let Suggested::Card(c3) = suggest(
-        &mut conn,
-        d,
-        &Suggest {
-            name: "queue".into(),
-            ..w.clone()
-        },
-        10,
-    )
-    .unwrap() else {
-        panic!()
-    };
-    settle_with(&conn, d, c3.id, "stale", "its folder changed", 11).unwrap();
-    let told = take_opened(&conn, d, "p1", &["p1".into()], 12).unwrap();
-    assert_eq!(
-        (told[0].outcome.as_str(), told[0].note.as_str()),
-        ("stale", "its folder changed")
-    );
 }
 
 /// Send now types the answer into the panel: that is how the agent hears it,

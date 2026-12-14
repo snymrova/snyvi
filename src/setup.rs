@@ -216,7 +216,7 @@ fn init_claude_as(auto: bool, claude_md: bool, refreshing: bool) -> Result<()> {
     let skills = claude_dir()?.join("skills");
     match skill_install(&skills, refreshing)? {
         Skill::Written(dir) => println!(
-            "Skill in {}: how to send a document, work a desk, and write a widget, read when Claude needs it.",
+            "Skill in {}: how to send a document, work a desk, and get users, read when Claude needs it.",
             dir.display()
         ),
         Skill::Current | Skill::Absent => {}
@@ -346,22 +346,28 @@ fn claude_md_path() -> Result<PathBuf> {
 /// The skill `init-claude` writes into `~/.claude/skills/snyvi/`: the
 /// long form of what the MCP server's instructions say in a line, which
 /// Claude reads when the work calls for it -- a document to send, a desk
-/// note, a widget. In the binary, so an update keeps it in step with the
+/// note, a board. In the binary, so an update keeps it in step with the
 /// tools it describes.
 const SKILL: [(&str, &str); 8] = [
     ("SKILL.md", include_str!("skill/SKILL.md")),
-    ("widgets.md", include_str!("skill/widgets.md")),
+    // 1.79: the gallery, a card and a link, which were widgets.md's.
+    ("cards.md", include_str!("skill/cards.md")),
     ("board.md", include_str!("skill/board.md")),
     ("launch.md", crate::launch::TEMPLATE),
     // 1.61: the channels' rules a post is drafted by (C3).
     ("grow.md", include_str!("skill/grow.md")),
-    // 1.63: what a routine's command, gate and watch hold to.
+    // 1.63: what a routine's command and gate hold to.
     ("routine.md", include_str!("skill/routine.md")),
     // 1.64: a note's bookkeeping, out of SKILL.md, which is ordered by the loop.
     ("notes.md", include_str!("skill/notes.md")),
     // 1.72: an organization's records, the setup interview and a paste.
     ("org.md", include_str!("skill/org.md")),
 ];
+
+/// Files an older snyvi wrote into the skill that this one has not: taken
+/// out when the skill is written, if they are ours, so an agent stops
+/// reading about what went. `widgets.md`, until 1.79.
+const SKILL_GONE: [&str; 1] = ["widgets.md"];
 
 /// The same files for the MCP server to serve as resources (1.64), so an
 /// agent without a skill folder can read what a description points at.
@@ -402,6 +408,13 @@ fn skill_install(skills: &Path, refreshing: bool) -> Result<Skill> {
         }
         wrote |= write_if_changed(&path, text.as_bytes())?;
     }
+    for name in SKILL_GONE {
+        let path = dir.join(name);
+        if ours(&path) {
+            std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+            wrote = true;
+        }
+    }
     Ok(if wrote {
         Skill::Written(dir)
     } else {
@@ -414,7 +427,7 @@ fn skill_install(skills: &Path, refreshing: bool) -> Result<Skill> {
 fn skill_remove(skills: &Path) -> Result<Option<PathBuf>> {
     let dir = skills.join("snyvi");
     let mut removed = false;
-    for (name, _) in SKILL {
+    for name in SKILL.iter().map(|(n, _)| *n).chain(SKILL_GONE) {
         let path = dir.join(name);
         if ours(&path) {
             std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
@@ -1112,6 +1125,18 @@ mod skill_tests {
         assert!(sync_skill_in(&skills, true).unwrap().is_some());
         assert!(skills.join("snyvi/SKILL.md").exists());
         assert_eq!(sync_skill_in(&skills, true).unwrap(), None, "current");
+        // 1.79: a widgets.md an older snyvi wrote goes with the next sync;
+        // one of the reader's own stays.
+        std::fs::write(
+            skills.join("snyvi/widgets.md"),
+            format!("<!-- {SKILL_MARK} -->old"),
+        )
+        .unwrap();
+        assert!(sync_skill_in(&skills, true).unwrap().is_some());
+        assert!(!skills.join("snyvi/widgets.md").exists());
+        std::fs::write(skills.join("snyvi/widgets.md"), "mine").unwrap();
+        assert_eq!(sync_skill_in(&skills, true).unwrap(), None);
+        assert!(skills.join("snyvi/widgets.md").exists());
         // The reader's own skill by that name is theirs.
         std::fs::write(skills.join("snyvi/SKILL.md"), "mine").unwrap();
         assert_eq!(sync_skill_in(&skills, true).unwrap(), None);
@@ -1188,7 +1213,7 @@ mod skill_tests {
     fn the_skill_says_when_claude_should_read_it() {
         let main = SKILL[0].1;
         assert!(main.starts_with("---\nname: snyvi\ndescription: "));
-        for word in ["send_document", "widget", "desk", "get users", "launch"] {
+        for word in ["send_document", "gallery", "desk", "get users", "launch"] {
             assert!(main.lines().nth(2).unwrap().contains(word), "{word}");
         }
         // C3: the description stays short enough for Claude Code's listing.
@@ -1200,7 +1225,6 @@ mod skill_tests {
             "You never post",
             "12:00-17:00 UTC",
             "80 characters",
-            "`offer` post",
             "evidence",
         ] {
             assert!(grow.contains(rule), "{rule}");
@@ -1228,8 +1252,7 @@ mod skill_tests {
             "`suggest` note",
             "snyvi note suggest --desk NAME",
             "snyvi send FILE -p FOLDER",
-            "snyvi widget set NAME",
-            "snyvi routine wake NAME",
+            "snyvi measure NAME",
         ] {
             assert!(main.contains(way), "{way}");
         }
@@ -1247,8 +1270,7 @@ mod skill_tests {
         // the_skill_and_the_tools_name_each_other` (1.67.1).
         for tool in [
             "read_desk",
-            "set_widget",
-            "propose_widget",
+            "add_to_gallery",
             "show_card",
             "`clear`",
             "kind: \"pin\"",
