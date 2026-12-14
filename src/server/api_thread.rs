@@ -21,8 +21,6 @@ type Q = Query<std::collections::HashMap<String, String>>;
 /// question in the mod wakes on it too (`pane_wait_turn`).
 pub(crate) fn threads_moved(app: &App, desk: i64) {
     notes_moved(app, desk);
-    // A thread that shipped asks, once, whether it goes on the page (door (a)).
-    super::api_page::offer_shipped(app, desk);
 }
 
 fn refused(code: StatusCode, error: impl Into<String>) -> Response {
@@ -173,10 +171,9 @@ pub(crate) struct MoveBody {
 fn moved(app: &App, desk: i64, r: anyhow::Result<Moved>) -> Response {
     match r {
         Ok(Moved::Thread(t)) => {
-            // Told just now: a row in Lately, lit, with where (`crate::told`),
-            // and Out there offered for the desk, once (`propose_out_there`).
+            // Told just now: a row in Lately, lit, with where (`crate::told`).
+            // Until 1.79 it offered the desk Out there, a widget, too.
             if t.told_at != 0 && t.told_at >= t.moved_at {
-                super::api_widget::propose_out_there(app, desk);
                 lately_log(
                     app,
                     crate::lately::New {
@@ -1275,10 +1272,10 @@ pub(crate) async fn desk_threads(
     tokio::spawn(merges_unseen(app.clone(), id));
     notes_landed(&app, id).await;
     // What has waited its time (a question a day, an errand three) is put away first (`thread::retire`). Its
-    // event is said after the closure, never inside it: `threads_moved` reaches
-    // the store again (`offer_shipped`), and the store's one std Mutex is not
-    // re-entrant, so calling it while `clocked` held the lock froze the whole
-    // daemon on the first aged turn after 1.59 (11-09, 11-10, 11-12).
+    // event is said after the closure, never inside it: the store's one std
+    // Mutex is not re-entrant, and an event that reached the store again (the
+    // page's offer did, until 1.79) froze the whole daemon on the first aged
+    // turn after 1.59 (11-09, 11-10, 11-12) when said while `clocked` held it.
     let r = app.store.clocked(|c, now| {
         let retired = thread::retire(c, now)? > 0;
         Ok((
@@ -1419,7 +1416,7 @@ pub(crate) async fn desk_move_thread(
 /// card is the pick.
 fn row_act(app: &Arc<App>, id: i64, what: &str, row: i64, act: &str, body: &[u8]) -> Response {
     if (what, act) == ("suggestions", "open") {
-        return open_suggestion(app, id, row, body);
+        return open_suggestion(app, id, row);
     }
     // On you's ✕ on a card (1.54, `crate::onyou`): `later` is Tomorrow or
     // Next week, off every list until then; `not` is Not this, with the
@@ -1441,24 +1438,8 @@ fn row_act(app: &Arc<App>, id: i64, what: &str, row: i64, act: &str, body: &[u8]
             ("turns", "restore") => thread::restore_turn(c, id, row)?,
             // Send now typed it into the panel: told there, not again.
             ("turns", "sent") => thread::sent_turn(c, id, row, now)?,
-            // Not now on a panel's box is the reader's answer: later pushes
-            // of it are refused, until its Undo takes the answer back.
-            ("suggestions", "dismiss") => match thread::settle(c, id, row, "dismissed", now)? {
-                Some(s) if s.kind == "box" => {
-                    crate::widget::ask_answer(c, id, &s.name, "no", 0, "", now)?;
-                    true
-                }
-                was => was.is_some(),
-            },
-            ("suggestions", "restore") => {
-                let back = thread::unsettle(c, id, row)?;
-                if back {
-                    if let Some(s) = thread::suggestion(c, id, row)?.filter(|s| s.kind == "box") {
-                        crate::widget::ask_answer(c, id, &s.name, "", 0, "", now)?;
-                    }
-                }
-                back
-            }
+            ("suggestions", "dismiss") => thread::settle(c, id, row, "dismissed", now)?.is_some(),
+            ("suggestions", "restore") => thread::unsettle(c, id, row)?,
             _ => false,
         })
     });
@@ -1481,38 +1462,13 @@ struct RemoveBody {
     not: Option<String>,
 }
 
-fn open_suggestion(app: &Arc<App>, id: i64, row: i64, body: &[u8]) -> Response {
+fn open_suggestion(app: &Arc<App>, id: i64, row: i64) -> Response {
     let card = match app.store.clocked(|c, _| thread::suggestion(c, id, row)) {
         Ok(Some(s)) if s.settled_at == 0 => s,
         Ok(_) => return StatusCode::NOT_FOUND.into_response(),
         Err(e) => return err(e),
     };
     let mut made = serde_json::Value::Null;
-    // How long the reader chose on the card, for a widget or a box.
-    let lasts: Lasts = serde_json::from_slice(body).unwrap_or_default();
-    if card.kind == "widget" {
-        if let Err(no) = install_proposed(app, &card, &lasts) {
-            // A card that can never be added -- its folder changed, its
-            // name taken -- is settled as stale, and the agent told why,
-            // rather than left asking; a full desk keeps it waiting.
-            if no.stale {
-                let note = format!(
-                    "The user pressed Add on your widget {}, but snyvi could not add it: {}.",
-                    card.name, no.why
-                );
-                let _ = app
-                    .store
-                    .clocked(|c, now| thread::settle_with(c, id, row, "stale", &note, now));
-                threads_moved(app, id);
-            }
-            return refused(StatusCode::CONFLICT, no.why);
-        }
-    }
-    if card.kind == "box" {
-        if let Err(why) = allow_box(app, &card, &lasts) {
-            return refused(StatusCode::CONFLICT, why);
-        }
-    }
     if card.kind == "desk" {
         let dir = std::path::PathBuf::from(&card.folder);
         if !dir.is_absolute() || !dir.is_dir() {
@@ -1566,23 +1522,7 @@ pub(crate) async fn desk_suggestion_act(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    if act == "try" {
-        return try_suggestion(&app, id, row).await;
-    }
     row_act(&app, id, "suggestions", row, &act, &body)
-}
-
-/// Try once, on a proposed widget's card: its command run here, as the
-/// runner would, and what it printed shown in the card. The click is the
-/// reader's consent to that one run, which is why it is the window's, as
-/// Allow is.
-async fn try_suggestion(app: &Arc<App>, id: i64, row: i64) -> Response {
-    let card = match app.store.clocked(|c, _| thread::suggestion(c, id, row)) {
-        Ok(Some(s)) if s.settled_at == 0 && s.kind == "widget" => s,
-        Ok(_) => return StatusCode::NOT_FOUND.into_response(),
-        Err(e) => return err(e),
-    };
-    Json(try_proposed(app, &card).await).into_response()
 }
 
 #[derive(Deserialize, Default)]

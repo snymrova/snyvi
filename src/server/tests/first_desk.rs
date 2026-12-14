@@ -102,3 +102,34 @@ async fn start_something_new_makes_one_folder_and_nothing_else() {
     let n = std::fs::read_dir(&under).unwrap().count();
     assert_eq!(n, 1, "one folder made, nothing else");
 }
+
+/// The sentence Welcome asks for is the desk's goal (1.79: its own route,
+/// the line's gone): one line, the window's to set, and Home's card shows it.
+#[tokio::test]
+async fn the_goal_is_one_line_the_window_sets_and_home_shows() {
+    let mut d = 0;
+    let (_tmp, _app, router, l) = gated_app_with("snyvi-goal", |store| {
+        d = store.create_desk("/tmp", Some("goal")).unwrap().id;
+    });
+    let at = format!("/api/desks/{d}/goal");
+    let (s, t) = page(
+        &router,
+        &l,
+        "POST",
+        &at,
+        Some(serde_json::json!({ "goal": "  A book about\ndog breeds  " })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    let (_, t) = page(&router, &l, "GET", "/api/home", None).await;
+    assert!(t.contains("\"goal\":\"A book about dog breeds\""), "{t}");
+    let (s, _) = page(
+        &router,
+        &l,
+        "POST",
+        &format!("/api/desks/{}/goal", d + 99),
+        Some(serde_json::json!({ "goal": "x" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

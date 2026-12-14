@@ -102,20 +102,18 @@ pub fn words_ok(w: &str) -> Option<String> {
 /// A routine's `when` in one line (1.66, plan e7fda1ca90), as an agent
 /// writes it for `offer_routine`:
 ///
-/// `every day 09:30 13:00 17:30; sun 20:00 news; on watch fast`
+/// `every day 09:30 13:00 17:30; sun 20:00 news`
 ///
 /// Lines split at `;`. A line is a cadence and its hours (`every` may be
 /// left out: `sun 20:00`), then the words that hour adds to the prompt
 /// (`news`), and `always` last when the gate is not asked at that hour.
-/// `on watch` turns the watch on, `on watch fast` with ten-second batches
-/// and thirty runs an hour (`events::pace`). Two ways to say times -- a
+/// 1.66-1.78's `on watch` is refused in words: the watch went in 1.79.
+/// Two ways to say times -- a
 /// cadence with several hours, and a `times` list -- were why three of nine
 /// jobs became one routine per hour.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct When {
     pub lines: Vec<Line>,
-    pub watch: bool,
-    pub fast: bool,
 }
 
 /// `when` read, or what to write instead, in words an agent can act on.
@@ -124,22 +122,15 @@ pub fn when(text: &str) -> std::result::Result<When, String> {
     for seg in text.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let low = seg.to_lowercase();
         let low: Vec<&str> = low.split_whitespace().collect();
-        match low.as_slice() {
-            ["on", "watch"] | ["watch"] => {
-                w.watch = true;
-                continue;
-            }
-            ["on", "watch", "fast"] | ["watch", "fast"] => {
-                w.watch = true;
-                w.fast = true;
-                continue;
-            }
-            _ => {}
+        if matches!(low.as_slice(), ["on", "watch", ..] | ["watch", ..]) {
+            return Err("a routine no longer wakes on a watch: give it times, like `every day 09:00` (a gate.sh can still let each one through or not)".into());
         }
         w.lines.push(when_line(seg)?);
     }
-    if w.lines.is_empty() && !w.watch {
-        return Err("`when` is empty: write it like `every day 09:00`, `mon 07:00; thu 07:00` or `on watch`".into());
+    if w.lines.is_empty() {
+        return Err(
+            "`when` is empty: write it like `every day 09:00` or `mon 07:00; thu 07:00`".into(),
+        );
     }
     if count(&w.lines) > MAX {
         return Err(format!(
@@ -378,8 +369,8 @@ mod when_tests {
 
     #[test]
     fn one_line_says_every_time() {
-        let w = when("every day 09:30 13:00 17:30 21:30; sun 20:00 news; mon 09:30 case always; on watch fast").unwrap();
-        assert!(w.watch && w.fast);
+        let w = when("every day 09:30 13:00 17:30 21:30; sun 20:00 news; mon 09:30 case always")
+            .unwrap();
         assert_eq!(w.lines.len(), 3);
         assert_eq!(w.lines[0].times.cadence, Cadence::Daily);
         assert_eq!(
@@ -395,9 +386,10 @@ mod when_tests {
     }
 
     #[test]
-    fn a_watch_alone_is_a_when_and_nonsense_says_what_to_write() {
-        let w = when("on watch").unwrap();
-        assert!(w.watch && !w.fast && w.lines.is_empty());
+    fn a_watch_is_refused_and_nonsense_says_what_to_write() {
+        assert!(when("every day 09:00; on watch fast")
+            .unwrap_err()
+            .contains("no longer wakes on a watch"));
         assert!(when("").unwrap_err().contains("every day 09:00"));
         assert!(when("whenever it rains")
             .unwrap_err()

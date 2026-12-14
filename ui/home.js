@@ -375,8 +375,6 @@ a.hm-ln:hover { text-decoration-color: currentColor; }
  *  cannot: it is what the page is for. Threads and Keys were sections until
  *  1.32; a reader who hid them has nothing left to show. */
 const WIDGETS = [
-  // 1.59: the wall (ui/wall.js), fetched after Home draws.
-  ["wall", "What people are building"],
   ["claude", "Claude"],
   ["friends", "Friends"],
 ];
@@ -614,22 +612,6 @@ const ago = t => c.rel(t), age = t => c.relShort(t);
  *  it in place (`tick`). */
 const live = t => `<span class="hm-live" data-t="${t}">${ago(t)}</span>`;
 
-/** The wall's section (ui/wall.js): imported once Home has drawn, filled
- *  in its place after every draw. Hidden, it is never fetched. */
-let wallMod = null, wallLoading = null;
-function wallFill() {
-  if (hidden().includes("wall")) return;
-  const el = () => c.docEl.querySelector("[data-wall]");
-  if (wallMod) { wallMod.fill(el(), c); return; }
-  let v = "";
-  try { v = JSON.parse(document.getElementById("boot").textContent || "{}").v || ""; } catch { /* unversioned */ }
-  wallLoading ||= import(`/assets/wall.js${v ? `?v=${v}` : ""}`).then(m => {
-    wallMod = m;
-    const at = el();
-    if (at) { at.outerHTML = m.html(c); m.fill(el(), c); }
-  }, () => { wallLoading = null; });
-}
-
 function resets(t) {
   const s = t - Date.now() / 1000;
   if (s <= 0) return "now";
@@ -659,21 +641,17 @@ function draw(j) {
   // its desk, the update card is under the foot, and keys are the desks' own.
   // 1.67: On you is the floor's first group, in the main column.
   // One desk (1.70): the pick-up card is the page, and what a floor of
-  // agents needs -- the quota, the week, the wall -- waits behind one line
+  // agents needs -- the quota, the week -- waits behind one line
   // at the foot until the reader asks for it or a second desk comes.
   const one = !!j.desks && j.desks.length === 1 && !j.desks[0].parked && !moreShown();
   const side = one ? arrived(j) : arrived(j) + w("claude", "Claude", claude(j)) +
     (anyFriend ? w("friends", "Friends", friends(j), fr.length ? ` <span class="n">${fr.length}</span>` : "") : "");
   const desks = parkedShelf(j);
-  // Last in the main column, and one height whatever it holds (ui/wall.js's
-  // WALL_H), so its cards filling in move nothing: not the foot, and not the
-  // side column under it at one column.
-  const wall = w("wall", "What people are building", wallMod ? wallMod.html(c) : `<div class="wl" data-wall style="height:178px"></div>`);
   const n = hid.filter(k => k !== "friends" || anyFriend).length;
   const html = `<div class="hm"><header class="hm-head" data-part="home.head"><h1>${homePill(j)}</h1><span class="hm-v">${esc(new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }))}</span>${weekLine(j)}</header>` +
     `<div class="hm-st">${status(j)}${rsSheet()}</div>` +
-    `<div class="hm-grid"><div class="hm-main">${one || oneDesk(j) ? "" : bar(j)}${one ? "" : yourWeek(j)}${floor(j)}${desks}${one ? "" : week(j) + wall}</div><div class="hm-side">${side}</div></div>` +
-    (one ? `<p class="hm-foot hm-foot-more">More on Home: Claude's quota · This week · What people are building · <button type="button" data-hm="more-home">Show</button></p>` : "") +
+    `<div class="hm-grid"><div class="hm-main">${one || oneDesk(j) ? "" : bar(j)}${one ? "" : yourWeek(j)}${floor(j)}${desks}${one ? "" : week(j)}</div><div class="hm-side">${side}</div></div>` +
+    (one ? `<p class="hm-foot hm-foot-more">More on Home: Claude's quota · This week · <button type="button" data-hm="more-home">Show</button></p>` : "") +
     `<p class="hm-foot" data-part="home.foot"><button type="button" data-hm="check">Check for updates</button> · ` +
     `<button type="button" data-hm="pair" data-tip="Pair with a friend" data-tip-sub="three words said over a call">Pair with a friend…</button>` +
     (n ? ` · ${plural(n, "section")} hidden · <button type="button" data-hm="unhide">Show</button>` : "") + `</p>` +
@@ -699,7 +677,6 @@ function draw(j) {
     if (el?.tagName === "INPUT") { const n = el.value.length; el.setSelectionRange(Math.min(sel?.[0] ?? n, n), Math.min(sel?.[1] ?? n, n)); }
   }
   wire();
-  wallFill();
   // The hand put back in the bar came before its listeners did.
   if (document.activeElement?.dataset?.hm === "bar") asks(document.activeElement);
   const up = c.docEl.querySelector(".hm-upd");

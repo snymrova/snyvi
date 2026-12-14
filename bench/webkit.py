@@ -898,9 +898,10 @@ def desk_scroll_rows(env, base):
 
 
 def idle_rows(env, base):
-    """The library with nothing happening, and then with an agent's note that
-    nobody has read. Both are held to QUIET: a note is news, not an animation
-    that runs for as long as the reader is away."""
+    """The library with nothing happening, and then with a document an agent
+    sent that nobody has read. Both are held to QUIET: what waits is news,
+    not an animation that runs for as long as the reader is away. (It was an
+    unread aside until 1.79, when asides became documents.)"""
     token, _, _ = capability(env, base)
     dpid = daemon_pid(base)
     before = web_processes()
@@ -912,19 +913,19 @@ def idle_rows(env, base):
         pid = one_new(before)
         if pid is None:
             return [("the library, idle", False, "not exactly one new web process")]
-        note = v.js("document.documentElement.dataset.note || 'none'")
-        rows.append(quiet("the library, idle", measure(v, pid, dpid), f"note {note}"))
+        rows.append(quiet("the library, idle", measure(v, pid, dpid), "nothing waiting"))
 
-        post(base, "/api/notes", {"text": "The bench left this, and nobody has read it.", "sender": "bench"},
-             {"authorization": f"Bearer {token}"})
-        ok = until(v, "!!document.documentElement.dataset.note && !!document.querySelector('#cn .cn-card, #cn .oy-pill')")
-        # The face perks up when a note comes -- two blinks, four pulses, under
-        # ten seconds (app.css) -- and its card rises in the corner and settles
-        # into the pill (ui/corner.js); the row is what it costs after that.
+        sent = post(base, "/api/docs", {"content": "# Unread\n\nThe bench left this, and nobody has read it.",
+                                        "title": "Unread", "origin": "mcp", "sender": "bench"},
+                    {"authorization": f"Bearer {token}"})
+        doc = (sent.get("doc") or {}).get("id", "")
+        ok = bool(doc) and until(v, "!!document.querySelector('#inbox-row .sec-n.accent')")
+        # What came lights the sidebar's count, and a card may rise in the
+        # corner and settle into the pill (ui/corner.js); the row is what it
+        # costs after that.
         v.wait(10000)
-        note = v.js("document.documentElement.dataset.note || 'none'")
-        rows.append(quiet("an unread note, idle", measure(v, pid, dpid), f"note {note}") if ok
-                    else ("an unread note, idle", False, "the note never reached the page"))
+        rows.append(quiet("an unread document, idle", measure(v, pid, dpid), f"doc {doc}") if ok
+                    else ("an unread document, idle", False, "the document never reached the page"))
     finally:
         v.win.destroy()
     return rows

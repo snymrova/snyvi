@@ -353,8 +353,8 @@
   const welcomePage = () => pages().then(m => m.welcomePage(), () => "");
   const connectClaude = (b, done) => pages().then(m => m.connectClaude(b, done), () => {});
   const refreshAgents = () => pagesMod?.refreshAgents();
-  /** /sidebars: the two sidebars arranged, and the widgets (ui/sidebars.js,
-   *  a chunk: arranging happens once in a while). */
+  /** /sidebars: the two sidebars arranged (ui/sidebars.js, a chunk:
+   *  arranging happens once in a while). */
   let sidebarsLoading = null;
   async function showSidebars(push = true) {
     if (push) leave();
@@ -366,7 +366,7 @@
     try { m = await (sidebarsLoading ||= chunk("sidebars")); }
     catch (e) { sidebarsLoading = null; toast("Could not open that page", { sub: e }); return; }
     if (state.view !== "sidebars") return;
-    await m.show({ docEl, esc, toast, deskApi, secHead, setLayout, view: () => state.view });
+    await m.show({ docEl, esc, toast, secHead, setLayout, layout: () => layout, view: () => state.view });
     if (push) swapIn();
     main.scrollTo({ top: 0, behavior: "instant" });
     afterRender();

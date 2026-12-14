@@ -1,5 +1,5 @@
 //! Who may call what. Three leaves, never confused: the write token (an
-//! agent's: send, aside, its own panel), the window's capability (a desk,
+//! agent's: send, its own panel), the window's capability (a desk,
 //! the reader's actions), and the window secret (stop, restart, update,
 //! mint). In front of them all, the host gate.
 

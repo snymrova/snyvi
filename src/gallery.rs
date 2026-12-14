@@ -1,13 +1,12 @@
-//! A gallery: the box an agent fills with what an image or a video model
-//! made for the reader (docs/WIDGETS.md, "A gallery").
+//! A desk's gallery: what an image or a video model made for the reader,
+//! added by the agent that made it (`add_to_gallery`) or a script (`snyvi
+//! gallery add`), and shown in the desk's rail under its sections, newest
+//! first, with the viewer a tile opens (`ui/gallery.js`).
 //!
-//! It is a pushed box like any other -- the card that asks first, Not now,
-//! Remove and its Undo, the six a desk has room for -- whose body snyvi
-//! draws itself: the newest outputs as tiles in one row, in the room the
-//! box keeps (`lines` × 20 px), so a new one never moves what is below.
-//! What tells `push` a body is a gallery's is `MARK` at the top of its
-//! Markdown, which the strict Markdown drops: the tiles are drawn again from
-//! `gallery_items` whenever it is pushed, allowed, or brought back.
+//! It was a widget box until 1.79, with a card that asked first. The
+//! widgets went; a picture an agent made for its desk simply lands here.
+//! An add can still name a gallery (`name`, default `gallery`): the viewer
+//! steps through them all, as one desk's.
 //!
 //! **An output is a file, copied in.** The agent downloads what a model
 //! gave it -- a provider's link expires within the hour, and a picture from
@@ -29,22 +28,19 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::path::Path;
 
-use super::{Body, Tone};
-
-/// The first line of a gallery's Markdown: an HTML comment, which the
-/// strict Markdown leaves out, and which says to `push` that the tiles
-/// are to be drawn from the outputs rather than the text.
-pub const MARK: &str = "<!-- gallery -->";
-
 /// The folder in snyvi's data folder the outputs are copied into.
 pub const DIR: &str = "gallery";
 
-/// A gallery's room when it does not say: four lines, 76 px tiles.
-pub const LINES_DEFAULT: u8 = 4;
-
-/// The tiles a box draws. The row is cut by the sidebar's width; these are
-/// enough for the widest one.
-const TILES: usize = 8;
+/// A gallery's name: lowercase letters, digits and dashes, 1 to 32,
+/// starting with a letter or a digit, as a widget's was.
+pub fn name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && !name.starts_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 
 /// The most outputs the viewer lists at once.
 pub const LIST_MAX: usize = 400;
@@ -276,7 +272,7 @@ pub fn clip(s: &str, n: usize) -> String {
 }
 
 /// A cost in dollars as millionths: what a model's price is said in, kept
-/// whole so the box's sum is exact. Negative and absurd costs are refused.
+/// whole so the gallery's sum is exact. Negative and absurd costs are refused.
 pub fn micros(dollars: f64) -> Option<i64> {
     (dollars.is_finite() && (0.0..=100_000.0).contains(&dollars))
         .then(|| (dollars * 1_000_000.0).round() as i64)
@@ -362,8 +358,9 @@ pub fn add(conn: &Connection, desk_id: i64, name: &str, a: &Add, now: i64) -> Re
     Ok(conn.last_insert_rowid())
 }
 
-/// A gallery's outputs, newest first: one desk's box, or -- `all` -- every
-/// desk's galleries, for the viewer's All desks.
+/// A gallery's outputs, newest first: one desk's gallery `name`, every
+/// gallery on the desk when `name` is empty, or -- `all` -- every desk's,
+/// for the viewer's All desks.
 pub fn items(
     conn: &Connection,
     desk_id: i64,
@@ -372,7 +369,7 @@ pub fn items(
     limit: usize,
 ) -> Result<Vec<Item>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {COLS} FROM gallery_items WHERE ?3 OR (desk_id = ?1 AND name = ?2)
+        "SELECT {COLS} FROM gallery_items WHERE ?3 OR (desk_id = ?1 AND (?2 = '' OR name = ?2))
          ORDER BY made_at DESC, id DESC LIMIT ?4"
     ))?;
     let rows = st.query_map(params![desk_id, name, all, limit as i64], row)?;
@@ -389,16 +386,18 @@ pub fn item(conn: &Connection, id: i64) -> Result<Option<Item>> {
         .optional()?)
 }
 
-/// How many outputs a box has, and what they cost together.
+/// How many outputs a desk's galleries have (`name` empty: all of them),
+/// and what they cost together.
 pub fn totals(conn: &Connection, desk_id: i64, name: &str) -> Result<(i64, i64)> {
     Ok(conn.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(cost_micros), 0) FROM gallery_items WHERE desk_id = ?1 AND name = ?2",
+        "SELECT COUNT(*), COALESCE(SUM(cost_micros), 0) FROM gallery_items
+         WHERE desk_id = ?1 AND (?2 = '' OR name = ?2)",
         params![desk_id, name],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
 }
 
-/// The box's count, eight characters at most: what it cost when anything
+/// The rail's count, eight characters at most: what it cost when anything
 /// said, else how many outputs.
 pub fn count_label(n: i64, cost_micros: i64) -> String {
     if cost_micros <= 0 {
@@ -415,147 +414,6 @@ pub fn count_label(n: i64, cost_micros: i64) -> String {
         d if d < 100_000.0 => format!("${d:.0}"),
         _ => "$99999+".into(),
     }
-}
-
-fn attr(s: &str) -> String {
-    html_escape::encode_double_quoted_attribute(s).into_owned()
-}
-
-/// A tile's tip: its caption, its model and its cost, or why it failed.
-fn tip(i: &Item) -> String {
-    let mut t = if i.caption.is_empty() {
-        i.job.clone()
-    } else {
-        i.caption.clone()
-    };
-    if !i.model.is_empty() {
-        t = if t.is_empty() {
-            i.model.clone()
-        } else {
-            format!("{t} · {}", i.model)
-        };
-    }
-    if i.cost_micros > 0 {
-        t.push_str(&format!(" · {}", count_label(1, i.cost_micros)));
-    }
-    if !i.failed.is_empty() {
-        t = format!("Failed: {}", i.failed);
-    }
-    t
-}
-
-/// The box's body: the newest outputs as tiles, each a button the viewer
-/// opens at. A picture is drawn from its file, a clip from its poster or as
-/// a play mark, one being made says so, one that failed is marked. Every
-/// cell has its size before anything loads.
-pub fn strip_html(items: &[Item], lines: u8) -> String {
-    let mut h = format!(
-        "<div class=\"gal\" style=\"--gal:{}px\">",
-        (lines as u32 * 20).saturating_sub(4)
-    );
-    for i in items.iter().take(TILES) {
-        let t = attr(&tip(i));
-        let inner = if !i.failed.is_empty() {
-            "<span class=\"gal-x\">failed</span>".to_string()
-        } else if i.file.is_empty() {
-            format!(
-                "<span class=\"gal-p\">making{}</span>",
-                if i.model.is_empty() {
-                    String::new()
-                } else {
-                    format!("<br>{}", attr(&clip(&i.model, 14)))
-                }
-            )
-        } else if i.kind == "video" && i.poster.is_empty() {
-            "<span class=\"gal-v\">▶</span>".to_string()
-        } else {
-            let src = if i.kind == "video" {
-                &i.poster
-            } else {
-                &i.file
-            };
-            format!(
-                "<img src=\"/gallery/{}\" alt=\"{t}\" loading=\"lazy\" decoding=\"async\">{}",
-                attr(src),
-                if i.kind == "video" {
-                    "<span class=\"gal-v on\">▶</span>"
-                } else {
-                    ""
-                }
-            )
-        };
-        h.push_str(&format!(
-            "<button type=\"button\" class=\"gal-t\" data-gal=\"{}\" data-tip=\"{t}\" aria-label=\"{t}\">{inner}</button>",
-            i.id
-        ));
-    }
-    h.push_str("</div>");
-    h
-}
-
-/// The Markdown a gallery keeps as its body, for `read_widgets`: `MARK`,
-/// then a line for each of its newest outputs.
-pub fn summary_md(items: &[Item], n: i64) -> String {
-    let mut md = format!(
-        "{MARK}\nA gallery, {n} output{}.",
-        if n == 1 { "" } else { "s" }
-    );
-    for i in items.iter().take(TILES) {
-        let what = if !i.failed.is_empty() {
-            format!("failed: {}", clip(&i.failed, 80))
-        } else if i.file.is_empty() {
-            "being made".to_string()
-        } else {
-            clip(&i.source, 160)
-        };
-        let line = format!(
-            "\n- #{} {} ({what})",
-            i.id,
-            clip(&tip(i), 100).replace('\n', " ")
-        );
-        if md.chars().count() + line.chars().count() > super::BODY_MAX {
-            break;
-        }
-        md.push_str(&line);
-    }
-    md
-}
-
-/// The body a gallery is pushed with, before its tiles are drawn: what
-/// `push` reads `MARK` in, the room it keeps, and `said`, the newest
-/// output in words, which the card that asks first shows.
-pub fn raw(lines: u8, said: &str) -> String {
-    let said = clip(said, 200).replace('\n', " ");
-    serde_json::json!({ "body": format!("{MARK}\nA gallery: {said}"), "lines": lines, "stale_after": 0 })
-        .to_string()
-}
-
-/// Whether a body is a gallery's.
-pub fn is_gallery(md: &str) -> bool {
-    md.trim_start().starts_with(MARK)
-}
-
-/// A gallery's body as it is now, and its tiles: what `push` keeps in the
-/// place of the Markdown it was sent. The room is the one it was sent with.
-pub fn body_now(
-    conn: &Connection,
-    desk_id: i64,
-    name: &str,
-    sent: &Body,
-) -> Result<(Body, String)> {
-    let shown = items(conn, desk_id, name, false, TILES)?;
-    let (n, cost) = totals(conn, desk_id, name)?;
-    // The count is money or a number, never an alarm: a failed output is
-    // marked on its own tile.
-    let b = Body {
-        md: summary_md(&shown, n),
-        tone: Tone::None,
-        count: count_label(n, cost),
-        lines: sent.lines,
-        stale_after: 0,
-    };
-    let html = strip_html(&shown, sent.lines);
-    Ok((b, html))
 }
 
 /// The reader picked output `id`, with a line: an answered turn for the

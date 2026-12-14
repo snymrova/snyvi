@@ -6,7 +6,7 @@
  * desk switch or Back put the reader on the panels, and nothing said a board
  * had been drawn on while they were elsewhere. Four things here:
  *
- * An address. A board or the page open over the desk is in the URL, as
+ * An address. A board open over the desk is in the URL, as
  * `/desk/<id>#view=board:<name>`: a reload, Back, Forward and a link land
  * on it. The hash, so the daemon's `/desk/{id}` page serves it as it is.
  * Folder has its own address already (`/b/...`).
@@ -111,7 +111,7 @@ function addrOpened(push) {
   if (push) { if (now !== "panels") addrSet(now, false); return; }
   let v = "panels";
   try { const m = /^#view=(.+)$/.exec(location.hash); if (m) v = decodeURIComponent(m[1]); } catch { /* panels */ }
-  if (v !== "page" && !(v.startsWith("board:") && boardsOf(d).includes(v.slice(6)))) v = "panels";
+  if (!(v.startsWith("board:") && boardsOf(d).includes(v.slice(6)))) v = "panels";
   if (v === "panels" && location.hash.startsWith("#view=")) addrSet("panels", false);
   if (v === now) return;
   addrQuiet = true;

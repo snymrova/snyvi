@@ -54,113 +54,53 @@ const head = k => `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" s
  *  same way and are remembered the same way. `open` draws it open anyway. */
 const secFolded = (key, open) => ctx.secFolded(key, open);
 
-/* ---------- the desk's widgets ----------
- * Seats in the rail, as the left has for the global ones (app.js
- * `seatFrame`): the rail draws each one's frame, and its body, count and
- * tone are patched into it, after a draw and on the `widget` event -- so an
- * agent writing "deploy 3/5" every second never redraws the rail, takes an
- * open field's focus or moves the documents' scroll. Asked for once a desk. */
-let wAt = null, wList = [], wGet = null, wQueue = [];
-async function getWidgets(id) {
-  if (id == null || wGet === id) return;
-  wGet = id; wQueue = [];
+/* ---------- the desk's gallery ----------
+ * What an agent made for this desk with an image or a video model
+ * (add_to_gallery, src/gallery.rs): a section only once the desk has one,
+ * last on the rail, so its coming moves nothing above it. One row of the
+ * newest tiles in a fixed room, every cell sized before a picture loads,
+ * and the count on the head. A tile opens the viewer there (ui/gallery.js,
+ * via menu.js); the head's picture opens it at the newest. Asked for once
+ * a desk, and again on the `gallery` event; the list stays drawn while a
+ * new one is on its way. */
+let gAt = null, gItems = [], gTotal = 0, gCount = "", gSeq = 0;
+const GAL_TILES = 8, GAL_PX = 56;
+async function getGallery(id) {
+  if (id == null) return;
+  const seq = ++gSeq;
   let j = null;
-  try { j = await ctx.api(`/api/desks/${id}/widgets`); } catch {}
-  wGet = null;
-  if (id !== deskId) return;
-  wAt = id; wList = (j && j.widgets) || [];
-  // What the daemon said while the list was on its way: played onto it,
-  // so a seat cleared in between is not a ghost until the next word.
-  const late = wQueue; wQueue = [];
-  late.forEach(widgetSaid);
+  try { j = await ctx.api(`/api/gallery?desk=${id}`); } catch {}
+  if (seq !== gSeq || id !== deskId) return;
+  gAt = id; gItems = (j && j.items) || []; gTotal = (j && j.total) || 0; gCount = (j && j.count) || "";
   if (current()) rail();
 }
-const forgetWidgets = () => { wAt = null; wList = []; gone = null; };
-/** An agent's widget the reader just removed (menu.js `removeWidget`): its
- *  place on the rail, the height it had, says "Removed · Undo" for a moment
- *  and then closes up -- the reader's own click, so the rail may move then.
- *  `from` is where its folder was kept, once the daemon says. */
-let gone = null;
-const GONE_MS = 4000;
-function goneSec(g) {
-  const t = g.from == null ? "" : ` data-wfrom="${ctx.esc(g.from)}"`;
-  if (g.back) return `<section class="sec wg" style="height:${g.h}px" data-w="${g.name}"><p class="wg-ask" role="status">Bringing ${ctx.esc(g.title)} back…</p></section>`;
-  return `<section class="sec wg" style="height:${g.h}px" data-w="${g.name}"><p class="wg-ask" role="status">Removed ${ctx.esc(g.title)}` +
-    `<button type="button" class="wg-allow" data-wundo="${g.name}" data-wd="${g.desk}" data-wown="${g.owner}"${t}${g.from == null ? " disabled" : ""}>Undo</button></p></section>`;
+const forgetGallery = () => { gAt = null; gItems = []; gTotal = 0; gCount = ""; gSeq++; };
+/** An output landed in desk `j.desk_id`'s gallery (the `gallery` event). */
+export function gallerySaid(j) { if (ctx && j && j.desk_id === deskId) getGallery(deskId); }
+/** A tile's tip: its caption, its model and its cost, or why it failed. */
+function galTip(x) {
+  if (x.failed) return `Failed: ${x.failed}`;
+  const cost = x.cost_micros > 0 ? (x.cost_micros < 10000 ? "<$0.01" : `$${(x.cost_micros / 1e6).toFixed(2)}`) : "";
+  return [x.caption || x.job, x.model, cost].filter(Boolean).join(" · ");
 }
-function widgetSec(d) {
-  if (wAt !== d.id) { getWidgets(d.id); return ""; }
-  const g = gone && gone.desk === d.id ? gone : null;
-  const shown = wList.filter(w => !w.hidden && w.name !== g?.name).map(ctx.seatFrame);
-  if (g) shown.splice(Math.min(g.at, shown.length), 0, goneSec(g));
-  return shown.join("");
+function galTile(x, esc) {
+  const t = esc(galTip(x)), src = x.kind === "video" ? x.poster : x.file;
+  const inner = x.failed ? `<span class="gal-x">failed</span>`
+    : !x.file ? `<span class="gal-p">making</span>`
+      : !src ? `<span class="gal-v">▶</span>`
+        : `<img src="/gallery/${esc(src)}" alt="${t}" loading="lazy" decoding="async">${x.kind === "video" ? `<span class="gal-v on">▶</span>` : ""}`;
+  return `<button type="button" class="gal-t" data-gal="${x.id}" data-tip="${t}" aria-label="${t}">${inner}</button>`;
 }
-/** A seat on this desk, for its box's menu: whether it is an agent's. */
-export const seatOf = (desk, name) => wAt === desk ? wList.find(w => w.name === name) : undefined;
-/** The reader removed `name` from its box: held in its place until Undo
- *  or the moment passes. Called before the daemon is asked, so the seat's
- *  `cleared` never draws the rail without it; `from` follows (`widgetKept`). */
-export function widgetGone(desk, name, owner) {
-  const el = document.getElementById(`wg-${desk}-${name}`), w = seatOf(desk, name);
-  if (!el || !w) return;
-  clearTimeout(gone?.timer);
-  const at = wList.filter(x => !x.hidden).indexOf(w);
-  gone = { desk, name, owner, at, h: el.offsetHeight, title: w.title || el.querySelector(".sec-nm")?.textContent || name, from: null };
-  gone.timer = setTimeout(() => { gone = null; if (current()) rail(); }, GONE_MS);
-  el.outerHTML = goneSec(gone);
-}
-/** The daemon removed it: Undo can be pressed, with where it was kept. */
-export function widgetKept(name, from) {
-  if (!gone || gone.name !== name) return;
-  // A seat whose folder was gone already had nothing to keep: no Undo.
-  if (from === null) { gone = null; if (current()) rail(); return; }
-  gone.from = from || "";
-  // The moment starts when Undo can be pressed, not when the daemon was
-  // asked: a slow removal does not eat into it.
-  clearTimeout(gone.timer);
-  gone.timer = setTimeout(() => { gone = null; if (current()) rail(); }, GONE_MS);
-  const b = document.querySelector(`[data-wundo="${window.CSS.escape(name)}"]`);
-  if (b) { b.dataset.wfrom = gone.from; b.disabled = false; }
-}
-/** Undo pressed, or the removal refused: the box draws again. A widget
- *  file's box comes back only when the runner has run it again, a round or
- *  two later (`waits`): its place holds, saying so, until that box arrives
- *  (`widgetSaid`), so the rail does not close up and open again. */
-const BACK_WAIT_MS = 20000, BOX_BACK_MS = 3000;
-export function widgetBack(name, waits = false) {
-  if (!gone || gone.name !== name) return;
-  clearTimeout(gone.timer);
-  // Its place holds until its box arrives (`widgetSaid`), which puts it
-  // back where it was rather than at the rail's end: a widget file's in a
-  // round or two, a box's at once.
-  gone.back = true;
-  gone.timer = setTimeout(() => { gone = null; if (current()) rail(); }, waits ? BACK_WAIT_MS : BOX_BACK_MS);
-  const el = document.querySelector(`[data-wundo="${window.CSS.escape(name)}"]`)?.closest("section");
-  if (el) el.outerHTML = goneSec(gone);
-}
-function fillSeats(d) {
-  if (wAt !== d.id) return;
-  for (const w of wList) { const el = document.getElementById(`wg-${d.id}-${w.name}`); if (el) ctx.patchSeat(el, w); }
-}
-/** A widget changed (the `widget` event): patched where it stands, or the
- *  rail drawn again when one came, went or was switched off. */
-export function widgetSaid(j) {
-  if (!ctx || !j || j.desk_id !== deskId) return;
-  if (wGet === j.desk_id) { wQueue.push(j); return; }
-  if (wAt !== j.desk_id) return;
-  const i = wList.findIndex(w => w.name === j.name);
-  if (j.cleared) { if (i >= 0) { wList.splice(i, 1); rail(); } return; }
-  // The box an Undo was waiting for: it takes its place back, where it was.
-  let at = null;
-  if (gone && gone.back && gone.name === j.name) { clearTimeout(gone.timer); at = gone.at; gone = null; }
-  const was = i >= 0 ? wList[i] : null;
-  if (was) wList[i] = j;
-  else if (at != null) wList.splice(Math.min(at, wList.length), 0, j);
-  else wList.push(j);
-  const el = document.getElementById(`wg-${j.desk_id}-${j.name}`);
-  // Shared, or made this desk's own (1.32): its frame says whose it is,
-  // so it is drawn again rather than patched.
-  if (was && was.hidden === j.hidden && was.owner === j.owner && el) ctx.patchSeat(el, j); else rail();
+function gallerySec(d) {
+  if (gAt !== d.id) { getGallery(d.id); return ""; }
+  if (!gTotal) return "";
+  const { esc } = ctx, money = gCount.includes("$");
+  const body = `<div class="gal" style="--gal:${GAL_PX}px" data-gdesk="${d.id}">${gItems.slice(0, GAL_TILES).map(x => galTile(x, esc)).join("")}</div>`;
+  return sec("gallery", "rail.gallery", "Gallery", {
+    tip: "Gallery", sub: "What an agent made for this desk with an image or a video model",
+    count: gTotal > 99999 ? "99999+" : gTotal, countTip: `${ctx.plural(gTotal, "output")}${money ? `, ${gCount} in all` : ""}`,
+    acts: `<button type="button" data-gal="" data-gdesk="${d.id}" data-tip="Open the gallery" data-tip-sub="Every output, newest first" aria-label="Open the gallery">${ico("pic")}</button>`,
+  }, body);
 }
 /** The reader arranged the sidebars: the rail in its new order. */
 export function arranged() { if (ctx && current()) rail(); }
@@ -279,23 +219,21 @@ function rail() {
       : docsOff === d.id ? noReach("docs") : live.length ? "" : waitingFirst(d, fresh, asked)) +
     (live.length ? `<p class="dk-offs-line">${waiting > shown.filter(x => x.unread && x !== gone).length ? `${waiting - shown.filter(x => x.unread && x !== gone).length} more waiting · ` : ""}` +
       `<button type="button" class="dk-link" data-a="docs-inbox" data-tip="This desk's documents" data-tip-sub="every one it sent, in the Inbox on this desk's chip">All ${live.length} in the Inbox →</button></p>` : "")),
-    // Documents under the panels that sent them, then the notes, Points after (1.68; src/widget.rs RIGHT); routines under the notes (19-routine.js).
-    // Next up over them (1.67, 31-line.js): the same notes, in an order.
-    notes: () => lineSec(d) + noteSec(d) + routineSec(d),
+    // Documents under the panels that sent them, then the notes, Points after (1.68; src/layout.rs RIGHT); routines under the notes (19-routine.js).
+    notes: () => noteSec(d) + routineSec(d),
     points: () => pointSec(vs),
-    widgets: () => widgetSec(d),
   };
   const lay = ctx.layout ? ctx.layout() : null, off = new Set(lay ? lay.hidden : []);
-  const order = (lay && lay.right.length ? lay.right : Object.keys(secs)).filter(id => secs[id] && !off.has(id) && !(id === "widgets" && off.has("right:widgets")));
+  const order = (lay && lay.right.length ? lay.right : Object.keys(secs)).filter(id => secs[id] && !off.has(id));
   const backHad = backHeld();
   // A board open over the desk puts its section first (25-views.js).
-  const drew = drawIn(ctx.tocEl, `<div class="dk-rail${quiet ? " dk-quiet" : ""}">${quiet ? quietBody(d, secs.docs()) : order.map(id => secs[id]()).join("")}</div>`);
+  const drew = drawIn(ctx.tocEl, `<div class="dk-rail${quiet ? " dk-quiet" : ""}">${quiet ? quietBody(d, secs.docs()) : order.map(id => secs[id]()).join("") + gallerySec(d)}</div>`);
   drawing = false;
   // The names go in after, and never into what the rail compares itself
   // with: a panel's name is its title, which an agent changes about once a
   // second, and a rail that counted it would find itself changed at every
   // tick of the clock.
-  if (drew) { vs.forEach(named); findFocus(); noteFocus(); checksFocus(); lineFocus(); rtFocus(); threadFocus(); backFocus(backHad); docsScroll(docsTop); loadImgs(); fillSeats(d); }
+  if (drew) { vs.forEach(named); findFocus(); noteFocus(); rtFocus(); threadFocus(); backFocus(backHad); docsScroll(docsTop); loadImgs(); }
   drawIn(stripEl(), stripHtml(d, vs, waiting));
   pageChips(vs, live);
   onYou(d);
@@ -621,8 +559,8 @@ function doneRows(d, dones, keep, esc) {
 }
 
 /** A line out on main for longer than `CHECK_FOLD_S`, still waiting for the
- *  reader's check, with no checks held (those keep their own block). */
-const agedCheck = x => !x.done && !x.gone && !x.suggested_by && !!shippedOf(x) && !atCheck(x)
+ *  reader's check. */
+const agedCheck = x => !x.done && !x.gone && !x.suggested_by && !!shippedOf(x)
   && x.landed_at > 0 && Date.now() / 1000 - x.landed_at > CHECK_FOLD_S;
 
 /** The aged checks as one row above the done half (#237): "3 shipped to
@@ -719,7 +657,7 @@ function noteRow(x, esc) {
   // No tab's name on a line (1.57): every tab is in the desk's folder, so a
   // line from another tab is still this desk's work; its stage words say
   // which tab a working agent is in.
-  const marks = x.done ? doneMark(x, esc) + picMark(x, esc) + tell(x, esc) + promiseMark(x, esc) : dueMark(x, esc) + docMark(x, esc) + promiseMark(x, esc) + picMark(x, esc) + checkMark(x, esc) + stageMark(x, esc);
+  const marks = x.done ? doneMark(x, esc) + picMark(x, esc) + tell(x, esc) + promiseMark(x, esc) : dueMark(x, esc) + docMark(x, esc) + promiseMark(x, esc) + picMark(x, esc) + stageMark(x, esc);
   // An agent's tick with nothing to show for it -- no commit, document or
   // URL -- is a hollow ✓, "needs a look" (1.48): no count, no nag.
   const bare = x.done && x.done_by && x.done_by !== "merged" && !x.done_commit && !x.done_doc && !x.done_evidence;
@@ -738,7 +676,7 @@ function noteRow(x, esc) {
     `<span class="dk-tools">${x.done ? "" : `<button type="button" data-a="note-edit" data-n="${x.id}" data-tip="Rewrite" aria-label="Rewrite ${esc(x.text)}">${ico("pen")}</button>`}<button type="button" data-a="note-x" data-n="${x.id}" data-tip="Take it off the list" data-tip-sub="nothing is deleted" aria-label="Take ${esc(x.text)} off the list">${ico("x")}</button></span></span>` +
     replyLine(x, esc) +
     `<span class="dk-meta"><button type="button" class="dk-num" data-a="note-num" data-c="#${x.id}" data-tip="Copy #${x.id}" data-tip-sub="to tell a panel which note" aria-label="Copy note number ${x.id}">#${x.id}</button>` +
-    `<span class="dk-marks">${marks}</span></span>` + checksRow(x, esc) + duePop(x, esc) + gatePop(x, esc) + checksPop(x, esc) +
+    `<span class="dk-marks">${marks}</span></span>` + duePop(x, esc) + gatePop(x, esc) +
     // A friend's open line says whose it is, on a line of its own; ticked,
     // its "Tell Trapti ✓" is one of the marks above.
     // Their initial, in their colour, as everywhere a friend shows (#123).
@@ -804,8 +742,6 @@ function stageMark(x, esc) {
   if (sh) {
     const where = sh.commit ? ` in ${esc(sh.commit.slice(0, 7))}` : sh.pr ? ` in PR #${esc(sh.pr)}` : "";
     const word = `<span class="dk-stage shipped words" role="img" data-tip="Shipped${where}" data-tip-sub="out on main, waiting for your check" aria-label="Shipped${where}, waiting for your check">shipped${where}</span>`;
-    // Checks held (1.58): Works and Not yet… are under the lines, on the row.
-    if (atCheck(x)) return word;
     return word +
       `<button type="button" class="dk-stage dk-chk ok" data-a="note-works" data-n="${x.id}" data-tip="Shipped${where}: it works" data-tip-sub="ticks it as yours" aria-label="It works: ${esc(x.text)}">✓ works</button>` +
       `<button type="button" class="dk-stage dk-chk" data-a="note-broken" data-n="${x.id}" data-tip="Not yet" data-tip-sub="say what is still wrong; it reopens, and the next agent's brief leads with it" aria-label="Still broken: ${esc(x.text)}">not yet…</button>`;
@@ -922,10 +858,8 @@ function gatePop(x, esc) {
       (x.ok_at ? act("note-ok", "Take the approval back", ` data-doc="${esc(x.stage_doc)}" data-undo="1"`) : act("note-ok", "Approve", ` data-doc="${esc(x.stage_doc)}" data-undo="0" data-tip="Approve the plan" data-tip-sub="a panel waiting at its prompt is told at once; one at work hears it at its next"`, true)) + `</p>`);
   }
   if (t) rows.push(`<p class="dk-gate-t">${esc(t.name)} · ${esc(t.stage)}${t.pr ? ` · PR ${esc(t.pr)}${t.ci ? ` ${esc(t.ci)}` : ""}` : ""}</p>`);
-  if (sh && !atCheck(x)) rows.push(`<p class="dk-gate-acts">${act("note-works", "✓ works", "", true)}${act("note-broken", "not yet…")}</p>`);
-  // What the reader will try once it is done (1.58, 24-checks.js).
-  const held = heldOf(x).length, hold = atCheck(x) ? "" : act("check-open", held ? `Your ${ctx.plural(held, "check")}` : "Hold a check…", ` data-tip="What you'll try when it's done" data-tip-sub="the builder sees only how many"`);
-  const more = [hold, x.doc ? act("note-doc", "Its document", ` data-d="${esc(x.doc)}"`) : "", act("note-edit", "Rewrite")].filter(Boolean).join("");
+  if (sh) rows.push(`<p class="dk-gate-acts">${act("note-works", "✓ works", "", true)}${act("note-broken", "not yet…")}</p>`);
+  const more = [x.doc ? act("note-doc", "Its document", ` data-d="${esc(x.doc)}"`) : "", act("note-edit", "Rewrite")].filter(Boolean).join("");
   rows.push(`<p class="dk-gate-acts">${more}</p>`);
   return `<span class="dk-gate" role="group" aria-label="Where ${esc(x.text)} is">${rows.join("")}</span>`;
 }
@@ -939,7 +873,7 @@ function gatePop(x, esc) {
  *  its circle unticks it. */
 function doneMark(x, esc) {
   const branch = x.on_branch ? `<span class="dk-stage branch" role="img" data-tip="On a branch: ${esc(x.done_commit.slice(0, 7))}" data-tip-sub="it says so until the commit is on main" aria-label="Claimed: on a branch"><span class="w">claimed · on a branch</span></span>` : "";
-  const again = x.recheck && !atCheck(x) ? `<button type="button" class="dk-stage dk-chk" data-a="note-broken" data-n="${x.id}" data-tip="Not yet" data-tip-sub="say what is still wrong; the tick comes off, and the next agent's brief leads with it" aria-label="Still broken: ${esc(x.text)}">not yet…</button>` : "";
+  const again = x.recheck ? `<button type="button" class="dk-stage dk-chk" data-a="note-broken" data-n="${x.id}" data-tip="Not yet" data-tip-sub="say what is still wrong; the tick comes off, and the next agent's brief leads with it" aria-label="Still broken: ${esc(x.text)}">not yet…</button>` : "";
   return branch + again;
 }
 
@@ -1277,10 +1211,8 @@ async function getNotes(id, again) {
   getFriends();
   if (!again && (notesAt === id || notesGet === id)) return;
   notesGet = id;
-  // The desk's routines move with the same event (19-routine.js), and its
-  // line (31-line.js).
+  // The desk's routines move with the same event (19-routine.js).
   routinesGet(id);
-  lineGet(id);
   let j;
   try { j = await ctx.api(`/api/desks/${id}/notes`); }
   catch { notesGet = null; if (id === deskId) { notesOff = id; if (current()) rail(); } return; }
@@ -1302,7 +1234,6 @@ async function getNotes(id, again) {
   const ticked = notesAt === id && was.some(stillOpen) && !next.some(stillOpen) && next.filter(x => x.done).length > was.filter(x => x.done).length;
   noteList = next; notesAt = id;
   promisedTo = new Map((j.promised || []).map(p => [p.note, p]));
-  setChecks(j.checks);
   if (ticked && ctx.done) ctx.done();
   if (current()) rail();
 }

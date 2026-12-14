@@ -10,13 +10,14 @@
 //! (`ui/corner.js`) the way the Inbox lists documents.
 //!
 //! - **Kinds.** `doc` and `version` (a document arrived, or a newer one),
-//!   `aside` (an agent's line, `crate::aside`), `line`, `reply` and `tick`
+//!   `aside` (an agent's line, through 1.78: asides are documents now, and
+//!   the old rows stay), `line`, `reply` and `tick`
 //!   (a friend's), `answered` (a turn the reader answered), `offered` (an
 //!   agent's offer to a friend, once answered), `told` (a shipped thread
 //!   the world heard of, with where, `crate::told`).
 //! - **Seen** is one watermark for the whole daemon: the dot means a row is
 //!   newer than it. Opening the tray in any page moves it.
-//! - **Kept.** An aside stays until the reader removes it, like a document.
+//! - **Kept.** An old aside stays until the reader removes it, like a document.
 //!   The rest is news, and after `NEWS_DAYS` it is pruned. A ✕ only sets
 //!   `removed_at`, and the Removed list can bring it back.
 
@@ -47,7 +48,7 @@ CREATE TABLE IF NOT EXISTS lately_seen (
 );
 "#;
 
-/// How long news is kept. Asides are kept until removed.
+/// How long news is kept. Old asides are kept until removed.
 pub const NEWS_DAYS: i64 = 14;
 /// Rows to a page of the tray; older ones come with `before`.
 pub const PAGE: usize = 50;
@@ -70,7 +71,7 @@ pub struct Row {
     pub doc: String,
     /// The kind's own: a project, a friend's id, the answer given.
     pub data: Value,
-    /// Whether it arrived glowing; an aside too soon after the last does not.
+    /// Whether it arrived glowing; an aside too soon after the last did not.
     pub lit: bool,
     pub seen: bool,
     pub removed: bool,
@@ -199,18 +200,6 @@ pub fn list(conn: &Connection, before: i64, now: i64) -> Result<Vec<Row>> {
     Ok(v)
 }
 
-/// Of one kind, newest first, removed ones included: the asides' own list.
-pub fn of_kind(conn: &Connection, kind: &str, limit: usize) -> Result<Vec<Row>> {
-    let upto = seen_upto(conn)?;
-    let mut st = conn.prepare(&format!(
-        "SELECT {COLS} FROM lately WHERE kind = ?1 ORDER BY id DESC LIMIT ?2"
-    ))?;
-    let v = st
-        .query_map(params![kind, limit as i64], |r| row(r, upto))?
-        .collect::<rusqlite::Result<_>>()?;
-    Ok(v)
-}
-
 /// Whether anything listed is newer than the watermark: the pill's dot.
 /// What the reader did themselves -- a turn answered, an offer settled -- is
 /// listed, and lights nothing.
@@ -242,8 +231,7 @@ pub fn see(conn: &Connection) -> Result<bool> {
 }
 
 /// Out of the list, kept for the Removed list and its restore. True when
-/// that changed anything. `kind` narrows it: the asides' routes touch only
-/// asides.
+/// that changed anything. `kind` narrows it to one kind of row.
 pub fn remove(conn: &Connection, ids: &[i64], kind: Option<&str>, now: i64) -> Result<bool> {
     set_removed(conn, ids, kind, now)
 }
@@ -274,16 +262,6 @@ pub fn removed(conn: &Connection, limit: usize) -> Result<Vec<Row>> {
         .query_map(params![limit as i64], |r| row(r, upto))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(v)
-}
-
-/// When the last aside that lit up arrived: the next one within the quiet
-/// joins the list without lighting up (`crate::aside`).
-pub fn last_lit_aside(conn: &Connection) -> Result<Option<i64>> {
-    Ok(conn.query_row(
-        "SELECT MAX(at) FROM lately WHERE kind = 'aside' AND lit = 1",
-        [],
-        |r| r.get(0),
-    )?)
 }
 
 #[cfg(test)]
@@ -408,34 +386,5 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM lately", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 2, "the old tick was pruned, the aside kept");
-    }
-
-    #[test]
-    fn of_kind_lists_removed_too() {
-        let c = db();
-        let a = add(&c, &new("aside", "a"), 0).unwrap();
-        add(&c, &new("doc", "d"), 0).unwrap();
-        remove(&c, &[a.id], Some("aside"), 1).unwrap();
-        let v = of_kind(&c, "aside", 5).unwrap();
-        assert_eq!(v.len(), 1);
-        assert!(v[0].removed);
-    }
-
-    #[test]
-    fn the_last_lit_aside() {
-        let c = db();
-        assert_eq!(last_lit_aside(&c).unwrap(), None);
-        add(&c, &new("aside", "a"), 10).unwrap();
-        add(
-            &c,
-            &New {
-                lit: false,
-                ..new("aside", "b")
-            },
-            20,
-        )
-        .unwrap();
-        add(&c, &new("doc", "d"), 30).unwrap();
-        assert_eq!(last_lit_aside(&c).unwrap(), Some(10));
     }
 }

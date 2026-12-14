@@ -1,5 +1,5 @@
 //! The library over HTTP: the tree, the inbox, search, a document and its
-//! versions, what the reader does to one (read, pin, remove, Undo), asides,
+//! versions, what the reader does to one (read, pin, remove, Undo), Lately,
 //! and the receive endpoint every transport ends in.
 
 use super::*;
@@ -682,95 +682,10 @@ async fn receive_and_tell(app: Arc<App>, payload: Payload) -> Response {
     }
 }
 
-/// An aside from an agent: kept, and shown to every page at once. Never a
-/// desktop notification -- an aside that could be missed costs nothing.
-pub(crate) async fn receive_aside(
-    State(app): S,
-    headers: HeaderMap,
-    Json(n): Json<crate::aside::NewAside>,
-) -> Response {
-    if !authorized(&app, &headers) {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": "missing or invalid token" })),
-        )
-            .into_response();
-    }
-    // Turned off in About: the door is closed, whoever knocks. The words are
-    // what the agent reads back, and its tool says not to try again.
-    if !asides_on(&app) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "asides are off in About" })),
-        )
-            .into_response();
-    }
-    // Where it came from, for the click; the token above is the only gate.
-    let from = crate::receive::pane_origin(&app.store, n.pane.as_deref());
-    match app
-        .store
-        .clocked(|c, now| crate::aside::add(c, n, from, now))
-    {
-        Ok((aside, row)) => {
-            emit_asides(&app);
-            emit(&app, "lately", json!({ "row": row }));
-            (
-                StatusCode::CREATED,
-                Json(json!({ "note": aside, "window": app.has_window() })),
-            )
-                .into_response()
-        }
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-    }
-}
-
-/// The newest asides, removed ones flagged: `/api/notes`, the `notes`
-/// event, and the boot payload.
-pub(crate) fn aside_list(app: &App) -> Vec<crate::aside::Aside> {
-    app.store
-        .clocked(|c, _| Ok(crate::aside::list(c)))
-        .unwrap_or_default()
-}
-
-fn emit_asides(app: &App) {
-    emit(app, "notes", json!({ "notes": aside_list(app) }));
-}
-
-pub(crate) async fn asides(State(app): S) -> Json<serde_json::Value> {
-    Json(json!({ "notes": aside_list(&app) }))
-}
-
-/// A reader looked: the glow goes out in every page, and Lately's dot with
-/// it -- one watermark for both.
-pub(crate) async fn see_asides(State(app): S, headers: HeaderMap) -> Response {
-    see_lately(State(app), headers).await
-}
-
+/// Which Lately rows a ✕ or its Undo is for. Old aside rows among them.
 #[derive(Deserialize)]
-pub(crate) struct AsideIds {
+pub(crate) struct LatelyIds {
     pub(crate) ids: Vec<i64>,
-}
-
-/// A reader closed an aside, or all of them: gone from the card in every
-/// page. Only flagged, so `restore` is the Undo.
-pub(crate) async fn dismiss_asides(
-    State(app): S,
-    headers: HeaderMap,
-    Json(b): Json<AsideIds>,
-) -> Response {
-    lately_set(&app, &headers, &b.ids, Some("aside"), true)
-}
-
-pub(crate) async fn restore_asides(
-    State(app): S,
-    headers: HeaderMap,
-    Json(b): Json<AsideIds>,
-) -> Response {
-    lately_set(&app, &headers, &b.ids, Some("aside"), false)
 }
 
 /// Log a message in Lately and tell every page: what each writer calls
@@ -873,17 +788,13 @@ pub(crate) async fn lately(
     .into_response()
 }
 
-/// The reader opened the tray, or looked at an aside: the dot goes out in
-/// every page.
+/// The reader opened the tray: the dot goes out in every page.
 pub(crate) async fn see_lately(State(app): S, headers: HeaderMap) -> Response {
     if let Some(no) = refuse_reader(&app, &headers) {
         return no;
     }
     match app.store.clocked(|c, _| crate::lately::see(c)) {
-        Ok(true) => {
-            emit_asides(&app);
-            emit(&app, "lately", json!({ "seen": true }));
-        }
+        Ok(true) => emit(&app, "lately", json!({ "seen": true })),
         Ok(false) => {}
         Err(e) => return err(e),
     }
@@ -893,42 +804,33 @@ pub(crate) async fn see_lately(State(app): S, headers: HeaderMap) -> Response {
 pub(crate) async fn remove_lately(
     State(app): S,
     headers: HeaderMap,
-    Json(b): Json<AsideIds>,
+    Json(b): Json<LatelyIds>,
 ) -> Response {
-    lately_set(&app, &headers, &b.ids, None, true)
+    lately_set(&app, &headers, &b.ids, true)
 }
 
 pub(crate) async fn restore_lately(
     State(app): S,
     headers: HeaderMap,
-    Json(b): Json<AsideIds>,
+    Json(b): Json<LatelyIds>,
 ) -> Response {
-    lately_set(&app, &headers, &b.ids, None, false)
+    lately_set(&app, &headers, &b.ids, false)
 }
 
 /// A ✕ on rows, or its Undo: every page redraws its list.
-fn lately_set(
-    app: &App,
-    headers: &HeaderMap,
-    ids: &[i64],
-    kind: Option<&str>,
-    off: bool,
-) -> Response {
+fn lately_set(app: &App, headers: &HeaderMap, ids: &[i64], off: bool) -> Response {
     if let Some(no) = refuse_reader(app, headers) {
         return no;
     }
     let changed = app.store.clocked(|c, now| {
         if off {
-            crate::lately::remove(c, ids, kind, now)
+            crate::lately::remove(c, ids, None, now)
         } else {
-            crate::lately::restore(c, ids, kind)
+            crate::lately::restore(c, ids, None)
         }
     });
     match changed {
-        Ok(true) => {
-            emit_asides(app);
-            emit(app, "lately", json!({ "changed": ids }));
-        }
+        Ok(true) => emit(app, "lately", json!({ "changed": ids })),
         Ok(false) => {}
         Err(e) => return err(e),
     }
@@ -1032,10 +934,6 @@ pub(crate) struct FolderBody {
     pub(crate) desk: Option<i64>,
     /// A project's root, as the sidebar's project rows know it.
     pub(crate) project: Option<i64>,
-    /// A widget file's folder, by its name and the desk it belongs to (0,
-    /// or none: shared): the reader reads what Allow would take (1.36).
-    pub(crate) widget: Option<String>,
-    pub(crate) owner: Option<i64>,
 }
 
 /// The directory Open in file manager opens for a document, if one exists.
@@ -1126,15 +1024,10 @@ pub(crate) fn folder_of(app: &App, b: &FolderBody) -> Option<std::path::PathBuf>
             .and_then(|d| doc_folder(app, &d))
     } else if let Some(id) = b.desk {
         app.store.desk(id).ok().flatten().map(|d| d.root.into())
-    } else if let Some(id) = b.project {
-        app.store.project_root(id).map(Into::into)
     } else {
-        b.widget
-            .as_deref()
-            .filter(|n| crate::widget::name_ok(n))
-            .map(|name| {
-                crate::widget::files::folder_of(&app.paths.config_dir, b.owner.unwrap_or(0), name)
-            })
+        b.project
+            .and_then(|id| app.store.project_root(id))
+            .map(Into::into)
     };
     dir.filter(|d| d.is_dir())
 }

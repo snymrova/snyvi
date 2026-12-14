@@ -4,9 +4,9 @@
 //! A pipeline was a panel that worked through a list of steps, one step
 //! looped, or a goal a planner wrote, each stage a fresh Claude started by
 //! the daemon. The window stopped offering it in 1.43, and 1.67 took the
-//! code out: its one good idea, "work the list until it is done", is the
-//! line (`crate::desk::line`), where the reader presses Start next and no
-//! daemon starts an agent on its own.
+//! code out: its one good idea, "work the list until it is done", became
+//! the line, where the reader pressed Start next and no daemon started an
+//! agent on its own; the line went too in 1.79, its goal kept (`desk::goal`).
 //!
 //! Nothing is deleted, so the rows a reader made stay in the database, and
 //! a new database still gets the two tables: one schema for every install,

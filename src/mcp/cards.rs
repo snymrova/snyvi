@@ -1,7 +1,8 @@
 //! show_card and clear_card: the small things above the rail's foot while
 //! this panel has focus (`crate::card`, #162) -- a link to where the work
 //! can be seen, or a word on where it is -- each for as long as it says.
-//! A widget is the desk's lasting figure; a card is the panel's passing word.
+//! A number on the organization's dashboard is the lasting figure; a card
+//! is the panel's passing word.
 //! pin_link: the desk's lasting doorways, in the rail's foot itself
 //! (`crate::links`) -- the live site, a preview, a dashboard.
 
@@ -12,8 +13,8 @@ use serde_json::{json, Value};
 const SHOW: &str = "Show a small card above the rail's foot while this panel has focus: `kind` link, with a label and url, for a \
 place the user will want while you work (a preview, a deploy, a CI run); or `kind` text for progress worth a \
 glance (\"Building 3/7\"), with `tone` and `for`, the seconds it stays. Send the same `id` again to update \
-it in place. Never a paragraph or something the user must do (hand_over); a figure for the whole desk is \
-set_widget. A card the user closed stays closed.";
+it in place. Never a paragraph or something the user must do (hand_over). A card the user closed stays \
+closed.";
 
 const PIN: &str = "Pin a link in the rail's foot of this desk: a place its work lives that the user will want one click away on \
 any day (the live site, a staging deploy that stays, a dashboard, the docs). It stays until the user takes \

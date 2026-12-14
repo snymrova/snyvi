@@ -156,7 +156,7 @@ const OLD_1_42: &str =
 const OLD_1_43: &str = "ALTER TABLE turns DROP COLUMN away;";
 
 /// And of 1.45's: which pane proposed a widget file (step 26,
-/// `widget::PROPOSED_BY_1_46`).
+/// `layout::PROPOSED_BY_1_46`).
 const OLD_1_45: &str = "ALTER TABLE widget_prefs DROP COLUMN proposed_by;";
 
 /// And of 1.46.1's: who named a pane (step 27, `desk::NAME_BY_COLUMNS_1_46`).
@@ -188,7 +188,7 @@ const OLD_1_71: &str = "DROP TABLE org_records; DROP TABLE org_links; DROP TABLE
   DROP TABLE orgs; DROP TABLE org_desks; DROP TABLE org_fields;
   DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;";
 
-/// 1.67's steps, taken back (step 41, `desk::line::COLUMNS_1_67`): a desk's
+/// 1.67's steps, taken back (step 41, `store::COLUMNS_1_67`): a desk's
 /// goal, and a note's place in the queue, its done-when, claim and worktree;
 /// (step 42, `peer::COLUMNS_1_67`) a line's folder and a review asked.
 const OLD_1_67: &str = "ALTER TABLE desks DROP COLUMN goal; ALTER TABLE desk_notes DROP COLUMN ord;
@@ -221,16 +221,16 @@ const OLD_1_63: &str = "DROP TABLE routine_times; DROP TABLE routine_events;
   ALTER TABLE routines DROP COLUMN dropped; ALTER TABLE routines DROP COLUMN woke; ALTER TABLE routine_runs DROP COLUMN five_before;
   ALTER TABLE routine_runs DROP COLUMN five_after; ALTER TABLE routine_runs DROP COLUMN woke;";
 
-/// 1.58's step, taken back: the checks held on a note (step 36,
-/// `desk::checks::COLUMNS_1_58`).
-/// 1.62's step, taken back (step 37, `page::COLUMNS_1_62`): the page's main
-/// link, points and story, the line's follows and reads, and the follows.
+/// 1.62's step, taken back (step 37, `store::COLUMNS_1_62`): the page's main
+/// link, points and story, the wall's follows and reads, and the follows.
 const OLD_1_62: &str =
     "ALTER TABLE pages DROP COLUMN cta_label; ALTER TABLE pages DROP COLUMN cta_url;
   ALTER TABLE pages DROP COLUMN points; ALTER TABLE pages DROP COLUMN story;
   ALTER TABLE pages DROP COLUMN follows; ALTER TABLE pages DROP COLUMN follower_names;
   ALTER TABLE pages DROP COLUMN reads; DROP TABLE wall_follows;";
 
+/// 1.58's step, taken back: the checks held on a note (step 36,
+/// `store::COLUMNS_1_58`).
 const OLD_1_58: &str = "DROP TABLE note_checks;";
 
 /// 1.57's step, taken back (step 35, `desk::groups::COLUMNS_1_57` and
@@ -2243,7 +2243,7 @@ fn a_1_62_routine_opens_with_its_one_hour_as_its_one_time() {
         (r.every.as_str(), r.due_at),
         ("every day 07:30", 1_800_000_000)
     );
-    assert_eq!((r.gate.as_str(), r.watch.as_str(), r.slim), ("", "", false));
+    assert_eq!((r.gate.as_str(), r.slim), ("", false));
     let t = crate::routine::times::times_of(&conn, r.id).unwrap();
     assert_eq!(t.len(), 1);
     assert_eq!(

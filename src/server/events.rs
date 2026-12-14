@@ -99,10 +99,9 @@ pub(crate) fn focused(app: &App) -> bool {
     m.values().any(|v| v.focused)
 }
 
-/// Whether a widget is in view: a global one (`None`) while any page can be
-/// seen, a desk's while a page that can be seen shows that desk. What a
-/// widget file's command runs on (`crate::widget::run`): nothing runs for a
-/// sidebar nobody can see.
+/// Whether a desk is in view: any desk (`None`) while any page can be
+/// seen, desk `Some(id)` while a page that can be seen shows it. `open_view`
+/// asks it (`api_board`): nothing opens on a desk nobody can see.
 pub(crate) fn in_view(app: &App, desk: Option<i64>) -> bool {
     let mut m = FOCUSED.lock().unwrap();
     if app.pages.load(Ordering::Relaxed) == 0 {
@@ -111,22 +110,6 @@ pub(crate) fn in_view(app: &App, desk: Option<i64>) -> bool {
     }
     m.values()
         .any(|v| v.visible && (desk.is_none() || v.desk == desk))
-}
-
-/// The desks some page in view shows, for the runner's round.
-pub(crate) fn desks_in_view(app: &App) -> Vec<i64> {
-    if app.pages.load(Ordering::Relaxed) == 0 {
-        return Vec::new();
-    }
-    let m = FOCUSED.lock().unwrap();
-    let mut out: Vec<i64> = m
-        .values()
-        .filter(|v| v.visible)
-        .filter_map(|v| v.desk)
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out
 }
 
 /// How long since a page was in front, for the updater's doors: none while

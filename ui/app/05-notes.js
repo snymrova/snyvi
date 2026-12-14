@@ -5,9 +5,7 @@
    * the card that rises from outside are ui/corner.js (plan b0bca0a11f),
    * fetched when there is something to show: the boot payload says Lately
    * holds something unseen or something waits on the reader, an event says
-   * a message came, a desk opens, or Ctrl Alt Y asks for it. Until then the
-   * page keeps only the mark: `data-note` on the root, which makes the logo
-   * blink while an agent's aside waits. */
+   * a message came, a desk opens, or Ctrl Alt Y asks for it. */
   /** A shortcut as this machine writes it (docs/DESIGN.md §3.4): glyphs on
    *  macOS, words everywhere else, key names title-cased. "mod" is ⌘ on a
    *  Mac and Ctrl elsewhere; "ctrl+alt+w" is ⌃⌥W or Ctrl Alt W. Every
@@ -24,8 +22,8 @@
 
   /* snyvi's own asides: four lines at four first moments, each once, each
    * pointing into /start. Not a tour and not a checklist: their words, and
-   * the holding back while an agent's aside is unseen, are corner.js's
-   * (`says`); first paint carries only their names. */
+   * the holding back inside the quiet minutes, are corner.js's (`says`);
+   * first paint carries only their names. */
   const OWN = new Set(["first-doc", "two-waiting", "blocked", "version"]);
   /* Lately is hidden: no clock in the sidebar's foot or its rail, no column
    * on Home, no dot and no blinking mark for what waits in it. What comes
@@ -52,9 +50,6 @@
   const snyviSays = key => { if (OWN.has(key) && !store.get(`snyvi.seen.${key}`)) corner(m => m.says(key)); };
   // A moment held when the last page closed is still owed.
   if ((store.get("snyvi.own.held") || "[]") !== "[]") setTimeout(() => corner(m => m.sayHeld()), 30e3);
-  // The logo's mark for an unseen aside is the corner's (`mark`), set once
-  // it loads; with Lately hidden there was nothing to set before it. Its
-  // early copy here paid for On you's arrival (1.54), in this same part.
   // Ctrl+Alt+Y ("you") opens and closes the corner's tray on every page; a
   // desk's corner hears it first, its panels' keys included (10-onyou.js).
   document.addEventListener("keydown", e => {
@@ -237,12 +232,12 @@
   // back says again (the daemon may be a new process: `sayFocus(true)`).
   // With it, whether the page can be seen at all and the desk it shows --
   // a document read over a desk shows the desk's rail -- which is what
-  // decides whether a widget runs (src/widget/run.rs).
+  // decides whether an agent's `open_view` opens (src/server/api_board.rs).
   let saidFocus = null, focusSeq = 0;
   // The page's own name, which its event stream carries too (08-desks.js
   // `connect`): when the stream ends, the daemon drops this page's word,
-  // so a window that died without `pagehide` is not "in view" for the
-  // runner (src/server/events.rs).
+  // so a window that died without `pagehide` is not "in view"
+  // (src/server/events.rs).
   const pageMark = state.page = Math.random().toString(36).slice(2);
   function sayFocus(again, leaving) {
     const focused = !leaving && document.hasFocus() && !document.hidden, visible = !leaving && !document.hidden;

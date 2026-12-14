@@ -14,14 +14,14 @@ node site/serve.mjs 7801          # preview the way Cloudflare serves it; never 
 
 What it reads, so it can't drift from the app: the theme tokens from
 `ui/app.css` and `ui/themes.css`; snyvi's face from `FACES` in `ui/app/`;
-`docs/GUIDE.md`, `WIDGETS.md` and `PEER.md` through snyvi's own renderer;
+`docs/GUIDE.md` and `PEER.md` through snyvi's own renderer;
 the release titles from the tags' merge commits; the version from the
 newest release. `--offline` skips GitHub and lists the releases from the tags.
 
 | Source | Becomes |
 |---|---|
 | `src/pages/*.html` | `/`, `/install`, `/privacy`, the 404. A JSON comment on top says the path, title, and which row is current. `{{install}}`, `{{shot:name\|alt}}`, `{{icon:x}}`, `{{mascot:feel}}` expand. |
-| `docs/*.md` | `/guide`, `/guide/widgets`, `/guide/friends` |
+| `docs/*.md` | `/guide`, `/guide/friends` |
 | the tags | `/changelog` |
 | `src/_headers`, `src/_redirects` | Cloudflare's: `/install.sh` is a 302 to the script on GitHub |
 | `src/og.png` | the share picture, taken from the built page at 1200×630 |

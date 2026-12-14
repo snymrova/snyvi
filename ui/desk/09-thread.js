@@ -323,108 +323,24 @@ const sendsHere = v => idle(v) && runsHere(v);
 
 
 
-/** What the reader picked on a widget's or a box's card: how long it
- *  lasts, by card id; what Try once printed; whose script is open. */
-const sgFor = new Map(), sgTry = new Map(), sgScript = new Set();
-/** Whose card shows every duration (1.56): one default is said, and
- *  "change" opens the four. One yes had seven controls (audit B3). */
-const sgForOpen = new Set();
-/** How long a widget lasts, in the card's words. `panel` only for one an
- *  agent in a panel still open asked for. */
-const LASTS = [["", "Until I turn it off"], ["today", "For today"], ["week", "For a week"], ["panel", "While panel"]];
-/** Seconds as the card says them. */
-const every = n => n < 60 ? `${n} s` : n % 60 ? `${Math.round(n / 6) / 10} min` : `${n / 60} min`;
-/** The card's pick as the daemon keeps it: until when, and whose panel. */
-function lastsBody(s) {
-  const k = sgFor.has(s.id) ? sgFor.get(s.id) : s.lasts || "";
-  if (k === "today") { const t = new Date(); t.setHours(24, 0, 0, 0); return { until: Math.floor(t / 1000), until_pane: "" }; }
-  if (k === "week") return { until: Math.floor(Date.now() / 1000) + 7 * 86400, until_pane: "" };
-  if (k === "panel") return { until: 0, until_pane: s.pane || "" };
-  return { until: 0, until_pane: "" };
-}
-
-/** Suggested, under Your turn in the tray: panels, desks and widgets an
- *  agent thinks the work wants. Nothing opens or runs until a click. */
+/** Suggested, under Your turn in the tray: panels and desks an agent
+ *  thinks the work wants. Nothing opens or runs until a click. A widget's
+ *  or a box's card from before 1.79 never reaches here: the daemon leaves
+ *  them out (src/thread.rs `suggestions`). */
 function sugRows(f, d) {
   const { esc } = ctx;
   const gone = filedGone && filedGone.k === "s" ? filedGone : null;
   if (!f.suggestions.length && !gone) return "";
-  // A widget is a widget file an agent wrote (propose_widget): the card
-  // shows all that will run, where and how often, and can try it once; Add
-  // puts it with the rest, on this desk unless the card says otherwise, for
-  // as long as the reader picks. A box is a panel's first set_widget here:
-  // what it would show, and Allow or Not now (#111).
   const what = s => s.kind === "desk" ? `A desk for <span class="mono">${esc(tilde(s.folder))}</span>`
-    : s.kind === "widget" ? `A widget: ${esc(s.name)}`
-    : s.kind === "box" ? `A box on this desk: ${esc(s.name)}`
     : esc(s.name || "A panel");
-  const lastsRow = s => {
-    const n = slotOf(d, s.pane), pick = sgFor.has(s.id) ? sgFor.get(s.id) : s.lasts || "";
-    const say = ([k, l]) => `${l}${k === "panel" ? ` ${n} is open` : ""}`;
-    if (!sgForOpen.has(s.id)) {
-      const cur = LASTS.find(([k]) => k === pick) || LASTS[0];
-      return `<p class="sg-for" role="group" aria-label="How long"><span class="tn-by">${esc(say(cur).toLowerCase())}</span><button type="button" class="tn-opt quiet" data-a="sg-for-open" data-s="${s.id}" data-tip="How long it stays" data-tip-sub="today, a week, while its panel is open, or until you turn it off">change</button></p>`;
-    }
-    return `<p class="sg-for" role="group" aria-label="How long">` + LASTS.filter(([k]) => k !== "panel" || n).map(([k, l]) =>
-      `<button type="button" class="sg-chip" data-a="sg-for" data-s="${s.id}" data-v="${k}" aria-pressed="${pick === k}">${say([k, l])}</button>`).join("") + `</p>`;
-  };
-  const widgetBits = s => {
-    // A card from before 1.32 may say every desk, or global; an agent's
-    // widget is its desk's own since.
-    const x = s.detail || {}, at = x.where === "global" ? "on the left, on every page, run in its own folder"
-      : x.where === "every" ? "on every desk, each run in its desk's folder"
-      : `this desk's own, run in <span class="mono">${esc(tilde(d.root || ""))}</span>`;
-    // Every file the proposal brings is on the card, folded, as the script
-    // is: Add allows the whole folder, so the reader can read all of it.
-    const tried = sgTry.get(s.id);
-    const fold = (key, name, text, f) => {
-      const open = sgScript.has(key), n = text.split("\n").length;
-      return `<button type="button" class="sg-fold" data-a="sg-script" data-s="${s.id}"${f ? ` data-f="${esc(f)}"` : ""} aria-expanded="${open}">${open ? "Hide" : "Show"} ${esc(name)} (${n} line${n === 1 ? "" : "s"})</button>` +
-        (open ? `<pre class="sg-script">${esc(text)}</pre>` : "");
-    };
-    // A setting as the script gets it: its key, what /sidebars calls it,
-    // and the value it starts with.
-    const sets = Object.entries(x.settings || {}).map(([k, v]) => `<span class="mono">${esc(k)}</span>` +
-      (v?.label ? ` (${esc(v.label)})` : "") + (v?.default != null && v.default !== "" ? ` = <span class="mono">${esc(JSON.stringify(v.default))}</span>` : ""));
-    // The keys it names (1.46): Add gives the run each from this desk's
-    // Keys, and the reader sees which before they do.
-    const keys = (x.keys || []).map(k => `<span class="mono">${esc(k)}</span>`);
-    // What Try once printed: whole, scrolling past the box's room, with
-    // the count and tone it would show -- a card is not a seat.
-    const printed = tried && !tried.busy && !tried.error
-      ? `<div class="wg-body sg-tried" role="status">${tried.count ? `<p class="sg-count ${esc(tried.tone || "")}">${esc(tried.count)}</p>` : ""}${tried.html || "<p>(it printed nothing)</p>"}</div>` : "";
-    return `<p class="tn-by">${at} · every ${every(x.every || 60)} while in view</p>` +
-      `<code class="sg-cmd" data-tip="Runs this on a timer while the widget is in view" data-tip-sub="${esc(s.cmd)}" data-tip-overflow>${esc(s.cmd)}</code>` +
-      (x.script ? fold(s.id, x.script_name || "script", x.script, "") : "") +
-      (x.files || []).map(f => fold(`${s.id}/${f.name}`, f.name, f.text || "", f.name)).join("") +
-      (sets.length ? `<p class="tn-by">Settings on /sidebars: ${sets.join(", ")}</p>` : "") +
-      (keys.length ? `<p class="tn-by" data-tip="Keys it is given" data-tip-sub="Each from this desk's Keys list, in the run's environment; nothing else of the desk's">Uses ${keys.length === 1 ? "the key" : "the keys"} ${keys.join(", ")}</p>` : "") +
-      (tried ? tried.busy ? `<p class="tn-by" role="status">Running it once…</p>`
-        : tried.error ? `<p class="wg-err sg-tried" role="status">${esc(tried.error)}</p>`
-        : printed : "");
-  };
-  const act = s => s.kind === "desk" ? "Open desk" : s.kind === "widget" ? "Add" : s.kind === "box" ? "Allow" : s.lasts === "back" ? "Open in the back" : "Open panel";
+  const act = s => s.kind === "desk" ? "Open desk" : s.lasts === "back" ? "Open in the back" : "Open panel";
   const rows = f.suggestions.map(s => `<li class="dk-sugcard"><p class="sg-what">${what(s)}</p>` +
-    (s.kind === "widget" ? widgetBits(s)
-      : s.kind === "box" ? (s.cmd ? `<p class="sg-box">${esc(s.cmd)}</p>` : "")
-      : s.kind !== "desk" ? `<code class="sg-cmd" data-tip="Runs exactly this" data-tip-sub="${esc(s.cmd)}" data-tip-overflow>${esc(s.cmd)}</code>` : "") +
-    `<p class="tn-by">${esc(s.why)}${s.by && s.kind !== "box" ? ` · ${esc(s.by)}` : ""}</p>` +
-    (s.kind === "widget" || s.kind === "box" ? lastsRow(s) : "") +
+    (s.kind !== "desk" ? `<code class="sg-cmd" data-tip="Runs exactly this" data-tip-sub="${esc(s.cmd)}" data-tip-overflow>${esc(s.cmd)}</code>` : "") +
+    `<p class="tn-by">${esc(s.why)}${s.by ? ` · ${esc(s.by)}` : ""}</p>` +
     `<div class="tn-acts"><button type="button" class="tn-opt" data-a="sg-open" data-s="${s.id}">${act(s)}</button>` +
-    (s.kind === "widget" ? `<button type="button" class="tn-opt" data-a="sg-try" data-s="${s.id}" data-tip="Run it once, here" data-tip-sub="As it would run, and nothing kept"${sgTry.get(s.id)?.busy ? " disabled" : ""}>Try once</button>` : "") +
-    `<button type="button" class="tn-x" data-a="sg-x" data-s="${s.id}" data-tip="${s.kind === "box" ? "Not now" : "Not this one"}" data-tip-sub="${s.kind === "box" ? "the panel is told, and later pushes refused" : "nothing is deleted"}" aria-label="${s.kind === "box" ? "Not now" : "Not this one"}">${ico("x")}</button></div></li>` + errLine(`s${s.id}`, esc)).join("") +
+    `<button type="button" class="tn-x" data-a="sg-x" data-s="${s.id}" data-tip="Not this one" data-tip-sub="nothing is deleted" aria-label="Not this one">${ico("x")}</button></div></li>` + errLine(`s${s.id}`, esc)).join("") +
     (gone ? goneRow("s", gone.id, gone.text, esc) : "");
-  return `<h3 class="oy-h" data-tip="Suggested" data-tip-sub="Panels, desks and widgets an agent thinks the work wants. Nothing opens or runs until you click">Suggested</h3><ul class="dk-turn-list" data-part="desk.suggested">${rows}</ul>`;
-}
-
-/** Try once: the proposed widget run here, as it would run, and what it
- *  printed in the card. */
-async function trySuggested(d, s) {
-  sgTry.set(s.id, { busy: true }); rail();
-  let j;
-  try { j = await ctx.api(`/api/desks/${d.id}/suggestions/${s.id}/try`, {}); }
-  catch (e) { j = { error: `Could not run it · ${ctx.sayErr(e).why}` }; }
-  sgTry.set(s.id, j); rail();
+  return `<h3 class="oy-h" data-tip="Suggested" data-tip-sub="Panels and desks an agent thinks the work wants. Nothing opens or runs until you click">Suggested</h3><ul class="dk-turn-list" data-part="desk.suggested">${rows}</ul>`;
 }
 
 /** The thread a note is in, while the page holds this desk's threads. */
@@ -731,10 +647,6 @@ async function filedAct(a, b, d) {
     await told({ ...b.dataset }, `s${s.id}`, "Could not put it away", () => { filed.suggestions.push(s); filedGone = null; },
       filedAway(() => ctx.api(`/api/desks/${d.id}/suggestions/${s.id}/dismiss`, {})));
   } else if (a === "sg-open" && s) await openSuggested(d, s);
-  else if (a === "sg-try" && s) await trySuggested(d, s);
-  else if (a === "sg-for" && s) { sgFor.set(s.id, b.dataset.v); sgForOpen.delete(s.id); rail(); }
-  else if (a === "sg-for-open" && s) { sgForOpen.add(s.id); rail(); }
-  else if (a === "sg-script" && s) { const k = b.dataset.f ? `${s.id}/${b.dataset.f}` : s.id; if (!sgScript.delete(k)) sgScript.add(k); rail(); }
   else if (a === "fd-back") {
     const k = b.dataset.k, id = +b.dataset.i;
     // A card put away as one comes back as one: each of its questions.
@@ -758,15 +670,9 @@ async function openSuggested(d, s) {
     if (why) return ctx.toast("Open panel", why);
   }
   let j;
-  const asked = s.kind === "widget" || s.kind === "box";
-  try { j = await ctx.api(`/api/desks/${d.id}/suggestions/${s.id}/open`, asked ? lastsBody(s) : {}); }
-  catch (e) { rowErr = { k: `s${s.id}`, why: s.kind === "widget" ? "Could not add it" : s.kind === "box" ? "Could not allow it" : "Could not open it", raw: e.message, again: { a: "sg-open", s: String(s.id) } }; rail(); return; }
+  try { j = await ctx.api(`/api/desks/${d.id}/suggestions/${s.id}/open`, {}); }
+  catch (e) { rowErr = { k: `s${s.id}`, why: "Could not open it", raw: e.message, again: { a: "sg-open", s: String(s.id) } }; rail(); return; }
   filed.suggestions = filed.suggestions.filter(x => x !== s);
-  sgFor.delete(s.id); sgTry.delete(s.id); sgScript.delete(s.id);
-  for (const k of sgScript) if (String(k).startsWith(`${s.id}/`)) sgScript.delete(k);
-  // Added, or allowed: it runs at the runner's next look, or its body is
-  // drawn now, and its seat comes with it.
-  if (asked) { rail(); return; }
   if (s.kind === "desk") {
     if (j.desk && j.desk.id) { await ctx.refresh(); ctx.go(j.desk.id); }
     return;
@@ -875,12 +781,5 @@ const THREAD_CSS = `
 .dk-focus .dk-pth + .ctx { margin-left: 0; padding-left: 0; }
 .th-edit { padding: 0 3px 2px 51px; }
 .th-edit .th-in { margin: 0; }
-.sg-for { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; }
-.sg-chip { padding: 1px 8px; border: 1px solid var(--rule-2); border-radius: var(--r-pill); font-size: var(--fs-micro); color: var(--fg-2); }
-.sg-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.sg-fold { display: block; margin-top: 4px; padding: 0; font-size: var(--fs-micro); color: var(--fg-3); text-decoration: underline dotted; }
-.sg-script { margin: 4px 0 0; padding: 4px 6px; max-height: 12em; overflow: auto; border-radius: var(--r-xs); background: var(--bg); font-family: var(--mono); font-size: var(--fs-micro); color: var(--fg-2); white-space: pre; }
-.sg-box { margin: 4px 0 0; color: var(--fg-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
-.sg-tried { margin-top: 6px; }
 .sg-cmd { display: block; margin-top: 4px; padding: 2px 5px; border-radius: var(--r-xs); background: var(--bg); font-family: var(--mono); font-size: var(--fs-micro); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;

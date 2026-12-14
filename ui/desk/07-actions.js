@@ -8,7 +8,7 @@ async function act(b, byKey) {
   rowErr = null;
   if (a === "retry") { if (current()) rail(); return e0 && act({ dataset: e0.again }); }
   try {
-    if (d && (firstAct(a) || changeAct(a, b, d) || await filedAct(a, b, d) || keysAct(a, b, d) || backAct(a, b, d) || await dueAct(a, b, d) || await checksAct(a, b, d) || await gateAct(a, b, d) || await routineAct(a, b, d) || await decAct(a, b, d) || await lineAct(a, b, d))) return;
+    if (d && (firstAct(a) || changeAct(a, b, d) || await filedAct(a, b, d) || keysAct(a, b, d) || backAct(a, b, d) || await dueAct(a, b, d) || await gateAct(a, b, d) || await routineAct(a, b, d) || await decAct(a, b, d))) return;
     if (a === "make") ctx.make(b, byKey);
     else if (a === "swap") ctx.swap();
     else if (a === "new") {
@@ -474,14 +474,9 @@ function click(e) {
   // A section's head, folded or opened where it is: no draw.
   const fd = e.target.closest("[data-fold]");
   if (fd) { ctx.fold(fd.dataset.fold); return; }
-  const wa = e.target.closest("[data-wallow]");
-  if (wa) { ctx.allowWidget(wa); return; }
-  const ws = e.target.closest("[data-wretry], [data-wnot], [data-wtell], [data-wundo], [data-gal]");
-  if (ws) { ctx.seatAct(ws); return; }
-  // A widget's body or failed line past its room opens where it is, and
-  // closes again.
-  const wb = !e.target.closest("a") && e.target.closest(".wg-body, .wg-why");
-  if (wb) { ctx.seatOpen(wb); return; }
+  // The Gallery's tile, or its head's picture: the viewer (06-rail.js).
+  const gl = e.target.closest("[data-gal]");
+  if (gl) { ctx.gallery(gl); return; }
   // A tab's name, its ✕ and the row's + (23-groups.js).
   if (groupClick(e)) return;
   // A note's text, double-clicked, is rewritten where it is; the first click
@@ -537,12 +532,10 @@ function keys(e) {
     if (v) { e.preventDefault(); e.stopPropagation(); renamePanel(v); }
     return;
   }
-  if (backEsc(e) || restEsc(e)) return;
+  if (backEsc(e)) return;
   // Esc on a view, and ⌃⌥F for Folder (25-views.js).
   if (!altGr(e) && viewKey(e)) return;
   if (!(e.ctrlKey && e.altKey) || e.metaKey || altGr(e)) return;
-  // ⌃⌥S the desk at rest, and back; ⌃⌥⇧S the right side over it (34-rest.js).
-  if (restKey(e)) return;
   // ⌃⌥H: Home, from any desk (1.70, plan 94e0a0f735 D1). Not ⌃⌥↑, which
   // Intel's Windows driver turns the screen with and GNOME switches on.
   if (e.code === "KeyH" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); ctx.home?.(); return; }
@@ -618,7 +611,6 @@ function detach() {
   closeLightbox();
   document.removeEventListener("keydown", keys, true);
   hoverDetach();
-  restDetach();
   document.removeEventListener("mouseup", pickUp);
   document.removeEventListener("keyup", pickKey);
   removeEventListener("scroll", hidePick, true);
@@ -667,7 +659,7 @@ export function open(c) {
   if (deskId !== c.id) {
     viewsReset();
     for (const v of [...views.values()]) dropView(v);
-    docList = []; docsAt = null; docsAll = false; claudeAsk = null; forgetDocs(); forgetNotes(); forgetWidgets(); hidePoints();
+    docList = []; docsAt = null; docsAll = false; claudeAsk = null; forgetDocs(); forgetNotes(); forgetGallery(); hidePoints();
     focused = null; full = false; keysClose(); drawerOn = null; backField = false;
   }
   deskId = c.id; reading = null; readFrom = null;
@@ -694,7 +686,6 @@ export function open(c) {
   ctx.metaEl.addEventListener("click", click);
   document.addEventListener("keydown", keys, true);
   hoverAttach();
-  restAttach();
   // A passage selected in a document read over the desk can be kept as a
   // point for the panel that sent it (`picked`).
   document.addEventListener("mouseup", pickUp);
@@ -934,8 +925,6 @@ export function actions(el) {
       { label: "Edit", run: does("note-edit") },
       { label: x.done ? "Untick" : "Tick", run: does("note-tick") },
       { label: "Add a picture…", run: () => pickImages(x.id) },
-      // Next up's way in, and out (1.69, 31-line.js).
-      ...lineItems(d, x),
       // A dated open line can go to a friend as a promise (1.48).
       ...(!x.done && x.due_at && !promisedTo.has(x.id) ? (friendsList || []).map(f => ({ label: `Promise to ${f.name}…`, run: () => promise(d, x, f) })) : []),
       // An undated open line of the reader's own can go to a friend as a line

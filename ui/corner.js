@@ -8,8 +8,8 @@
  * way back to any of them. So one corner, bottom-right, on every page:
  *
  * - **Rise.** What came from outside -- a page from another desk, a newer
- *   version of the one open, an agent's aside, a friend's line, reply or
- *   tick, an offer -- rises as a small card. One at a time: a burst is one
+ *   version of the one open, one of snyvi's own first lines, a friend's
+ *   line, reply or tick, an offer -- rises as a small card. One at a time: a burst is one
  *   card that says "+N more".
  * - **Settle.** After a few seconds, at a click elsewhere, or at Later, the
  *   card goes into the pill. Nothing that came goes on a timer.
@@ -397,9 +397,8 @@ function event(j) {
     const r = j.row;
     if (!L.rows.some(x => x.id === r.id)) L.rows.unshift(r);
     if (r.kind !== "answered" && r.kind !== "offered") L.unseen = true;
-    // An aside rises when it arrived lit; the rest rise where the page
-    // hears of them (`rise`), with what they need to say.
-    if (r.kind === "aside" && r.lit) rise({ kind: "aside", key: `r${r.id}`, row: r });
+    // What came rises where the page hears of it (`rise`), with what it
+    // needs to say; a row here only joins the list.
     mark();
     redraw();
   } else if (j.seen) {
@@ -413,9 +412,8 @@ function event(j) {
 /* ---------- snyvi's own lines ---------- */
 /* Five lines at five first moments, each once, each pointing into /start
  * (app.js `snyviSays` names them). Kept in this browser, as Lately rows of
- * kind `snyvi`; a moment that comes while an agent's aside is unseen, or
- * inside the ten quiet minutes, is held in `snyvi.own.held` and said when
- * the way is clear. */
+ * kind `snyvi`; a moment that comes inside the ten quiet minutes is held in
+ * `snyvi.own.held` and said when the way is clear. */
 let ownTimer = 0;
 const held = () => { try { return JSON.parse(c.store.get("snyvi.own.held") || "[]"); } catch { return []; } };
 function ownRows() {
@@ -428,7 +426,7 @@ function says(key) {
   const { store } = c;
   if (!OWN[key] || store.get(`snyvi.seen.${key}`)) return;
   const quiet = 600e3 - (Date.now() - (+store.get("snyvi.seen.at") || 0));
-  if (quiet > 0 || L.rows.some(r => r.kind === "aside" && !r.seen)) {
+  if (quiet > 0) {
     const h = held();
     if (!h.includes(key)) store.set("snyvi.own.held", JSON.stringify(h.concat(key)));
     clearTimeout(ownTimer);
@@ -559,13 +557,9 @@ function opened() {
   fetch("/api/lately/seen", { method: "POST" }).catch(() => {});
 }
 
-/** The logo's mark while an agent's aside waits unseen: it blinks, as it
- *  did for the sidebar's card. */
+/** The sidebar's Lately button wears the dot (app.css). The logo blinked
+ *  too while an agent's aside waited; asides are documents since 1.79. */
 function mark() {
-  const a = L.rows.find(r => r.kind === "aside" && !r.removed);
-  if (c.lately && a && !a.seen && L.unseen) c.root.dataset.note = a.lit ? "lit" : "new";
-  else delete c.root.dataset.note;
-  // The sidebar's Lately button wears the dot (app.css).
   c.root.toggleAttribute("data-lately", dot());
 }
 
@@ -1001,8 +995,7 @@ function offerRow(o) {
   const what = o.text ? `a line, “${esc(o.text)}”` : `<b>${esc(o.title || "a document")}</b>`;
   return `<li class="cn-row cn-ask${s ? " mine" : ""}"><span class="cn-ico">${c.who(o.to)}</span><span class="cn-b">` +
     `<span class="cn-by"><b>${esc(o.by || "An agent")}</b> · ${c.relShort(o.offered_at)}</span>` +
-    // 1.67: an offer that asks for a review says so; the Send asks it.
-    `<span class="cn-t">${o.review ? `Ask ${esc(o.to)} to review ${what}?` : `Send ${what} to ${esc(o.to)}?`}</span>` +
+    `<span class="cn-t">Send ${what} to ${esc(o.to)}?</span>` +
     `<span class="cn-acts">${s ? `<span class="cn-said" role="status">${esc(s.text)}</span>${s.undo ? `<button type="button" class="cn-undo" data-a="cn-offer-undo" data-k="${o.id}">Undo</button>` : ""}`
       : `<button type="button" class="cn-opt rec" data-a="cn-send" data-k="${o.id}">Send</button><button type="button" class="cn-opt" data-a="cn-notsend" data-k="${o.id}">Not now</button>`}</span></span></li>`;
 }
@@ -1597,7 +1590,7 @@ function chime() {
       o.connect(g).connect(audio.destination);
       o.start(t + at); o.stop(t + at + 0.24);
     }
-    // Asleep once it has sounded, as voice's is between takes.
+    // Asleep once it has sounded: an awake audio context holds the sound card.
     clearTimeout(hush);
     hush = setTimeout(() => audio.suspend().catch(() => {}), 600);
   } catch {}

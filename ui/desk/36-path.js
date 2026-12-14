@@ -11,7 +11,7 @@
  *
  * A part is drawn only once there is a second thing at its level: Home with
  * two desks open, the tab with two tabs, the last part with two panels on
- * the tab (or a view up: Folder, Page, Board · name). The desk's name is
+ * the tab (or a view up: Folder, Board · name). The desk's name is
  * always there. Each part with a ▾ is a menu, drawn by menu.js from the
  * entries here (`pathMenu`) or, for the desk part, with the other desks
  * (menu.js `deskItems`), so Home's pill lists them the same way.
@@ -59,7 +59,7 @@ function fill(el, html) {
 function lastPart(d, on, bid, sep) {
   const { esc } = ctx;
   if (on !== "panels") {
-    const name = on === "folder" ? "Folder" : on === "page" ? "Page" : `Board · ${(boardMod && boardMod.name()) || (boardHeads(d).find(b => b.id === bid) || {}).name || bid}`;
+    const name = on === "folder" ? "Folder" : `Board · ${(boardMod && boardMod.name()) || (boardHeads(d).find(b => b.id === bid) || {}).name || bid}`;
     return `${sep}<button type="button" class="dk-pp dk-pp-v1" data-path="desk" aria-haspopup="menu" aria-expanded="false" data-tip="${esc(name)}${viewBy ? ` · opened by ${esc(viewBy)}` : ""}" data-tip-sub="Esc goes back to the panels">${esc(name)}<i class="dk-pp-v" aria-hidden="true">▾</i></button>`;
   }
   const ps = gridPanes(d).map(p => views.get(p.id)).filter(Boolean);

@@ -1,8 +1,8 @@
 //! 1.57: a desk's tabs, the page's side (#217). The code calls them groups
 //! (`crate::desk::groups` says why). Every route is behind `refuse_desk`, as
 //! the rest of a desk's are: making, renaming, ordering, showing, closing
-//! and restoring a tab, and moving a panel into one. Apart from `api_desk`,
-//! which has no room left under its limit for six more handlers.
+//! and restoring a tab, and moving a panel into one; and (1.79) the desk's
+//! goal. Apart from `api_desk`, which has no room left under its limit.
 
 use super::*;
 use crate::desk::groups::{Closed, Regrouped};
@@ -150,20 +150,10 @@ pub(crate) async fn close_group(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    // Which panel each was, for what its agent left in a widget: read before
-    // the rows go.
-    let slots: std::collections::HashMap<String, i64> = app
-        .store
-        .desk(id)
-        .ok()
-        .flatten()
-        .map(|d| d.panes.iter().map(|p| (p.id.clone(), p.slot)).collect())
-        .unwrap_or_default();
     match app.store.close_group(id, grp) {
         Ok(Closed::Panes(panes)) => {
             for p in &panes {
                 app.panes.forget(p);
-                pane_widgets_ended(&app, p, slots.get(p).copied());
             }
             desks_moved(&app);
             Json(json!({
@@ -244,6 +234,38 @@ pub(crate) async fn regroup_pane(
         Ok(Regrouped::Stays) => Json(json!({ "ok": true })).into_response(),
         Ok(Regrouped::Full) => tab_full(),
         Ok(Regrouped::Gone) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => err(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct GoalBody {
+    #[serde(default)]
+    pub(crate) goal: String,
+}
+
+/// The desk's goal, one line of the reader's (`desk::goal`): Welcome,
+/// "Another project…" and `> goal` set it, Home's pick-up card shows it.
+/// The window's alone, as every write on a desk is: a token never sets it.
+pub(crate) async fn set_desk_goal(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<GoalBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    match app
+        .store
+        .clocked(|c, _| crate::desk::goal::set_goal(c, id, &b.goal))
+    {
+        Ok(true) => {
+            notes_moved(&app, id);
+            Json(json!({ "ok": true })).into_response()
+        }
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => err(e),
     }
 }

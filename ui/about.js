@@ -668,7 +668,6 @@ async function openAbout(d) {
   if (d.capability) {
     group("In panels");
     fact("Desk brief", switchRow(d, "/api/brief", "Desk brief", "A Claude starting in a panel is told about its desk", "Claude starts in a panel knowing nothing of its desk"));
-    fact("Asides", switchRow(d, "/api/asides", "Asides", "An agent may leave a line in the corner", "An agent's aside is refused; snyvi's own first lines still show"));
     fact("Claude Code mod", switchRow(d, "/api/claude-mod", "Claude Code mod in panels", "A panel's Claude shows its thread above the prompt, puts its questions on On you, and takes /note", "Panels start Claude Code without the snyvi mod (it needs Claude Code 2.1.287 or later); a panel started before picks this up at its next start"));
   }
   group("This snyvi");
@@ -717,9 +716,7 @@ function noReach(el, again) {
 /** One of the daemon's switches, the window's to change; a tab has no
  *  desks, and no row. The desk brief: whether a Claude starting in a desk's
  *  panel is handed where it is, the open notes, what was done and where the
- *  work was left, as context before its first reply. Asides: whether an
- *  agent's line in the corner is taken at all -- the one
- *  consent for every agent at once, beside each aside's own ✕. */
+ *  work was left, as context before its first reply. */
 function switchRow(d, path, name, onSay, offSay) {
   const box = document.createElement("div"); box.className = "ab-swrow";
   const say = document.createElement("span"); say.className = "upd-say";
@@ -1262,8 +1259,8 @@ async function makeNew(c, f, name) {
 export function another(made, { esc, tilde, first, mascot }) {
   const last = made.length - 1;
   // The first desk of all (1.70, plan 980648bb8b): one optional sentence
-  // before it opens, kept as the desk's goal, which is what the agent reads
-  // first. Still Welcome's page, so still no sidebar (`.w-first`), and no
+  // before it opens, kept as the desk's goal, which Home's card for it
+  // shows. Still Welcome's page, so still no sidebar (`.w-first`), and no
   // second project asked for before the first has begun.
   if (first) return `<div class="connect welcome w-first"><div class="w-mark">${mascot}</div><h1 class="w-done">✓ ${esc(made[0].name)} has a desk.</h1>` +
     `<p class="w-root">${esc(tilde(made[0].root))}</p>` +
@@ -1273,7 +1270,7 @@ export function another(made, { esc, tilde, first, mascot }) {
     // always answer. Empty, the desk is in Personal, which takes a name later.
     `<label for="w-org-in" style="margin-top:14px">Is it part of something bigger? <i>optional</i></label>` +
     `<input id="w-org-in" maxlength="60" autocomplete="off" placeholder="A business, a club, a family of projects">` +
-    `<div class="w-go"><span class="w-fine">Your agent reads this first. You can change it later.</span><button type="submit" class="w-btn">Open its desk →</button></div></form>` +
+    `<div class="w-go"><span class="w-fine">Home shows it on this desk's card. You can change it later.</span><button type="submit" class="w-btn">Open its desk →</button></div></form>` +
     `<p class="w-priv">No account. Nothing leaves this machine. Nothing is ever deleted.</p></div>`;
   return `<div class="connect welcome"><h1 class="w-done">✓ ${esc(made.map(d => d.name).join(", "))} ${made.length === 1 ? "has a desk" : "have desks"}.</h1>` +
     `<ul class="w-added">${made.map((d, i) => `<li><div><b>${esc(d.name)}</b><span>${esc(tilde(d.root))}</span></div><button type="button" class="${i === last ? "w-btn" : "text"}" data-w="w-open" data-i="${i}">Open desk →</button></li>`).reverse().join("")}</ul>` +
@@ -1282,7 +1279,7 @@ export function another(made, { esc, tilde, first, mascot }) {
 
 /** The first desk's one sentence, wired: Enter or the button keeps it as the
  *  desk's goal -- the reader's own line -- and opens the desk. A desk that
- *  could not keep it still opens, and its rail can take the goal later. */
+ *  could not keep it still opens, and `> goal` in search sets it later. */
 function firstGoal(c, id) {
   const f = c.docEl.querySelector("[data-w-goal]");
   if (!f) return;
@@ -1293,7 +1290,7 @@ function firstGoal(c, id) {
     e.preventDefault();
     const goal = f.querySelector("input").value.trim();
     f.querySelector("button").disabled = true;
-    if (goal) try { await c.deskApi(`/api/desks/${id}/line`, { goal }); } catch (err) { c.toast("Could not keep that sentence", { sub: err }); }
+    if (goal) try { await c.deskApi(`/api/desks/${id}/goal`, { goal }); } catch (err) { c.toast("Could not keep that sentence", { sub: err }); }
     // The organization it is part of, made with this desk in it. It opens
     // the desk all the same: the first loop happens there, not on Today.
     const org = f.querySelector("#w-org-in").value.trim();
@@ -1359,10 +1356,9 @@ export function start({ cap, docs }) {
     sec("waiting", "What is waiting",
       `<p>A document that arrives while you read never takes the page away. It waits: Recent in the sidebar lights up with how many, and lists them first until they are read, and a bar above what you are reading says what came (or a number on the inbox icon, when the sidebar is folded). ${kb("n")} opens the newest and takes it off, so the next ${kb("n")} is the one before it: one key, from the latest back. Opening one any other way counts as read too, and Mark all read clears the list without opening anything. Opened one from the bar in the middle of another? ‹ at the top left takes you back to it, where you were, and once more to the panels; hold it for the last ten places. ${showLink("waiting")}</p>`,
       `${kb("n")} the next one waiting · ${kb("alt", "←")} ${kb("alt", "→")} back / forward · ${kb("h")} home · ${kb("i")} the inbox · ${kb("Del")} remove, ${kb("mod", "Z")} put it back`) +
-    sec("notes", "Out of your head: notes, points and asides",
-      `<p>Three small things, each going one way. <em>Notes</em> are yours: a list kept with each desk (+ New note), ticked off as things get done. An agent in that desk's panels can read it and tick a line, and nothing more. <em>Points</em> go from you to a panel: select a passage in a document you read over a desk and press + Point for panel 2. They gather under the panel until Put it in panel 2 types them into its input, quoted. Nothing is sent until you press Enter there.</p>` +
-      `<ul class="dk-list start-sample" inert aria-hidden="true"><li class="dk-note dk-point"><span class="nm">From PLAN.md: the cache is per project, not per desk</span></li></ul><button type="button" class="dk-new dk-put start-sample" inert aria-hidden="true" tabindex="-1">Put it in panel 2</button>` +
-      `<p><em>Asides</em> come from an agent to you: a line about what it noticed, never a document and never counted as waiting. They rise in the corner, bottom right, as a card: open what it is about, or put it away with Later. ${showLink("notes")}</p>`,
+    sec("notes", "Out of your head: notes and points",
+      `<p>Two small things, each going one way. <em>Notes</em> are yours: a list kept with each desk (+ New note), ticked off as things get done. An agent in that desk's panels can read it and tick a line, and nothing more. <em>Points</em> go from you to a panel: select a passage in a document you read over a desk and press + Point for panel 2. They gather under the panel until Put it in panel 2 types them into its input, quoted. Nothing is sent until you press Enter there. ${showLink("notes")}</p>` +
+      `<ul class="dk-list start-sample" inert aria-hidden="true"><li class="dk-note dk-point"><span class="nm">From PLAN.md: the cache is per project, not per desk</span></li></ul><button type="button" class="dk-new dk-put start-sample" inert aria-hidden="true" tabindex="-1">Put it in panel 2</button>`,
       `Right-click anything for what it can do · ${kb("☰")} or ${kb("shift", "F10")} the same menu from the keyboard`) +
     sec("versions", "Versions",
       `<p>A document is never changed. When an agent revises its plan it sends it again, and you keep both: the newest waits for you, the older ones are one key away. ${kb("c")} shows what changed since the one before, in green and red, and ${kb("s")} turns that between side by side and inline. Every version of the same file, from any session, is listed under Versions in the contents.</p>` +

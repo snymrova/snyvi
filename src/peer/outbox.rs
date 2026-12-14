@@ -8,33 +8,21 @@ use super::*;
 /// A document queued for a friend; the same document for the same friend is
 /// the same row, queued again. What came back about the last time it went
 /// goes with it: a resend has not arrived, been read or been held yet, and
-/// the row must not say it has (audit 6f451571c6, F3).
+/// the row must not say it has (audit 6f451571c6, F3). `extra` is cleared:
+/// a 1.67-1.78 row said `review` there, an ask that is gone (1.79).
 #[cfg(test)]
 pub fn queue(conn: &Connection, peer: &Peer, doc_id: &str, now: i64) -> Result<String> {
-    queue_doc(conn, peer, doc_id, false, now)
+    queue_doc(conn, peer, doc_id, now)
 }
 
-/// `extra` on a document's row: the reader asked the friend to review it
-/// (1.67). The frame says `review`; a snyvi before 1.67 reads past it and
-/// keeps a plain document.
-pub const REVIEW: &str = "review";
-
-/// `queue`, saying whether the friend is asked to review it. A resend says
-/// it again, so a resend without the ask takes it back.
-pub fn queue_doc(
-    conn: &Connection,
-    peer: &Peer,
-    doc_id: &str,
-    review: bool,
-    now: i64,
-) -> Result<String> {
+/// `queue`, as the window and an offer's Send call it.
+pub fn queue_doc(conn: &Connection, peer: &Peer, doc_id: &str, now: i64) -> Result<String> {
     let id = frame_id(doc_id, &peer.sign_key);
-    let extra = if review { REVIEW } else { "" };
     conn.execute(
-        "INSERT INTO peer_outbox(id, peer_id, doc_id, extra, queued_at) VALUES(?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(id) DO UPDATE SET queued_at = excluded.queued_at, extra = excluded.extra, sent_at = 0, tries = 0,
+        "INSERT INTO peer_outbox(id, peer_id, doc_id, extra, queued_at) VALUES(?1, ?2, ?3, '', ?4)
+         ON CONFLICT(id) DO UPDATE SET queued_at = excluded.queued_at, extra = '', sent_at = 0, tries = 0,
            later = 0, next_at = 0, error = '', arrived_at = 0, read_at = 0, held_at = 0",
-        params![id, peer.id, doc_id, extra, now],
+        params![id, peer.id, doc_id, now],
     )?;
     // The reader believes they are there: whatever else waits for them goes too.
     due_now(conn, peer.id)?;
@@ -74,7 +62,8 @@ pub fn queue_note(conn: &Connection, peer: &Peer, text: &str, now: i64) -> Resul
 
 /// The outbox's columns from 1.67: the folder a line was written about
 /// (`root`), and on a document that arrived, whether its sender asked for a
-/// review (`docs.peer_review`: 1 asked, 2 answered).
+/// review (`docs.peer_review`: 1 asked, 2 answered; the ask is gone in
+/// 1.79, the columns stay).
 pub const COLUMNS_1_67: &str = "ALTER TABLE peer_outbox ADD COLUMN root TEXT NOT NULL DEFAULT '';
 ALTER TABLE docs ADD COLUMN peer_review INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE peer_offers ADD COLUMN review INTEGER NOT NULL DEFAULT 0;";

@@ -118,14 +118,10 @@ stateDiagram-v2
   oops --> rest: 2.4 s
   love --> rest: 2.4 s
   wink --> rest: 2.4 s
-  rest --> blink: a note is waiting (two blinks, then the lit nub)
-  blink --> rest: note read
 ```
 
-`blink` is two blinks and four pulses of the nub, then the nub stays lit
-for as long as the aside waits: a signal that outlives its welcome is every
-mascot's failure. It is the lit nub alone under reduced motion or the quiet
-switch. `love` is the waiting count
+`blink`, the lit nub for an agent's waiting aside, went with asides in
+1.79. `love` is the waiting count
 reaching 0; `n` on an empty queue gets `rest`. On an aside hover the mark
 stays at rest and the peek speaks ("glad + heart" goes); the peek shows
 `rest`, or `glad` for snyvi's own first asides, never a face picked by id.
@@ -170,8 +166,6 @@ words in its title**. `feelFor` goes in 1.8.
   answer: the hop when a desk's last note is ticked, the heart, sleep.
 - **It never instructs.** Teaching is done by snyvi's own asides in plain
   words, with the face peeking behind them.
-- **It never talks over an agent.** An unread agent aside keeps the mark at
-  rest.
 - **Outside the page, only when asked.** `snyvi hi` prints the face with
   the version and the address, and is not in the help. Never in an
   install's last line, never in a hook.
@@ -183,15 +177,9 @@ doesn't *explain* anything, and it only *answers* you.
 
 A **Quiet mascot** toggle in ⌘K and on the mark's menu, stored with the
 other looks as `data-mascot="quiet"`. Faces stay at `rest`; no hops, blinks
-or hearts (a waiting note is the lit nub); no peek. Under
+or hearts; no peek. Under
 `prefers-reduced-motion` the creature keeps its faces and loses its
 movement (§7.3).
-
-Its sibling for agents is **Asides** in About, stored as `asides-off` in
-the settings folder: off, the daemon refuses every agent's aside with
-"asides are off in About", which the agent reads back and is told not to
-try again. snyvi's own first lines are not agents' and still show. The
-quiet switch quiets the creature; this one quiets the agents.
 
 ---
 
@@ -254,7 +242,8 @@ Reset is the one place that **deletes** ("This deletes 142 documents").
 Everything that can be undone **removes**. Both are true in 1.7.2.
 
 Agents read snyvi's words too, and it says "waiting in snyvi", not "queue".
-The MCP aside description lets an agent speak about the person at the work,
+`send_document`'s description lets an agent, rarely, send a short word of
+its own about the person at the work,
 not only the work -- four evenings on the migration, a late hour with the
 tests green -- on one rule: cite something that happened here, or say
 nothing. A line that reads the person rather than the record is wrong the
@@ -456,7 +445,7 @@ The pill opens **one tray with two parts**:
 - **On you**: what only the reader can do (a turn, an agent's offer to a
   friend). A to-do list: it **counts, in amber** (`--warn`), and its rows
   carry their buttons.
-- **Lately**: what came (documents, versions, asides, a friend's line,
+- **Lately**: what came (documents, versions, a friend's line,
   reply or tick, and the reader's own answers, dimmed). A log, kept by the
   daemon (`src/lately.rs`): it **never counts**; a **dot in the accent**
   marks what is unseen. Opening the tray sees it, in every page.
@@ -479,7 +468,8 @@ a card and the daemon still keeps it, so turning it back on loses nothing.
 
 - **Bylines lead with who spoke**: `claude-code · ledger · panel 2 · 6m`.
   snyvi's own lines say *snyvi*, in the accent.
-- **Kept**: asides until the reader removes them; the rest for 14 days. A
+- **Kept**: asides from before 1.79 until the reader removes them; the rest
+  for 14 days. A
   ✕ is the ghost-and-Undo of §4.4, and Removed · Show has it after.
 - **Home** draws Lately large in its side column, the newest five as
   Arrived did, and "N more" and its "on you" line open the same tray.
@@ -843,8 +833,8 @@ opacity and colour only.
 Both sidebars are made of **sections**, and there is one: `secHead()` in
 `ui/app/02-tree.js` draws every head on both sides, the sidebar's Inbox
 and Desks and a desk's rail alike (desk.js has it as
-`ctx.secHead`). A section is the frame a widget sits in too, so whatever
-is added later folds and spaces itself the same way for nothing.
+`ctx.secHead`). A section is the frame a desk's Gallery sits in too, so
+whatever is added later folds and spaces itself the same way for nothing.
 
 ```
  ┌ .sec  data-sec="panels" ─────────────────────────────┐

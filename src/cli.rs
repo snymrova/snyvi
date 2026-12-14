@@ -177,20 +177,10 @@ enum Cmd {
         /// The key's name, as the desk's Keys list shows it.
         name: String,
     },
-    /// A widget in snyvi's sidebars, for a script, a git hook or cron: `snyvi widget set backups --tone ok "done 03:00"`.
-    Widget {
-        #[command(subcommand)]
-        cmd: WidgetCmd,
-    },
     /// A desk's gallery, for a script calling an image or video model: `snyvi gallery add out.png --caption "warm" --model flux --cost 0.04 --desk 3`.
     Gallery {
         #[command(subcommand)]
         cmd: GalleryCmd,
-    },
-    /// A routine from a script or a service: `snyvi routine wake pro-forum "tag 5304"` wakes it as its watch would.
-    Routine {
-        #[command(subcommand)]
-        cmd: RoutineCmd,
     },
     /// A line for a desk's notes, from a script or another desk: `snyvi note suggest --desk OMD "Post on the site: …"`. It waits there as a suggestion the user keeps or removes.
     Note {
@@ -234,7 +224,7 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum GalleryCmd {
-    /// Add an output: a picture (png, jpg, gif, webp, avif) or a clip (mp4, webm, mov, m4v), copied in. Inside a snyvi panel it is that desk's, and its first add asks you with a card; otherwise give --desk.
+    /// Add an output: a picture (png, jpg, gif, webp, avif) or a clip (mp4, webm, mov, m4v), copied in. Inside a snyvi panel it is that desk's; otherwise give --desk.
     Add {
         /// The file. Leave it out, with --job, for a tile that says it is being made.
         file: Option<PathBuf>,
@@ -259,83 +249,6 @@ enum GalleryCmd {
         /// The gallery's name (gallery).
         #[arg(long)]
         name: Option<String>,
-        /// On this desk, by its id, from anywhere.
-        #[arg(long)]
-        desk: Option<i64>,
-        /// The box's height, in lines of 20 px: 2 to 6 (4).
-        #[arg(long)]
-        lines: Option<u8>,
-    },
-}
-
-#[derive(Subcommand)]
-enum WidgetCmd {
-    /// Set a widget's body: Markdown, or the contract's JSON (docs/WIDGETS.md). Reads stdin when the text is - or left out. Inside a snyvi panel it is that desk's; otherwise global, on the left.
-    Set {
-        /// Lowercase letters, digits and dashes, at most 32.
-        name: String,
-        /// The body. Empty clears the widget.
-        text: Option<String>,
-        /// On this desk, by its id, from anywhere.
-        #[arg(long, conflicts_with = "global")]
-        desk: Option<i64>,
-        /// On the left, everywhere, even inside a panel.
-        #[arg(long)]
-        global: bool,
-        /// The count's colour: ok, warn, bad or none.
-        #[arg(long)]
-        tone: Option<String>,
-        /// A figure beside the name, kept while the widget is folded: 3, !2, 3/5.
-        #[arg(long)]
-        count: Option<String>,
-        /// The body's room, in lines of 20 px: 1 to 6 (3).
-        #[arg(long)]
-        lines: Option<i64>,
-        /// Seconds before it dims as old (1800); 0 is never.
-        #[arg(long)]
-        stale_after: Option<i64>,
-    },
-    /// Clear a widget.
-    Clear {
-        name: String,
-        #[arg(long, conflicts_with = "global")]
-        desk: Option<i64>,
-        #[arg(long)]
-        global: bool,
-    },
-    /// Write a starter widget file in snyvi's widgets folder: a widget.json and a script that prints its body. Inside a snyvi panel it is that desk's own; otherwise shared. It does not run until you Allow it in the window.
-    New {
-        name: String,
-        /// That desk's own, by its id, from anywhere.
-        #[arg(long, conflicts_with_all = ["global", "shared"])]
-        desk: Option<i64>,
-        /// Shared: on the desks you tick on /sidebars, even inside a panel.
-        #[arg(long, conflicts_with = "global")]
-        shared: bool,
-        /// On the left, everywhere, run in its own folder.
-        #[arg(long)]
-        global: bool,
-    },
-    /// Run a widget file once, here, as snyvi would, and print what it would draw -- or why it refuses. A desk's own is found by --desk, or the panel's desk; --dir runs one from any folder, before it is proposed or added.
-    Check {
-        name: String,
-        /// The desk whose own widget it is.
-        #[arg(long, conflicts_with = "dir")]
-        desk: Option<i64>,
-        /// A folder with its widget.json, anywhere: a draft not yet in snyvi's widgets folder.
-        #[arg(long)]
-        dir: Option<std::path::PathBuf>,
-    },
-}
-
-#[derive(Subcommand)]
-enum RoutineCmd {
-    /// Wake a routine with one line, as its watch would: the line must be in the routine's shape, and runs in its batch. The routine is found by its command on the desk of the folder you are in, or by --desk.
-    Wake {
-        /// The routine's command: `pro-forum`.
-        name: String,
-        /// One line in its shape: `tag 5304`.
-        line: String,
         /// On this desk, by its id, from anywhere.
         #[arg(long)]
         desk: Option<i64>,
@@ -434,14 +347,6 @@ fn measure_cmd(paths: &config::Paths, cmd: Cmd) -> Result<()> {
         "{}",
         client::measure(paths, &org, &cwd, &name, &values, &source, &by)?
     );
-    Ok(())
-}
-
-/// `snyvi routine wake`: one line to a routine, as its watch would say it.
-fn routine_cmd(paths: &config::Paths, cmd: RoutineCmd) -> Result<()> {
-    let RoutineCmd::Wake { name, line, desk } = cmd;
-    let cwd = project_dir(None).unwrap_or_default();
-    println!("{}", client::routine_wake(paths, &name, &line, desk, &cwd)?);
     Ok(())
 }
 
@@ -551,9 +456,7 @@ pub(crate) fn run() -> Result<()> {
             None => client::update(&paths, client::UpdateOpts { now, to, back }),
         },
         Cmd::Key { name } => print_key(&paths, &name),
-        Cmd::Widget { cmd } => widget_cmd(&paths, cmd),
         Cmd::Gallery { cmd } => gallery_cmd(&paths, cmd),
-        Cmd::Routine { cmd } => routine_cmd(&paths, cmd),
         Cmd::Note { cmd } => note_cmd(&paths, cmd),
         c @ Cmd::Measure { .. } => measure_cmd(&paths, c),
         Cmd::Status => status(&paths),
@@ -813,7 +716,6 @@ fn prune(paths: &config::Paths, days: u32, dry_run: bool) -> Result<()> {
             "{} desk {id}  {name}",
             if dry_run { "would delete" } else { "deleted" }
         );
-        prune_widgets(paths, *id, dry_run);
     }
     if !desks.is_empty() {
         println!(
@@ -827,31 +729,6 @@ fn prune(paths: &config::Paths, days: u32, dry_run: bool) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// A pruned desk's own widgets, out of the runner's sight: moved, not
-/// deleted, to `widgets/.pruned/<desk>-<time>/`, where they can be moved
-/// back by hand.
-fn prune_widgets(paths: &config::Paths, desk: i64, dry_run: bool) {
-    use crate::widget::files;
-    let from = files::owned_dir(&paths.config_dir, desk);
-    if !from.is_dir() {
-        return;
-    }
-    let to = files::pruned_dir(&paths.config_dir).join(format!("{desk}-{}", crate::store::now()));
-    if dry_run {
-        println!("would move desk {desk}'s widgets to {}", to.display());
-        return;
-    }
-    match std::fs::create_dir_all(files::pruned_dir(&paths.config_dir))
-        .and_then(|_| std::fs::rename(&from, &to))
-    {
-        Ok(()) => println!("moved desk {desk}'s widgets to {}", to.display()),
-        Err(e) => eprintln!(
-            "snyvi: desk {desk}'s widgets stay in {}: {e}",
-            from.display()
-        ),
-    }
 }
 
 fn status(paths: &config::Paths) -> Result<()> {
@@ -931,84 +808,6 @@ fn restart_self(exe: &std::path::Path) -> Result<()> {
     }
 }
 
-/// `snyvi widget …`: one widget set or cleared, the daemon's word printed
-/// back when it refuses; a starter written; one run checked.
-fn widget_cmd(paths: &config::Paths, cmd: WidgetCmd) -> Result<()> {
-    let (name, body, desk, global) = match cmd {
-        WidgetCmd::New {
-            name,
-            desk,
-            shared,
-            global,
-        } => {
-            // Inside a panel, with no desk named, the starter is a draft in
-            // the current folder (1.46): an agent learning the format must
-            // not put a live Allow box on the reader's desk; the card is
-            // the one way in from a panel.
-            if desk.is_none() && !global && !shared && panel_desk(paths).is_some() {
-                return widget_draft(&name);
-            }
-            let owner = if global || shared {
-                0
-            } else {
-                desk.unwrap_or(0)
-            };
-            if owner != 0 && !desk_open(paths, owner) {
-                anyhow::bail!("there is no open desk {owner}: `snyvi desks` lists them");
-            }
-            return widget_new(paths, &name, owner, global);
-        }
-        WidgetCmd::Check { name, desk, dir } => {
-            let owner = desk.or_else(|| panel_desk(paths)).unwrap_or(0);
-            return widget_check(paths, &name, owner, dir);
-        }
-        WidgetCmd::Set {
-            name,
-            text,
-            desk,
-            global,
-            tone,
-            count,
-            lines,
-            stale_after,
-        } => {
-            let text = match text.as_deref() {
-                None | Some("-") => {
-                    let mut s = String::new();
-                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
-                    s
-                }
-                Some(t) => t.to_string(),
-            };
-            let body = if tone.is_none()
-                && count.is_none()
-                && lines.is_none()
-                && stale_after.is_none()
-            {
-                serde_json::Value::String(text)
-            } else {
-                serde_json::json!({ "body": text, "tone": tone, "count": count, "lines": lines, "stale_after": stale_after })
-            };
-            (name, body, desk, global)
-        }
-        WidgetCmd::Clear { name, desk, global } => {
-            (name, serde_json::Value::String(String::new()), desk, global)
-        }
-    };
-    // `--desk N` for the panel's own desk is the panel's push: it asks with
-    // a card as the bare form does, rather than slip past it by its id.
-    let desk = desk.filter(|d| Some(*d) != panel_desk(paths));
-    let v = client::widget(paths, &name, body, desk, global)?;
-    if v.get("waiting").and_then(serde_json::Value::as_bool) == Some(true) {
-        eprintln!(
-            "snyvi: {name} waits for your yes on this desk's On you list; it shows once you allow it"
-        );
-    } else if v.get("cleared").and_then(serde_json::Value::as_bool) == Some(false) {
-        eprintln!("snyvi: there was no widget called {name} there");
-    }
-    Ok(())
-}
-
 /// `snyvi gallery add`: the paths made absolute here, since the daemon
 /// reads them from wherever it runs.
 fn gallery_cmd(paths: &config::Paths, cmd: GalleryCmd) -> Result<()> {
@@ -1023,7 +822,6 @@ fn gallery_cmd(paths: &config::Paths, cmd: GalleryCmd) -> Result<()> {
         failed,
         name,
         desk,
-        lines,
     } = cmd;
     let abs = |p: Option<PathBuf>| -> Result<String> {
         Ok(match p {
@@ -1033,19 +831,13 @@ fn gallery_cmd(paths: &config::Paths, cmd: GalleryCmd) -> Result<()> {
     };
     let body = serde_json::json!({
         "file": abs(file)?, "job": job, "caption": caption, "model": model, "prompt": prompt,
-        "cost": cost, "poster": abs(poster)?, "failed": failed, "name": name, "lines": lines,
+        "cost": cost, "poster": abs(poster)?, "failed": failed, "name": name,
     });
-    // The panel's own desk by its id is still the panel's add: it asks.
+    // The panel's own desk by its id is still the panel's add, said as
+    // the panel's.
     let desk = desk.filter(|d| Some(*d) != panel_desk(paths));
     let v = client::gallery(paths, body, desk)?;
-    if v.get("waiting").and_then(serde_json::Value::as_bool) == Some(true) {
-        eprintln!(
-            "snyvi: kept as output #{}; the gallery waits for your yes on this desk's On you list",
-            v["id"]
-        );
-    } else {
-        println!("{}", v["id"]);
-    }
+    println!("{}", v["id"]);
     Ok(())
 }
 
@@ -1066,237 +858,6 @@ fn panel_desk(paths: &config::Paths) -> Option<i64> {
     .ok()
 }
 
-/// `snyvi widget new`: a starter folder, never over one that is there: a
-/// desk's own (`owner`), or shared or global (0).
-fn widget_new(paths: &config::Paths, name: &str, owner: i64, global: bool) -> Result<()> {
-    use crate::widget::files;
-    if !crate::widget::name_ok(name) {
-        anyhow::bail!("a widget's name is lowercase letters, digits and dashes, at most 32");
-    }
-    if let Some(why) = files::taken(&paths.config_dir, owner, name) {
-        anyhow::bail!("{why}");
-    }
-    let dir = files::folder_of(&paths.config_dir, owner, name);
-    let (json, script, body) = files::starter(
-        name,
-        if global {
-            files::Scope::Global
-        } else {
-            files::Scope::Desk
-        },
-    );
-    std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("widget.json"), json)?;
-    std::fs::write(dir.join(script), body)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir.join(script), std::fs::Permissions::from_mode(0o755))?;
-    }
-    println!("{}", dir.display());
-    if owner != 0 {
-        println!("It is desk {owner}'s own: it runs on that desk alone.");
-    }
-    println!("Edit {script}, try it with `snyvi widget check {name}`, then Allow it in the window: it waits in its seat, and on /sidebars.");
-    Ok(())
-}
-
-/// `snyvi widget new` inside a panel: a draft folder here, not in snyvi's
-/// widgets folder, which an agent checks and then proposes.
-fn widget_draft(name: &str) -> Result<()> {
-    use crate::widget::files;
-    if !crate::widget::name_ok(name) {
-        anyhow::bail!("a widget's name is lowercase letters, digits and dashes, at most 32");
-    }
-    let dir = std::env::current_dir()?.join(name);
-    if dir.exists() {
-        anyhow::bail!("{} is there already", dir.display());
-    }
-    let (json, script, body) = files::starter(name, files::Scope::Desk);
-    std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("widget.json"), json)?;
-    std::fs::write(dir.join(script), body)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir.join(script), std::fs::Permissions::from_mode(0o755))?;
-    }
-    println!("{}", dir.display());
-    println!(
-        "A draft, in a panel: nothing runs from here. Edit {script}, try it with `snyvi widget check {name} --dir {}`, then propose_widget with the script: the user adds it from the card on their On you list.",
-        dir.display()
-    );
-    Ok(())
-}
-
-/// Whether desk `id` is open, read as `panel_desk` reads.
-fn desk_open(paths: &config::Paths, id: i64) -> bool {
-    rusqlite::Connection::open_with_flags(
-        &paths.db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .ok()
-    .and_then(|c| {
-        c.query_row(
-            "SELECT 1 FROM desks WHERE id = ?1 AND closed_at = 0",
-            [id],
-            |_| Ok(()),
-        )
-        .ok()
-    })
-    .is_some()
-}
-
-/// `snyvi widget check`: one run, in this terminal, of what snyvi would
-/// run, with what it would be given; then the body it would draw, or why
-/// it would not. Run here and now, in this shell's environment -- so a
-/// command that works here and not in snyvi is a PATH to look at.
-fn widget_check(
-    paths: &config::Paths,
-    name: &str,
-    desk: i64,
-    dir: Option<std::path::PathBuf>,
-) -> Result<()> {
-    use crate::widget::{self, files};
-    // A draft by its folder (an agent's, before propose_widget); else the
-    // desk's own when it has one by the name, the shared one if not.
-    // A draft has no owner: nothing is allowed until it is proposed.
-    let (folder, owner) = match dir {
-        Some(d) => (std::path::absolute(&d).unwrap_or(d), None),
-        None => {
-            let owned = files::folder_of(&paths.config_dir, desk, name);
-            let owner = if desk != 0 && owned.is_dir() { desk } else { 0 };
-            (
-                files::folder_of(&paths.config_dir, owner, name),
-                Some(owner),
-            )
-        }
-    };
-    let spec =
-        files::read(&folder, name).map_err(|why| anyhow::anyhow!("{}: {why}", folder.display()))?;
-    let hash = files::hash(&folder).map_err(|why| anyhow::anyhow!(why))?;
-    files::lint(&spec, &folder).map_err(|why| anyhow::anyhow!("snyvi would not run it: {why}"))?;
-    let cwd = match spec.scope {
-        files::Scope::Global => folder.clone(),
-        files::Scope::Desk => std::env::current_dir()?,
-    };
-    let stdin = serde_json::json!({
-        "desk": if spec.scope == files::Scope::Desk { serde_json::json!({ "id": 0, "name": "check", "folder": cwd }) } else { serde_json::Value::Null },
-        "settings": spec.settings_with("{}"),
-        "snyvi": crate::version::VERSION,
-    });
-    eprintln!(
-        "{} · {} · every {} s · in {}",
-        spec.title,
-        spec.run.command,
-        spec.run.every,
-        cwd.display()
-    );
-    // As the runner gives it, and nothing more (`files::command`): the
-    // environment cleared, the folder first on this shell's PATH, and the
-    // keys it names from this panel's desk -- so a script that reaches for
-    // the panel's own environment fails here, where it is cheap, not in
-    // the seat. Run with its timeout, and read to the runner's cap.
-    files::keys_ok(&spec, owner.unwrap_or(desk))
-        .map_err(|why| anyhow::anyhow!("snyvi would not run it: {why}"))?;
-    let mut keys = Vec::new();
-    for k in &spec.keys {
-        let v = client::key(paths, k).with_context(|| format!("the key {k} it names"))?;
-        keys.push((k.clone(), v));
-    }
-    let path = std::env::var("PATH").unwrap_or_default();
-    let mut child = files::command(&spec, &folder, &cwd, &path, &keys)
-        .stderr(std::process::Stdio::inherit())
-        .spawn()
-        .context("starting it")?;
-    if let Some(mut i) = child.stdin.take() {
-        use std::io::Write;
-        let _ = i.write_all(stdin.to_string().as_bytes());
-    }
-    let mut stdout = child.stdout.take().context("its stdout")?;
-    let reader = std::thread::spawn(move || {
-        use std::io::Read;
-        let mut buf = Vec::new();
-        let _ = (&mut stdout).take(4097).read_to_end(&mut buf);
-        buf
-    });
-    let started = std::time::Instant::now();
-    let timeout = std::time::Duration::from_secs(spec.run.timeout);
-    let status = loop {
-        if let Some(s) = child.try_wait()? {
-            break Some(s);
-        }
-        if started.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            break None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
-    let out = reader.join().unwrap_or_default();
-    let Some(status) = status else {
-        anyhow::bail!(
-            "it took longer than its timeout of {} s: snyvi would stop it",
-            spec.run.timeout
-        );
-    };
-    if !status.success() {
-        anyhow::bail!(
-            "it exited {}: snyvi would show that over the last good body",
-            status.code().unwrap_or(-1)
-        );
-    }
-    if out.len() > 4096 {
-        anyhow::bail!("it printed more than 4 KB: snyvi reads that much at most");
-    }
-    let printed = String::from_utf8_lossy(&out);
-    // As the runner draws it: the file's own room, unless the run said.
-    let own = |mut b: widget::Body| {
-        if !printed.trim_start().starts_with('{') {
-            b.lines = spec.lines;
-        }
-        b
-    };
-    match widget::Body::parse(&printed).map(|s| match s {
-        widget::Sent::Body(b) => widget::Sent::Body(own(b)),
-        s => s,
-    }) {
-        Err(why) => anyhow::bail!("snyvi would refuse what it printed: {why}"),
-        Ok(widget::Sent::Clear) => println!("(nothing: the seat would be empty)"),
-        Ok(widget::Sent::Body(b)) => {
-            println!(
-                "tone {} · count {} · {} lines",
-                b.tone.as_str(),
-                if b.count.is_empty() { "none" } else { &b.count },
-                b.lines
-            );
-            println!("{}", crate::render::widget_md(&b.md));
-        }
-    }
-    // Read only: the daemon owns the database, and opening it as the store
-    // does would tidy what the daemon is in the middle of.
-    let allowed = owner.is_some_and(|owner| {
-        rusqlite::Connection::open_with_flags(
-            &paths.db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .ok()
-        .and_then(|c| widget::prefs(&c, owner, name).ok())
-        .is_some_and(|p| p.trusted_hash == hash)
-    });
-    eprintln!(
-        "{}",
-        if owner.is_none() {
-            "A draft: propose it (propose_widget) for the reader to add."
-        } else if allowed {
-            "Allowed as it is: snyvi runs it while it is in view."
-        } else {
-            "Not allowed as it is: Allow it in the window, in its seat or on /sidebars."
-        }
-    );
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1305,7 +866,7 @@ mod tests {
     /// 1.67.1: every command line the skill shows an agent is one this
     /// binary has. A code span that opens with `snyvi ` is read word by word
     /// for as long as the words are subcommands; the first must be one, and a
-    /// lower-case word after a group (`snyvi widget chek`) must be too.
+    /// lower-case word after a group (`snyvi gallery ad`) must be too.
     #[test]
     fn every_command_the_skill_shows_exists() {
         let cli = Cli::command();

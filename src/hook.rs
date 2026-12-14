@@ -1650,7 +1650,7 @@ mod tests {
 
     /// Nothing a hook does may start a daemon or wait on one for long: it
     /// runs inside Claude's turn, and after a `snyvi stop`. The client's
-    /// functions that start one are `send`, `aside`, `browse`, `restart`,
+    /// functions that start one are `send`, `browse`, `restart`,
     /// `update` and `ensure_daemon` itself; this module reaches none of
     /// them, and this is where that is kept true.
     #[test]

@@ -68,8 +68,8 @@ pub const BACK_COLUMN_1_49: &str =
     "ALTER TABLE panes_closed ADD COLUMN back INTEGER NOT NULL DEFAULT 0";
 
 /// A line on a desk's list, not a paragraph. Past this it is a document and
-/// `send_document` is for it -- the same line `crate::aside` draws, for the same
-/// reason: a list whose rows wrap three times is a list no one reads.
+/// `send_document` is for it: a list whose rows wrap three times is a list no
+/// one reads.
 pub const NOTE_CHARS: usize = 200;
 
 /// How many notes one desk keeps, open and done together. A list is a working
@@ -344,11 +344,10 @@ pub const LEFT_OFF_CHARS: usize = 200;
 
 /// A line the reader wrote on a desk's own list.
 ///
-/// Not an aside (`crate::aside`), which is a sentence an agent leaves and the
-/// daemon forgets when it restarts. This one is the reader's: it is theirs to write,
-/// tick and put away, it belongs to a desk rather than to a sender, and it is
-/// in the database because a list that did not survive a restart would be a
-/// list no one trusted enough to write on.
+/// Not a document an agent sends. This one is the reader's: it is theirs to
+/// write, tick and put away, it belongs to a desk rather than to a sender,
+/// and it is in the database because a list that did not survive a restart
+/// would be a list no one trusted enough to write on.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct DeskNote {
     pub id: i64,
@@ -483,9 +482,6 @@ pub struct DeskNote {
     /// pane itself is never the page's.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub grp: String,
-    /// 1.58: how many checks the reader holds on it (`checks`): a count, never the lines.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub checks_held: i64,
 }
 
 /// How long a tick that was not the reader's still offers not yet...
@@ -1556,7 +1552,6 @@ pub fn notes(conn: &Connection, desk_id: i64) -> Result<Vec<DeskNote>> {
             n.doc_title = doc_title(conn, &n.doc);
         }
     }
-    checks::count_into(conn, desk_id, &mut notes)?;
     Ok(notes)
 }
 
@@ -2322,7 +2317,7 @@ fn row_to_note(r: &rusqlite::Row) -> rusqlite::Result<DeskNote> {
         due_rang_at: r.get(27)?,
         ok_at: r.get(28)?,
         doc: r.get(29)?,
-        // The rest are filled in by `notes`: titles, tabs, marks, the count of checks.
+        // The rest are filled in by `notes`: titles, tabs, marks.
         ..DeskNote::default()
     })
 }
@@ -2489,8 +2484,7 @@ fn row_to_pane(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Pane> {
     })
 }
 
-pub mod checks;
-pub mod line;
+pub mod goal;
 pub mod marks;
 pub use marks::*;
 pub mod closed;

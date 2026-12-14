@@ -437,15 +437,12 @@ mod tests {
             "mmd.js",
             "desk.js",
             "board.js",
-            "page.js",
-            "wall.js",
             "game.js",
             "about.js",
             "find.js",
             "keys.js",
             "menu.js",
             "board-frame.js",
-            "page-template.js",
         ]
         .iter()
         .map(|name| source(ui, name).unwrap_or_else(|e| panic!("{name}: {e}")))

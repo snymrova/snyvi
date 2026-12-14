@@ -12,7 +12,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/mod.rs` | 653 | the `App`, `new_app`, the router (one layer in front: the host gate), `run`, the one `doc` event every arrival ends in |
 | `src/server/auth.rs` | 259 | the three leaves (token, capability, window secret), the host gate, `refuse_desk`, `refuse_reader` |
 | `src/server/assets.rs` | 648 | the shell pages, the `ASSETS` table (routes, hashes and the live read all come from it), fonts, Mermaid, a document's files |
-| `src/server/api_docs.rs` | 1105 | the library over HTTP, the receive endpoint, asides, Lately's routes and `lately_log` (what every writer calls beside its event), terminal and reveal |
+| `src/server/api_docs.rs` | 1105 | the library over HTTP, the receive endpoint, Lately's routes and `lately_log` (what every writer calls beside its event), terminal and reveal |
 | `src/server/api_desk.rs` | 1535 | Home, desks, panels, notes, keys, pastes, Ctrl-clicked paths; every route behind `refuse_desk` |
 | `src/server/api_groups.rs` | 280 | 1.57: a desk's tabs -- make, rename, move, show (the reopen default), close and restore one, and a panel into another (#217) |
 | `src/server/api_agent.rs` | 638 | `/api/agents`, connect, and what an agent in a panel says (`/api/panes/{id}/*`, token + running pane) |
@@ -54,7 +54,6 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/org-do.js` | 330 | 1.74's Do: Work with goals and tasks, a task opened, the desk's notes as a tab, Documents, and Agents: the shell as a left side over the desk, with an edge notes and documents peek from |
 | `src/skill/org.md` | 205 | what an agent reads before a setup interview, filing a paste, a task, a reply, a send, a routine or the week |
 | `src/server/api_browse.rs` | 378 | browse mode over HTTP, ranged file serving |
-| `src/server/api_media.rs` | 262 | Music (#204): the stations, the reader's streams and folder, the relay a station plays through |
 | `src/server/events.rs` | 249 | SSE: the stream, the window/agent mark, `resync`, focus |
 | `src/server/ws.rs` | 291 | the desk socket |
 | `src/server/lifecycle.rs` | 912 | health, about, restart and the planned exit, the update watcher, relaunch, reset |
@@ -66,9 +65,6 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/store.rs` | 2320 | documents on disk, SQLite index, FTS5, versions, projects, workflows, inbox |
 | `src/store/friends.rs` | 270 | the store's side of friends, thin over `peer`: moved out of `store.rs` at its 2,500 lines (1.49) |
 | `src/receive.rs` | 525 | the one entry every transport calls: locate, read, render, file; a friend's bytes come in here too |
-| `src/page.rs` | 700 | a desk's page (1.59, `docs/WALL.md`): its own SCHEMA (pages, moments, pageoffers, pages_from, page_outbox); start from the draft, edits that drop provenance chips, redraft, moments by `about`, one card per thing, the wall's hearts, friends' pages |
-| `src/page/draft.rs`, `accent.rs`, `files.rs` | 230, 360, 160 | the draft from the README, logo, remote, views and threads; the accent from the logo (Material's score, snapped to the eight; a PNG reader of its own); files copied in by content with caps |
-| `src/wall.rs` | 230 | the way to the wall: its address and keys, the signature (`auth_message`), what the wall is sent, the outbox |
 | `src/board.rs` | 590 | a board (1.58, `docs/BOARD.md`): `design/<board>/` with `board.json` and a file per frame; names checked before paths, paths kept under the desk root; write, hide, arrange, tokens, export; each frame a quiet `board` version through `receive` |
 | `src/focus.rs` | 200 | the reader's focus (1.58): where they are in a desk's view, one per desk in memory; checked, one line, said in the brief for half an hour |
 | `src/peer.rs` | 1460 | the daemon's identity, the word code, SPAKE2 pairing, the sealed frame, the relay client, the link's address, messages and backoff, the peers tables |
@@ -76,17 +72,13 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/render.rs` | 1760 | Markdown → HTML once, at receive time; outline; code; Mermaid left to the page |
 | `src/browse.rs` | 818 | a folder read from disk, nothing stored |
 | `src/watch.rs` | 357 | mtime change detection for browse and `snyvi watch` |
-| `src/aside.rs` | 264 | a line beside the work: its checks and its quiet, kept as Lately rows |
-| `src/lately.rs` | 438 | Lately: everything that came from outside, kept (documents, versions, asides, a friend's line, reply, tick, answers), one seen watermark, news pruned after 14 days (`docs/DESIGN.md` §4.5) |
+| `src/lately.rs` | 438 | Lately: everything that came from outside, kept (documents, versions, a friend's line, reply, tick, answers), one seen watermark, news pruned after 14 days (`docs/DESIGN.md` §4.5) |
 | `src/thread.rs` | 1151 | threads, turns (Your turn) and suggested panels: the tables, the stages, who is told what (#90) |
 | `src/server/api_thread.rs` | 734 | threads over HTTP: the agent's and the mod's on `/api/panes/{id}/…`, the page's on `/api/desks/{id}/…`, the held question's long-poll |
-| `src/server/api_page.rs` | 520 | the Page view's routes on the capability, `offer_post`'s on the token, `/pages/{file}`, door (a) on a shipped thread |
-| `src/server/api_wall.rs` | 640 | the press (Everyone, Friends only), take down, the outbox's flush and its minute tick, the wall's daily line arriving, a friend's page arriving, Home's `/api/wall` |
 | `src/server/api_board.rs` | 440 | a board over HTTP (1.58): the agent's `board_*`/`frame_*`/`read_focus` on the token, the page's read and focus on the capability; frames are documents, so no frame HTML is served here |
-| `src/mcp/page.rs` | 60 | `offer` post: a card in the desk's corner, never a publish |
 | `src/mcp/merged.rs` | 435 | the merged tools (1.67): `read_desk`'s sections, `mark_desk_note` done, `suggest`, `offer`, `show_card` clear and pin, `board_read` look, `board_arrange` export; the old names answer, unlisted |
 | `src/mcp/board.rs` | 300 | the board tools and how they say a board |
-| `src/claude_mod.rs` | 144 | the snyvi mod (`mod/`) built in, written to the data folder, named in a panel's `CLAUDE_CODE_PLUGIN_DIRS` |
+| `src/claude_mod.rs` | 230 | the snyvi mod (`mod/`) built in, written to the data folder (other versions' folders pruned at start once no daemon has started on them for 30 days, 1.79), named in a panel's `CLAUDE_CODE_PLUGIN_DIRS` |
 | `src/mcp/threads.rs` | 247 | the eight #90 MCP tools: start_thread, move_thread, ask, hand_over, settle_asks, remove_card, suggest_panel, suggest_desk |
 | `src/project.rs` | 168 | cwd → project (git root) |
 | `src/git.rs` | 251 | branch, dirt, unpushed, recent commits for Home |
@@ -104,10 +96,11 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/screen.rs` | 1995 | vte → cells → frames the page paints |
 | `src/prompt.rs` | 571 | snyvi's own shell prompt |
 | `src/routine.rs` | 1187 | routines (1.50): the table, a line read as one, Save, Start, the acts, what is due, a run's start and end, History with a day's quiet runs folded |
-| `src/routine/times.rs`, `events.rs` | 280, 250 | 1.63: a routine's times (its hours, each with words and Only if; the soonest cached on the routine) and the lines its watch or gate printed, in the reader's shape, batched and taken once |
+| `src/routine/times.rs` | 400 | 1.63: a routine's times (its hours, each with words and Only if; the soonest cached on the routine) |
 | `src/routine/places.rs`, `waits.rs` | 565, 410 | the commands and skills a name resolves to, in Claude Code's order, and the scripts folder hashed with them; Ask me before's suggestions and what each pattern catches |
-| `src/server/routine_run.rs` | 1083 | the runner: the clock's look, the gate, an event's run, the 5 s tick, didn't start, Stop, the settings file and arguments |
-| `src/server/routine_gate.rs`, `routine_watch.rs` | 300, 430 | 1.63: the gate and the watch's ground (a cleared environment, the scripts first, only the keys named), the gate's run, the watch's supervisor (backoff, heartbeats, a pidfile, a wake restart) |
+| `src/server/routine_run.rs` | 1083 | the runner: the clock's look, the gate, the 5 s tick, didn't start, Stop, the settings file and arguments |
+| `src/server/routine_gate.rs` | 380 | 1.63: the gate's ground, which 1.78's collectors (`script_run`) share: a cleared environment, the scripts first, only the keys named; the gate's run (Only if) |
+| `src/server/shell_path.rs` | 150 | the login shell's PATH, read once at start, and the process care every routine command shares (the drained read, the group stopped); the widget runner's start-up until 1.79 |
 | `src/server/api_routine.rs` | 1097 | a desk's routines over HTTP, every route behind `refuse_desk`: the rail, the read, the sheet, Save, the acts |
 | `src/secrets.rs` | 282 | desk key values: keychain on macOS/Windows, 0600 file on Linux |
 | `src/capability.rs` | 184 | the window's 32-byte capability, minted per launch, saved 0600 |
@@ -122,20 +115,19 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/session.rs` | 128 | session id ↔ cwd/pane bookkeeping shared by hook and MCP |
 | `src/statusline.rs` | 514 | Claude Code status line: feeds the panel, prints its line in a desk panel |
 | `src/links.rs` | 252 | a desk's links in the rail's foot (`pin_link`) |
-| `src/music.rs` | 234 | Music's stations (each probed before it was listed), a stream address's check, the folder's tracks two levels down, the stream a station plays through |
 | `src/due.rs` | 530 | a date on a line (1.47): the tail grammar (`by fri 10`), the local offset read once, the clock that raises one `due` card at the hour, its Done and Later |
 | `src/onyou.rs` | 558 | On you, widened (1.54): every row that is the reader's -- cards, dated lines, a routine's line, plans, lines to keep, left-offs -- ranked into one list with its sentence; when the tray opens itself (`arrive`); Tomorrow and Not this on a left-off; what the brief says was Not this |
+| `src/gallery.rs`, `src/server/api_gallery.rs`, `src/mcp/gallery.rs` | 460, 295, 90 | a desk's Gallery (a section of its rail since 1.79, a widget box before): what an image or video model made, copied in by hash, added by `add_to_gallery` or `snyvi gallery add` without asking, picked by the reader |
+| `src/layout.rs`, `src/server/api_layout.rs` | 250, 45 | the sidebars' sections, their order and what is hidden (`/sidebars`, `POST /api/layout`, the `layout` event); `widget.rs` until 1.79, keeping the widget tables' schema and migrations |
 | `src/desk/closed.rs` | 120 | Recently closed (1.67): the panels and tabs a ✕ took from a desk's view, newest first, a tab with the panels that closed with it; read only, for `GET /api/desks/{id}/closed` and the desk's ⋯ |
-| `src/desk/line.rs` | 330 | The line (1.67): a desk's goal, the reader's order over its notes (`ord`), a note's done-when command, and the claim that keeps two panels off one note (it holds while its panel is open). `next_for` hands a panel the first free note. Only the page writes the goal, the order and the command |
-| `src/server/api_line.rs` | 210 | The line's routes: `GET`/`POST /api/desks/{id}/line`, `POST …/line/next` (Start next: a worktree from `git::worktree_for`, a panel in it started with snyvi's fixed words and the note's number, never its text), and the agent's `POST /api/panes/{id}/next-work` |
-| `src/mcp/line.rs` | 120 | `next_work`: the next note of the desk's line, claimed for this panel |
+| `src/desk/goal.rs` | 95 | what outlived the line (1.67-1.78): a desk's goal, one line in the reader's words (Welcome, "Another project…", `POST /api/desks/{id}/goal` in `api_groups.rs`, Home's pick-up card), and the guard that keeps a note to the one open panel working it |
 | `src/thread/facts.rs` | 60 | A thread's stage read from what happened (1.67): `stage` moves it forward on a first commit (building) or an open PR (review), `not_yours` refuses those and shipped from an agent once git or a PR was seen on it |
 | `src/onyou/prompt.rs` | 62 | Claude's own prompt open in a panel (1.67): one Waiting row per panel that says `needs_you`, "Go to panel", counted as an agent stuck; nothing stored |
 | `src/waiting.rs` | 198 | what waits on the reader (1.47): `needs` on a left-off, Approve on a plan and on a left-off, Home's Waiting on you rows |
 | `src/mcp.rs` | 1040 | the stdio MCP server |
 | `src/agents.rs` | 1157 | the registry: claude, codex, cursor, gemini; what each has |
 | `src/client.rs` | 1153 | CLI/MCP → daemon over HTTP with the token; starts the daemon if needed |
-| `src/setup.rs` | 1,049 | `init-claude`, undo, PATH, the skill in `src/skill/` (SKILL.md, widgets.md, board.md, launch.md, grow.md, routine.md, notes.md), which `mcp.rs` also serves as resources (`snyvi://skill/<file>`); `sync_skill` writes it only from the binary Claude Code runs |
+| `src/setup.rs` | 1,049 | `init-claude`, undo, PATH, the skill in `src/skill/` (SKILL.md, cards.md, board.md, launch.md, grow.md, routine.md, notes.md, org.md), which `mcp.rs` also serves as resources (`snyvi://skill/<file>`); `sync_skill` writes it only from the binary Claude Code runs |
 
 ## Lifecycle
 
@@ -158,11 +150,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/app/01-shell.js` … `10-boot.js` | 119–871 each | first paint | `app.js`, as ten parts in one function scope: shell and helpers, tree, queue and what moved, documents and connect, notes and live refresh, the rail, navigation, desks, what snyvi says back, boot. `build.rs` joins them in name order |
 | `ui/desk/01-head.js` … `08-style.js` | 123–882 each | lazy | `desk.js`, as eight parts of one module: head, socket, screen, keys and a pane, the desk, the rail, actions and the seam, style |
 | `ui/desk/23-groups.js` | 330 | lazy | 1.57: a desk's tabs -- `inTab` (the desk as the shown tab sees it, through `current()`), the head's row, the hidden boxes the other tabs' panels run in, switching, the tab's menu |
-| `ui/desk/27-page.js` | 100 | lazy | 1.59: Page (in the desk's ⋯ since 1.60), the card in the grid's corner, `page.js` loaded on the first press |
-| `ui/page.js` | 340 | lazy | the Page view: the page in its tone, edited in place, its chips, and the side with the press |
-| `ui/wall.js` | 150 | lazy | Home's *What people are building*: Everyone, Following, Friends, hearts |
 | `ui/desk/25-views.js` | 190 | lazy | 1.58: views over a desk -- in the ⋯ with the head's chip (1.60), the folder's head and dock, `open_view`, a board over the grid with one panel docked, focus told on open and close |
-| `ui/desk/34-rest.js` | 200 | lazy | 1.69: the desk at rest -- ⌃⌥S folds both sides by the two attributes `\` and `t` set and remembers what each was (`snyvi.rest`), `data-rest` on the root while both are away; the right side over the panels (`data-rest="over"`, fixed, no scrim, the grid's box unchanged) by the pointer resting on the right edge or ⌃⌥⇧S |
 | `ui/desk/35-verbs.js` | 65 | lazy | 1.69: what the palette's `> note`, `> routine`, `> goal` call (`noteSay`, `routineSay`, `goalSay`), each by the rail's own save |
 | `ui/desk/36-path.js` | 190 | lazy | 1.70: the path pill, Home › desk › tab › panel-or-view, each part drawn only with a second thing at its level (`pathSlot`, `pathTab` for 23-groups, `pathMenu` for the tab and panel menus, `pathViews` for menu.js's desk menu); the board dot and the "Claude made a board" card under it |
 | `ui/desk/38-places.js` | 65 | lazy | 1.70: a desk's place on its history entry -- the tab and the focused panel (`placeKeep`, from `layout`), a press that moves the reader pushed as a step and presses a moment apart folded (`placeNext`), Back's place for `open` (`placeBack`), and the title that names it, which ui/nav.js reads for Back's tip |
@@ -177,9 +165,9 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/look.js` | 358 | lazy | theme, accent, Aa |
 | `ui/corner.js` | 743 | lazy | the corner on every page: the card that rises, the pill, the tray (On you and Lately), snyvi's own lines, the chime; a desk's corner draws its parts (`docs/DESIGN.md` §4.5) |
 | `ui/palette.js` | 304 | lazy | ⌘K |
-| `ui/voice.js`, `ui/voice-worklet.js` | 610 | lazy | voice (1.70): the take, the bar and its hints, the match by sound and the near miss, the microphone button, the sheet; fetched on the first hold of ⌃⌥M, or at idle where voice is on (`docs/VOICE.md`) |
 | `ui/player.js` | 114 | lazy | a song's own controls, and one player sounding at a time; fetched on the first press |
-| `ui/music.js` | 357 | lazy | ♪: the stations, a stream of your own, your folder, one `<audio>` that plays on across pages; fetched on the first press |
+| `ui/gallery.js` | 142 | lazy | the Gallery's viewer: a tile opened, the outputs stepped through, the reader's pick |
+| `ui/sidebars.js` | 175 | lazy | /sidebars: each side's sections in order, hidden or shown |
 | `ui/plan.js` | 34 | lazy | Approve on a plan's head (1.47); fetched on the first press |
 | `ui/toast.js`, `ui/tip.js`, `ui/keys.js`, `ui/paths.js`, `ui/frame.js`, `ui/find.js`, `ui/browse.js`, `ui/diff.js` | < 200 each | lazy | one thing each |
 

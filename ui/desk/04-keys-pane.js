@@ -151,7 +151,7 @@ function makeView(p) {
   body.addEventListener("keydown", e => {
     // The platform's (⌘C, ⌘V, ⌘K), and snyvi's own: the swap, the pane keys
     // and the zoom.
-    if (e.metaKey || (e.ctrlKey && e.key === "`") || (e.ctrlKey && e.altKey && !altGr(e) && /^(Digit[1-4]|Key[ZNWRBFMH]|Bracket(Left|Right))$/.test(e.code))) return;
+    if (e.metaKey || (e.ctrlKey && e.key === "`") || (e.ctrlKey && e.altKey && !altGr(e) && /^(Digit[1-4]|Key[ZNWRBFH]|Bracket(Left|Right))$/.test(e.code))) return;
     // Ctrl+Shift+C and V are copy and paste in a Linux terminal; V lets the
     // browser's own paste event through.
     if (e.ctrlKey && e.shiftKey && /^[cv]$/i.test(e.key)) { if (/c/i.test(e.key)) copy(v, true); return; }
@@ -832,7 +832,7 @@ const ASK_NEW = "In plain words for someone new to snyvi, tell me how you and sn
 // that goal from the desk itself -- the sentence is the reader's, and never
 // part of a command -- sends one short page, and ends it with a question
 // whose three answers are buttons under the page.
-const ASK_BEGIN = "Help me begin this project. Read this desk's goal with snyvi's read desk tool, and look through this folder. Send me one short page to snyvi that says where to begin. Then, with snyvi's ask tool and about that page, ask me which of three first steps to take.";
+const ASK_BEGIN = "Help me begin this project. Look through this folder. Send me one short page to snyvi that says where to begin. Then, with snyvi's ask tool and about that page, ask me which of three first steps to take.";
 /** Folders snyvi made with Start something new (about.js): their desk asks
  *  about snyvi, there being nothing to have left off. */
 const madeNew = root => { try { return (JSON.parse(localStorage.getItem("snyvi.own.made") || "[]")).includes(root); } catch { return false; } };

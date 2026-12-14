@@ -65,16 +65,6 @@ on their On you list. A launch is several dated lines as one set,
 A note the user reopened says what is still wrong, and the brief leads with
 it: fix that, not the note as first written.
 
-## The user's checks
-
-A note can hold the user's own checks: lines of what they will try once
-the work is done. You see only how many (`(2 checks held)` in the brief
-and `read_desk`'s notes), never the words, so build for the whole note, not
-for a guess at the checks. When you plan a note, `suggest` check may offer
-up to five lines in their terms (three wait on a note), from what the note
-implies about how they work; you will not be shown them again. A failed
-check reopens the note with its words.
-
 ## Merges
 
 The user's merge closes only the notes its PR's commits name, and ticks the

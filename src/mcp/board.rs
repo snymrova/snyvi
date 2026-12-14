@@ -40,7 +40,7 @@ on the panels.";
 
 /// 1.60 (plan 586c0491b6): a view opened for the reader, after they said yes.
 const OPEN_VIEW: &str = "Open a view of this snyvi desk on the user's screen: its panels, its folder (at a file in it, \
-`path`), its page, or a board (board:<name>). Ask the user first, every time, and call this only after they said yes in \
+`path`), or a board (board:<name>). Ask the user first, every time, and call this only after they said yes in \
 this conversation: a yes is for that one opening, not the rest of the session. Use it when they would need the view to \
 follow you -- a file you changed, a board you drew. It opens only while they are looking at this desk; it types, runs and \
 sends nothing.";
@@ -92,7 +92,7 @@ pub(super) fn specs() -> Vec<Value> {
             "annotations": annotations(true) }),
         json!({ "name": "open_view", "title": "Open a view, once asked", "description": OPEN_VIEW,
             "inputSchema": { "type": "object", "properties": {
-                "view": { "type": "string", "description": "panels, folder, page, or board:<name>." },
+                "view": { "type": "string", "description": "panels, folder, or board:<name>." },
                 "path": { "type": "string", "description": "With folder: a file, relative to the desk's folder (src/limit.rs)." } },
                 "required": ["view"], "additionalProperties": false },
             "annotations": annotations(false) }),
