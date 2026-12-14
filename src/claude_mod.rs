@@ -247,17 +247,20 @@ mod tests {
         ] {
             std::fs::create_dir_all(mods.join(old)).unwrap();
         }
+        // A start mark aged by hand. It is a file opened for writing, because
+        // Windows will not set a folder's time through a handle that only reads.
         let long_ago = std::time::SystemTime::now() - 2 * UNUSED_FOR;
         for old in ["1.70.0", "1.78.0", "2.0.0-rc.1"] {
-            std::fs::File::open(mods.join(old))
+            let mark = mods.join(old).join(STARTED);
+            std::fs::write(&mark, b"").unwrap();
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&mark)
                 .and_then(|f| f.set_modified(long_ago))
                 .unwrap();
         }
-        // In use by another daemon: its mark is fresh though its folder is old.
+        // In use by another daemon: its mark is fresh.
         std::fs::write(mods.join("1.76.0").join(STARTED), b"").unwrap();
-        std::fs::File::open(mods.join("1.76.0"))
-            .and_then(|f| f.set_modified(long_ago))
-            .unwrap();
         std::fs::write(mods.join("1.71.0"), "a file, not a folder").unwrap();
         let root = write(&paths, "http://127.0.0.1:7999").unwrap();
         assert_eq!(prune(&paths).unwrap(), 3);
