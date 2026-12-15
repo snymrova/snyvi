@@ -20,7 +20,6 @@
 //! An agent never calls anything here that writes: making an organization,
 //! naming it and moving a desk are the reader's, behind the capability.
 
-use crate::desk::DeskKey;
 use crate::record::{refuse, Refused};
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -523,59 +522,11 @@ pub fn exclude_all(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The id an organization's keys are filed under in `desk_keys`, and so in
-/// the keychain (`crate::secrets`, account `<id>/<NAME>`): its own id,
-/// negative. A desk's is positive and the every-desk one is 0, so the three
-/// never meet, and nothing that reads a key by its owner had to change.
-pub fn key_owner(org: i64) -> i64 {
-    -org
-}
-
-/// The names of an organization's own keys. A move into it says them
-/// before the press, and its log after.
+/// The names of the keys every desk of an organization gets
+/// (`vault::names_for_org`). A move into it says them before the press, and
+/// its log after.
 pub fn key_names(conn: &Connection, org: i64) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT name FROM desk_keys WHERE desk_id = ?1 ORDER BY name")?;
-    let rows = stmt
-        .query_map(params![key_owner(org)], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    Ok(rows)
-}
-
-/// The keys a desk's panels start with, its organization's added to its own
-/// (`own`: the desk's and the every-desk ones, one a name, as `desk::keys`
-/// gives them). By name, the organization's wins over an every-desk one.
-/// 1.78: a desk has none of its own any more (`keys::move_keys`), but for
-/// one that differs from its organization's, which wins on that desk until
-/// the reader settles it. Personal's desks get Personal's.
-pub fn keys_for(conn: &Connection, desk: i64, own: Vec<DeskKey>) -> Result<Vec<DeskKey>> {
-    let org = id_of(conn, desk)?;
-    if org == 0 {
-        return Ok(own);
-    }
-    let mut stmt = conn.prepare(
-        "SELECT desk_id, name, provider, created_at, used_at FROM desk_keys WHERE desk_id = ?1 ORDER BY name",
-    )?;
-    let theirs: Vec<DeskKey> = stmt
-        .query_map(params![key_owner(org)], |r| {
-            Ok(DeskKey {
-                desk_id: r.get(0)?,
-                name: r.get(1)?,
-                provider: r.get(2)?,
-                created_at: r.get(3)?,
-                used_at: r.get(4)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut out = own;
-    for k in theirs {
-        match out.iter_mut().find(|o| o.name == k.name) {
-            Some(o) if o.desk_id == crate::desk::EVERY_DESK => *o = k,
-            Some(_) => {}
-            None => out.push(k),
-        }
-    }
-    out.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(out)
+    crate::vault::names_for_org(conn, org)
 }
 
 /// Say which desk an agent was in for what its panel just filed: its
@@ -624,9 +575,6 @@ pub fn clear(conn: &Connection) -> Result<()> {
     conn.execute_batch("DELETE FROM org_desks; DELETE FROM orgs;")?;
     Ok(())
 }
-
-mod keys;
-pub use keys::{move_keys, own_keys, share_key};
 
 #[cfg(test)]
 mod tests;

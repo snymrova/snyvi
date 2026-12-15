@@ -1331,11 +1331,14 @@ mod tests {
     #[test]
     fn the_brief_names_the_desks_keys_and_a_new_one_is_news_at_the_prompt() {
         let key = |name: &str, at: i64| DeskKey {
-            desk_id: 1,
+            id: at,
             name: name.into(),
             provider: String::new(),
+            label: String::new(),
+            reach: "org".into(),
             created_at: at,
             used_at: 0,
+            account: String::new(),
         };
         let keys = [key("GH_TOKEN", 10), key("OPENROUTER_API_KEY", 150)];
         let b = brief(&desk(1, None), 1, &[], &keys, &[], None, 200);

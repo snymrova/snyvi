@@ -745,7 +745,12 @@ pub(crate) async fn pane_desk(
     let desk_id = placed.desk_id;
     let read = app.store.clocked(|c, now| {
         Ok((
-            crate::desk::get(c, desk_id)?,
+            crate::desk::get(c, desk_id)?
+                .map(|mut d| -> anyhow::Result<_> {
+                    d.keys = crate::vault::for_desk(c, desk_id)?;
+                    Ok(d)
+                })
+                .transpose()?,
             // A panel's thread is said with the panel, too.
             if wants("threads") || wants("panels") {
                 crate::thread::all_for_desk(c, desk_id)?
@@ -1103,8 +1108,8 @@ pub(crate) async fn pane_key(
     }
 }
 
-/// The value of the key `name` as desk `desk_id` sees it -- its own, or the
-/// every-desk one -- marked used. The keychain blocks: call it from a
+/// The value of the key `name` as desk `desk_id` sees it -- the one the
+/// vault grants it (`crate::vault`) -- marked used. The keychain blocks: call it from a
 /// blocking thread. A refusal says what to do, by name only.
 pub(crate) fn desk_key(
     store: &Store,
@@ -1124,13 +1129,13 @@ pub(crate) fn desk_key(
     let Some(key) = keys.into_iter().find(|k| k.name == name) else {
         return Err((
             StatusCode::NOT_FOUND,
-            format!("this desk has no key called {name}; add it under ⋯ Keys… on the desk"),
+            format!("this desk has no key called {name}; the reader adds it on the desk's key, or grants it to this desk's organization in Settings → Keys"),
         ));
     };
-    let Some(value) = secrets.value(key.desk_id, &key.name) else {
+    let Some(value) = secrets.value_of(&key.account) else {
         return Err((
             StatusCode::NOT_FOUND,
-            format!("{name} is on this desk but its value is gone; add it again under ⋯ Keys…"),
+            format!("{name} is on this desk but its value is gone; replace it in Settings → Keys"),
         ));
     };
     let _ = store.touch_desk_keys(&[key]);

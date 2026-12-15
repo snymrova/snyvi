@@ -505,17 +505,27 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         true,
     ),
     ("POST", "/api/orgs/999/remove", None, Gate::Desk, true),
+    // 1.80: one key vault, granted to organizations.
+    ("GET", "/api/vault", None, Gate::Desk, true),
     (
         "POST",
-        "/api/orgs/999/keys",
+        "/api/vault",
         Some(r#"{"name":"X_KEY","value":""}"#),
         Gate::Desk,
         true,
     ),
     (
         "POST",
-        "/api/orgs/999/keys/X_KEY/remove",
-        None,
+        "/api/vault/999",
+        Some(r#"{"label":"x"}"#),
+        Gate::Desk,
+        true,
+    ),
+    ("POST", "/api/vault/999/remove", None, Gate::Desk, true),
+    (
+        "POST",
+        "/api/vault/999/grant",
+        Some(r#"{"org":999,"on":true}"#),
         Gate::Desk,
         true,
     ),
@@ -550,8 +560,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         Gate::Token,
         true,
     ),
-    // 1.78: a desk's own key becomes its organization's.
-    ("POST", "/api/desks/1/keys/X/share", None, Gate::Desk, true),
     // 1.78: one field of one record: an agent's set, the reader's own hand.
     (
         "POST",
@@ -709,13 +717,6 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         "POST",
         "/api/desks/1/keys",
         Some(r#"{"name":"X_KEY","value":"y"}"#),
-        Gate::Desk,
-        false,
-    ),
-    (
-        "POST",
-        "/api/desks/1/keys/X_KEY/remove",
-        Some("{}"),
         Gate::Desk,
         false,
     ),

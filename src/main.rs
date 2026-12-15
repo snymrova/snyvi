@@ -59,6 +59,7 @@ mod text;
 mod thread;
 mod told;
 mod update;
+mod vault;
 mod version;
 mod waiting;
 mod watch;

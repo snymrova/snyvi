@@ -1371,8 +1371,9 @@ pub(crate) async fn approve_plan(
     }
 }
 
-/// A desk's keys by name: its own and the every-desk ones, with when a panel
-/// last started with each. No value is ever in this answer.
+/// A desk's keys by name, as the vault grants them, with how each reaches
+/// it and when a panel last started with it. No value is ever in this
+/// answer.
 pub(crate) async fn desk_keys(
     State(app): S,
     headers: HeaderMap,
@@ -1394,20 +1395,17 @@ pub(crate) struct KeyBody {
     pub(crate) value: String,
     #[serde(default)]
     pub(crate) provider: String,
-    /// For every desk rather than this one.
+    /// For every organization.
     #[serde(default)]
     pub(crate) every: bool,
-}
-
-#[derive(Deserialize, Default)]
-pub(crate) struct KeyWhere {
+    /// For this desk only, in its organization.
     #[serde(default)]
-    pub(crate) every: bool,
+    pub(crate) only: bool,
 }
 
-/// Keep a key for a desk, or for every desk: the value to the keychain (or
-/// the 0600 file when no keychain answers), the name to the store. The value
-/// is in no log, no event and no response; `kept` says where it went.
+/// 1.80: a key added from a desk goes into the vault (`api_vault`), granted
+/// to the desk's organization for all its desks, for this desk only, or for
+/// every organization. Its label says where it was added.
 pub(crate) async fn add_desk_key(
     State(app): S,
     headers: HeaderMap,
@@ -1434,64 +1432,33 @@ pub(crate) async fn add_desk_key(
         )
             .into_response();
     }
-    if !matches!(app.store.desk(id), Ok(Some(_))) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let desk_id = if b.every { crate::desk::EVERY_DESK } else { id };
-    let Ok(owner) = key_home(&app, id, b.every, None) else {
+    let Ok(Some(desk)) = app.store.desk(id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let secrets = app.secrets.clone();
-    let (n, v) = (name.clone(), value);
-    let kept = match tokio::task::spawn_blocking(move || secrets.keep(owner, &n, &v)).await {
-        Ok(Ok(kept)) => kept,
-        Ok(Err(e)) => return err(e),
-        Err(e) => return err(anyhow::anyhow!("keeping the key: {e}")),
-    };
-    if let Err(e) = app.store.add_desk_key(owner, &name, b.provider.trim()) {
-        return err(e);
-    }
-    // A key an agent handed over by name is in now: its turn is settled,
-    // and the agent hears it at its next prompt (audit e0a854b732, B5).
-    if let Ok(n) = app
+    let Ok(org) = app
         .store
-        .clocked(|c, now| crate::thread::settle_key(c, desk_id, &name, now))
-    {
-        if n > 0 {
-            notes_moved(&app, id);
-        }
-    }
-    desks_moved(&app);
-    Json(json!({ "ok": true, "kept": kept })).into_response()
-}
-
-/// Take a key off a desk (or off every desk): the name from the store, the
-/// value from wherever it was kept. The window held the row for its Undo
-/// before asking, so this is the end of it.
-pub(crate) async fn remove_desk_key(
-    State(app): S,
-    headers: HeaderMap,
-    Path((id, name)): Path<(i64, String)>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-    Json(b): Json<KeyWhere>,
-) -> Response {
-    if let Some(no) = refuse_desk(&app, &headers, &q) {
-        return no;
-    }
-    let Ok(desk_id) = key_home(&app, id, b.every, Some(&name)) else {
+        .clocked(|c, now| crate::org::of(c, &app.paths.data_dir, id, now))
+    else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match app.store.remove_desk_key(desk_id, &name) {
-        Ok(true) => {
-            let secrets = app.secrets.clone();
-            let n = name.clone();
-            let _ = tokio::task::spawn_blocking(move || secrets.forget(desk_id, &n)).await;
-            desks_moved(&app);
-            Json(json!({ "ok": true })).into_response()
-        }
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
-        Err(e) => err(e),
-    }
+    let orgs = [org.id];
+    let picked = [id];
+    let label = if b.every {
+        "every organization".to_string()
+    } else if b.only {
+        desk.name.clone()
+    } else {
+        org.name.clone()
+    };
+    let n = crate::vault::New {
+        name: &name,
+        label: &label,
+        provider: &b.provider,
+        every_org: b.every,
+        orgs: if b.every || b.only { &[] } else { &orgs },
+        only: (b.only && !b.every).then_some((org.id, &picked[..])),
+    };
+    super::api_vault::keep_new(&app, &n, value).await
 }
 
 /// Whether a Claude starting in a panel is handed the desk brief: on unless

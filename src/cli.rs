@@ -3,7 +3,7 @@
 
 use crate::{
     agents, bench, client, config, desktop, hook, mcp, platform, plural, receive, render, reset,
-    secrets, server, setup, statusline, store, update, version, watch,
+    server, setup, statusline, store, update, version, watch,
 };
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -693,21 +693,8 @@ fn prune(paths: &config::Paths, days: u32, dry_run: bool) -> Result<()> {
             }
         );
     }
-    // A pruned desk's keys go with it: the names from the store, the
-    // values from the keychain or the file they were kept in.
-    let keys = store.prune_desk_keys(before, dry_run)?;
-    if !dry_run {
-        let secrets = secrets::Secrets::new(paths.config_dir.join("keys.json"));
-        for (desk, name) in &keys {
-            secrets.forget(*desk, name);
-        }
-    }
-    for (desk, name) in &keys {
-        println!(
-            "{} key {name} of desk {desk}",
-            if dry_run { "would forget" } else { "forgot" }
-        );
-    }
+    // 1.80: keys are the vault's, not a desk's: a pruned desk takes none
+    // with it.
     // Closed desks, after their panels: the cascade takes their notes
     // and what is left of their rows, and the text went just above.
     let desks = store.prune_desks(before, dry_run)?;

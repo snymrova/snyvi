@@ -1,7 +1,7 @@
-//! Where a desk's key values live. The names are rows in the store
-//! (`desk_keys`, see `crate::desk`); the values are in the OS keychain --
-//! Keychain on macOS, Credential Manager on Windows -- under the service
-//! `snyvi` and the account `<desk id>/<NAME>`, desk 0 for every desk. On
+//! Where a key's value lives. The names are rows in the store (the vault,
+//! `crate::vault`); the values are in the OS keychain -- Keychain on macOS,
+//! Credential Manager on Windows -- under the service `snyvi` and the key's
+//! account: `vault/<id>`, or `<owner>/<NAME>` for a key kept before 1.80. On
 //! Linux, and anywhere the keychain does not answer (a test harness, a box
 //! with no credential store), the value goes to a file only its owner can
 //! read, beside snyvi's own token, the way `gh` and `aws` keep theirs; the
@@ -130,8 +130,24 @@ impl Secrets {
     }
 
     /// Forget a value, wherever it was. Nothing to say when there was none.
+    #[cfg(test)]
     pub fn forget(&self, desk: i64, name: &str) {
         self.forget_at(&Self::account(desk, name))
+    }
+
+    /// 1.80: a vault key's value, by the account it is kept under
+    /// (`crate::vault`): `vault/<id>`, or `<owner>/<NAME>` for one kept
+    /// before the vault.
+    pub fn keep_account(&self, account: &str, value: &str) -> Result<Kept> {
+        self.keep_at(account.to_string(), value)
+    }
+
+    pub fn value_of(&self, account: &str) -> Option<String> {
+        self.value_at(account)
+    }
+
+    pub fn forget_account(&self, account: &str) {
+        self.forget_at(account)
     }
 
     /// Keep a Claude account's token, on the same terms as a key's value.
@@ -188,7 +204,7 @@ impl Secrets {
     /// `GH_TOKEN` would stop `gh` asking.
     pub fn values(&self, keys: &[DeskKey]) -> Vec<(String, String)> {
         keys.iter()
-            .filter_map(|k| self.value(k.desk_id, &k.name).map(|v| (k.name.clone(), v)))
+            .filter_map(|k| self.value_of(&k.account).map(|v| (k.name.clone(), v)))
             .collect()
     }
 
@@ -264,11 +280,14 @@ mod tests {
 
     fn key(desk: i64, name: &str) -> DeskKey {
         DeskKey {
-            desk_id: desk,
+            id: 0,
             name: name.into(),
             provider: String::new(),
+            label: String::new(),
+            reach: String::new(),
             created_at: 0,
             used_at: 0,
+            account: format!("{desk}/{name}"),
         }
     }
 

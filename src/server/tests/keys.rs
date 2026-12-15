@@ -1,4 +1,4 @@
-//! A desk's keys through `snyvi key`: its own, the every-desk ones, and no
+//! A desk's keys through `snyvi key`: the ones the vault grants it, and no
 //! other desk's.
 
 use super::*;
@@ -70,5 +70,5 @@ fn a_panel_reads_its_own_desks_keys_and_no_other_desks() {
     secrets.forget(a, "ELEVENLABS_API_KEY");
     let (s, why) = desk_key(&store, &secrets, a, "ELEVENLABS_API_KEY").unwrap_err();
     assert_eq!(s, StatusCode::NOT_FOUND, "a name whose value is gone");
-    assert!(why.contains("add it again"), "{why}");
+    assert!(why.contains("replace it"), "{why}");
 }

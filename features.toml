@@ -25,6 +25,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "vault"
+since = "1.80.0"
+title = "One place for your keys"
+line = "Every key is kept once, in Settings, Keys, and you grant it to the organizations that should have it. Every desk of an organization gets its keys, unless you narrow one to some of its desks, and no desk ever gets two keys of one name. A key added on a desk goes in the same place, for its organization, for that desk only, or for every organization. 1.78 had put every desk's keys in one pool for its organization; they reach exactly the desks they reached before, and you can narrow them from here."
+
+[[feature]]
 id = "trim"
 since = "1.79.0"
 title = "Fewer things, each one used"

@@ -215,8 +215,10 @@ this panel is a routine, you are that run.
 ## The organization's records
 
 Only where the `org_` tools are listed: a desk in an organization the
-user named (1.77: an organization is above desks, and its records, keys and
-access levels are shared by every desk in it). It keeps what the business
+user named (1.77: an organization is above desks, and its records and
+access levels are shared by every desk in it; 1.80: its keys are the ones
+the user granted it from the one key vault, which may narrow a key to some
+desks). It keeps what the business
 knows as records: About, people, knowledge pages, a handbook. You never make one or move a
 desk; that is the user's. What you propose there is tagged with your desk.
 A task, a routine or a conversation whose `Desk` fact names another desk is
