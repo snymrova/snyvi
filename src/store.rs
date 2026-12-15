@@ -605,6 +605,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (48, crate::org::SCHEMA_1_77), // 1.77: organizations above desks, the org tables keyed by them
     (49, crate::record::fields::SCHEMA_1_78), // 1.78: where a field's value came from; a proposal or a gap that is one field's
     (50, crate::record::number::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
+    (51, crate::vault::SCHEMA_1_80), // 1.80: one key vault, granted to organizations
 ];
 
 /// Version 36 (1.58): checks the reader held on a note. The feature went in
@@ -1906,14 +1907,11 @@ impl Store {
     // Every read of the library goes through `live_docs` and none of these
     // touch it, which is what "a desk is not a document" means in practice.
 
-    /// 1.78: each desk's keys are its organization's too (`org::keys_for`),
-    /// which is where a key is kept now.
+    /// 1.80: each desk's keys are the vault's grants (`vault::fill`).
     pub fn desks(&self) -> Result<Vec<Desk>> {
         let conn = self.conn.lock().unwrap();
         let mut desks = desk::list(&conn)?;
-        for d in &mut desks {
-            d.keys = crate::org::keys_for(&conn, d.id, std::mem::take(&mut d.keys))?;
-        }
+        crate::vault::fill(&conn, &mut desks)?;
         Ok(desks)
     }
 
@@ -1922,7 +1920,7 @@ impl Store {
         let Some(mut d) = desk::get(&conn, id)? else {
             return Ok(None);
         };
-        d.keys = crate::org::keys_for(&conn, d.id, std::mem::take(&mut d.keys))?;
+        d.keys = crate::vault::for_desk(&conn, d.id)?;
         Ok(Some(d))
     }
 
@@ -2220,7 +2218,8 @@ impl Store {
         let held = Held::of(&conn)?;
         conn.execute_batch(
             "DELETE FROM docs_fts; DELETE FROM docs; DELETE FROM workflows; DELETE FROM projects;
-             DELETE FROM desk_keys; DELETE FROM claude_accounts;",
+             DELETE FROM desk_keys; DELETE FROM vault_keys; DELETE FROM vault_grants; DELETE FROM vault_desks;
+             DELETE FROM claude_accounts;",
         )?;
         // Desks are not documents, and a reset still takes them: what it
         // promises is a store as `open` makes it on a machine that has never

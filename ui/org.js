@@ -234,6 +234,7 @@ async function load() {
     if (s.run) await s.run.load(runCtx());
     if (s.key) s.whole = await whole(s.key).catch(() => null);
     if (s.num) await s.num.load(numCtx());
+    if (s.view === "keys") await vaultLoad();
   } catch (e) { s.ctx.toast("Could not read the records", { sub: e }); s.data ||= { name: "", records: [], proposals: [], access: [], log: [], handbook: null }; }
   s.data = { paused: 0, gaps: [], week: { by_agents: 0, answered: 0, unchanged: 0, undone: 0, gaps: 0 }, earned: [], budgets: [], reads: [], ...s.data };
   if (S !== s) return;
@@ -289,6 +290,11 @@ async function go(view, key = "", id = 0) {
     if (S !== s) return;
   }
   if (view !== "service" && !key.startsWith("services/")) s.snew = null;
+  if (view === "keys" && !key) {
+    try { await vaultLoad(); }
+    catch (e) { return s.ctx.toast("Could not read the keys", { sub: e }); }
+    if (S !== s) return;
+  }
   s.view = view; s.key = key;
   if (view === "setup" && !s.setupMod) {
     try { s.setupMod = await import(`/assets/org-setup.js${new URL(import.meta.url).search}`); }
@@ -470,22 +476,82 @@ function forDesk(r) {
   return `<select data-for="${esc(r.key)}" aria-label="Which desk it is for"><option value="">Any desk</option>${now && !ds.some(same) ? `<option selected value="${esc(now)}">${esc(now)} (not open, so any desk)</option>` : ""}${ds.map(d => `<option${now && same(d) ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select>`;
 }
 
-// ---------- Keys (1.77) ----------
+// ---------- Keys (1.80: the vault) ----------
 
-/* The organization's own keys, by name. Every desk in it is started with
- * them. 1.78: a key is the organization's; a desk holds none of its own. */
-function keys() {
-  const { esc } = S.ctx, o = S.ctx.org?.() || { name: "", keys: [] };
-  return `<p class="org-mu" style="margin:0 0 10px">Every desk in ${esc(o.name)} is started with these, by name: keys and services are the organization's, never one desk's. A value is kept in your keychain and shown nowhere.</p>
-    <div class="org-card">${o.keys.length ? o.keys.map(k => `<div class="org-li"><div><code>${esc(k)}</code></div><span class="org-u"><button class="l" data-keyoff="${esc(k)}">Remove</button></span></div>`).join("") : `<div class="org-li"><div class="org-mu">None yet.</div></div>`}</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><input name="kname" placeholder="NAME, as a command reads it" aria-label="Key name" autocomplete="off"><input name="kvalue" type="password" placeholder="Value" aria-label="Key value" autocomplete="off"><button class="b p" data-keyadd>Keep it</button></div>`;
-}
-const orgApi = async (path, body) => {
-  const r = await fetch(`/api/orgs/${S.ctx.org().id}${path}`, { method: "POST", headers: { "content-type": "application/json", "x-snyvi-capability": S.ctx.capability }, body: JSON.stringify(body || {}) });
+/* 1.80: every key on this machine is kept once (src/vault.rs). A key reaches
+ * an organization by a grant, and every desk of it gets the key unless the
+ * organization narrows it to some of them. This page is the vault seen from
+ * the organization on screen: its keys first, each with which of its desks
+ * get it, then every key with the organizations it is granted to. A value
+ * is never here: it goes from the paste to the keychain. */
+const vaultApi = async (path, body) => {
+  const headers = { "content-type": "application/json", "x-snyvi-capability": S.ctx.capability };
+  const r = await fetch(`/api/vault${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 };
+async function vaultLoad() { const s = S, v = await vaultApi(""); if (S === s) s.vault = v; }
+/* What a key is to an organization: null (not here), "all", or the desks
+ * picked. A key for every organization is "all" until one narrows it. */
+const grantIn = (k, org) => { const g = k.grants.find(x => x.org === org); return g ? (g.all ? "all" : g.desks) : k.every_org ? "all" : null; };
+const granted = (k, org) => k.grants.some(x => x.org === org);
+function keys() {
+  const { esc } = S.ctx, v = S.vault, o = S.ctx.org?.() || { id: 0, name: "" };
+  if (!v) return `<div class="org-em">Reading the keys…</div>`;
+  const me = v.orgs.find(x => x.id === o.id) || { desks: [] }, here = v.keys.filter(k => grantIn(k, o.id));
+  const label = k => k.label ? ` <span class="org-mu">${esc(k.label)}</span>` : "";
+  const clash = v.clashes.filter(c => me.desks.some(d => d.id === c.desk)).map(c => {
+    const d = me.desks.find(x => x.id === c.desk), k = v.keys.find(x => x.id === c.keys[0]);
+    return `<div class="org-wn" style="margin:0 0 8px">${esc(d.name)} gets ${esc(c.name)} from ${c.keys.length} keys and uses “${esc(k?.label || c.name)}”. Narrow the others away from it.</div>`;
+  }).join("");
+  const inHere = k => {
+    const g = grantIn(k, o.id), some = g !== "all";
+    return `<div class="org-li"><div><code>${esc(k.name)}</code>${label(k)}${k.every_org && !granted(k, o.id) ? "<small>for every organization</small>" : ""}${some ? `<div class="org-fl" style="margin:6px 0 0">${me.desks.map(d => `<button class="org-tag${g.includes(d.id) ? " org-ok" : ""}" data-vdesk="${k.id}" data-d="${d.id}" aria-pressed="${g.includes(d.id)}">${esc(d.name)}</button>`).join(" ")}</div>` : ""}</div>
+      <span class="org-u"><span class="org-seg"><button class="b" data-vall="${k.id}" aria-pressed="${!some}">All desks</button><button class="b" data-vsome="${k.id}" aria-pressed="${some}">Some desks</button></span></span></div>`;
+  };
+  const editing = k => S.vedit?.id !== k.id ? "" : `<div class="org-fl" style="margin:6px 0 0">${S.vedit.what === "value"
+    ? `<input name="vtext" type="password" placeholder="The new value" aria-label="New value" autocomplete="off">`
+    : `<input name="vtext" value="${esc(k.label)}" placeholder="What tells it apart" aria-label="Label" autocomplete="off">`}<button class="b p" data-vsave="${k.id}">Save</button><button class="l" data-cancel>Cancel</button></div>`;
+  const row = k => S.vgone?.id === k.id
+    ? `<div class="org-li" role="status"><div><code>${esc(k.name)}</code>${label(k)}<small>Removed · its value is gone in a moment</small></div><span class="org-u"><button class="b" data-vback>Undo</button></span></div>`
+    : `<div class="org-li"><div><code>${esc(k.name)}</code>${label(k)}<small>${v.orgs.map(x => `<button class="org-tag${grantIn(k, x.id) ? " org-ok" : ""}" data-vgrant="${k.id}" data-o="${x.id}" aria-pressed="${granted(k, x.id)}">${esc(x.name)}</button>`).join(" ")} <button class="org-tag${k.every_org ? " org-ok" : ""}" data-vevery="${k.id}" aria-pressed="${k.every_org}">Every organization</button> · ${k.used_at ? `used ${ago(k.used_at)}` : "never used"}</small>${editing(k)}</div>
+      <span class="org-u"><button class="l" data-vlabel="${k.id}">Label</button><button class="l" data-vvalue="${k.id}">Replace value</button><button class="l" data-vrm="${k.id}">Remove</button></span></div>`;
+  return `<p class="org-mu" style="margin:0 0 10px">Every key on this machine is kept once, here. A key granted to an organization reaches all its desks, unless you narrow it to some. A value is kept in your keychain and shown nowhere; a command reads it as $(snyvi key NAME).</p>
+    ${clash}<div class="org-h">In ${esc(o.name)} · ${here.length}</div>
+    <div class="org-card">${here.length ? here.map(inHere).join("") : `<div class="org-li"><div class="org-mu">None yet. Grant one below, or add one.</div></div>`}</div>
+    <div class="org-h">Every key · ${v.keys.length}</div>
+    <div class="org-card">${v.keys.length ? v.keys.map(row).join("") : `<div class="org-li"><div class="org-mu">None yet.</div></div>`}</div>
+    <div class="org-h">Add a key</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input name="kname" placeholder="NAME, as a command reads it" aria-label="Key name" autocomplete="off"><input name="kvalue" type="password" placeholder="Value" aria-label="Key value" autocomplete="off"><input name="klabel" placeholder="Label, e.g. OpenRouter, gameexp" aria-label="Label" autocomplete="off"><button class="b p" data-keyadd>Keep it for ${esc(o.name)}</button></div>`;
+}
+
+/* A press on the vault page: whether it was one. Each change is the
+ * daemon's to refuse (a desk would get two keys of one name), and its words
+ * come back as the toast's. */
+async function vaultClick(s, ds) {
+  const v = s.vault, o = s.ctx.org?.().id, k = id => v?.keys.find(x => x.id === +id);
+  const grant = (id, body) => vaultApi(`/${id}/grant`, { org: o, ...body });
+  if (ds.vall) await grant(ds.vall, { on: true, all: true });
+  else if (ds.vsome) await grant(ds.vsome, { on: true, all: false, desks: (v.orgs.find(x => x.id === o)?.desks || []).map(d => d.id) });
+  else if (ds.vdesk) { const g = grantIn(k(ds.vdesk), o), d = +ds.d; await grant(ds.vdesk, { on: true, all: false, desks: g.includes(d) ? g.filter(x => x !== d) : [...g, d] }); }
+  else if (ds.vgrant) await vaultApi(`/${ds.vgrant}/grant`, { org: +ds.o, on: !granted(k(ds.vgrant), +ds.o) });
+  else if (ds.vevery) await vaultApi(`/${ds.vevery}`, { every_org: !k(ds.vevery).every_org });
+  else if (ds.vlabel || ds.vvalue) { s.vedit = { id: +(ds.vlabel || ds.vvalue), what: ds.vlabel ? "label" : "value" }; draw(); s.el.querySelector('[name="vtext"]')?.focus(); return true; }
+  else if (ds.vsave) { const t = s.el.querySelector('[name="vtext"]').value; await vaultApi(`/${ds.vsave}`, s.vedit.what === "value" ? { value: t } : { label: t }); s.vedit = null; }
+  else if (ds.vrm) {
+    if (s.vgone) { clearTimeout(s.vgone.timer); await vaultApi(`/${s.vgone.id}/remove`, {}).catch(() => {}); }
+    const g = { id: +ds.vrm }; s.vgone = g;
+    g.timer = setTimeout(async () => { if (s.vgone !== g) return; s.vgone = null; try { await vaultApi(`/${g.id}/remove`, {}); } catch (e) { s.ctx.toast("Could not remove it", { sub: e }); } await vaultLoad().catch(() => {}); if (S === s && s.view === "keys") draw(); }, 5000);
+    draw(); return true;
+  } else if (ds.vback !== undefined) { clearTimeout(s.vgone?.timer); s.vgone = null; draw(); return true; }
+  else if (ds.keyadd !== undefined) {
+    const val = n => s.el.querySelector(`[name="${n}"]`).value;
+    await vaultApi("", { name: val("kname").trim(), value: val("kvalue"), label: val("klabel"), orgs: [o] });
+  } else return false;
+  await vaultLoad(); await s.ctx.reload?.(); if (S === s) draw();
+  return true;
+}
 
 // ---------- About (10) ----------
 
@@ -778,17 +844,14 @@ async function onClick(e) {
     if (await s.num?.click(numCtx(), b)) return;
     if (ds.close !== undefined) close();
     else if (ds.odesk) s.ctx.openDesk?.(Number(ds.odesk));
-    else if (ds.keyadd !== undefined) {
-      await orgApi("/keys", { name: s.el.querySelector('[name="kname"]').value, value: s.el.querySelector('[name="kvalue"]').value });
-      await s.ctx.reload?.(); if (S === s) draw();
-    } else if (ds.keyoff) { await orgApi(`/keys/${encodeURIComponent(ds.keyoff)}/remove`); await s.ctx.reload?.(); if (S === s) draw(); }
+    else if (s.view === "keys" && await vaultClick(s, ds)) return;
     else if (ds.view) await go(ds.view);
     else if (ds.go) await go(HOME[kindOf(ds.go)], ds.go);
     else if (ds.edit !== undefined) { s.edit = true; draw(); s.el.querySelector('[name="body"]')?.focus(); }
     else if (ds.fright) { await api("/field", { key: s.whole.key, field: ds.fright }); await load(); }
     else if (ds.ffix) { s.fix = ds.ffix; draw(); s.el.querySelector('[name="fvalue"]')?.focus(); }
     else if (ds.fsave) { await api("/field", { key: s.whole.key, field: ds.fsave, value: s.el.querySelector('[name="fvalue"]').value }); s.fix = ""; await load(); }
-    else if (ds.cancel !== undefined) { s.fix = ""; s.edit = false; s.form = null; s.tsay = false; s.cedit = s.csay = false; draw(); }
+    else if (ds.cancel !== undefined) { s.vedit = null; s.fix = ""; s.edit = false; s.form = null; s.tsay = false; s.cedit = s.csay = false; draw(); }
     else if (ds.new) { s.form = ds.new; draw(); s.el.querySelector('[data-form="new"] input')?.focus(); }
     else if (ds.save !== undefined) await save(b.closest("[data-form]"));
     else if (ds.right) await right(Number(ds.right));

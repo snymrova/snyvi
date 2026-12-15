@@ -124,7 +124,6 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 .dk-key { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 2px; border-radius: var(--r-sm); }
 .dk-key-n { flex: none; font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--fg); }
 .dk-key-m { flex: 1; min-width: 0; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-.dk-key-x { flex: none; }
 .dk-keys-none { margin: 4px 2px; color: var(--fg-3); }
 .dk-keys-add { display: grid; gap: 6px; padding: 4px 2px 6px; }
 .dk-keys-add label { display: flex; align-items: center; gap: 8px; }

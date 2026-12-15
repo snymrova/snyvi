@@ -551,6 +551,7 @@ function orgEntries(ctx) {
     ...os.map(o => ({ label: o.name, hint: [`${open(o)} ${open(o) === 1 ? "desk" : "desks"}`, o.waiting ? `${o.waiting} yours` : ""].filter(Boolean).join(" · "), on: !!now && o.id === now.id, moves: 1, run: () => ctx.showOrg("today", o.id) })),
     RULE,
     { label: "New organization…", about: "a name above some of your desks", run: () => orgSheet(ctx, "new") },
+    now && { label: "Keys…", about: "every key, and which desks get it", run: () => ctx.showOrg("keys", now.id) },
     now && { label: now.personal ? "Name Personal…" : `Rename ${now.name}…`, about: now.personal ? "named, it keeps records its desks share" : "", run: () => orgSheet(ctx, "name", now) },
     // Only an empty one goes, closed desks counted: the daemon says why not.
     now && !now.personal && !now.desks.length && { label: `Remove ${now.name}`, sure: "Its records stay on disk, in its folder.", run: async () => {
@@ -1155,7 +1156,7 @@ export function orgSheet(ctx, which, arg) {
   const says = () => {
     const o = st.orgs.find(x => x.id === +f.elements.to.value), from = orgOf(arg.id);
     f.querySelector("[data-og-says]").textContent = !o ? "" : o.personal
-      ? `Its agents stop reading ${from ? from.name : "the organization"}'s records and lose its keys. Its own files stay where they are.`
+      ? `Its agents stop reading ${from ? from.name : "the organization"}'s records and lose the keys granted to it. Its own files stay where they are.`
       : `Its agents will read ${o.name}'s records${o.keys.length ? ` and can use its ${o.keys.length === 1 ? "key" : `${o.keys.length} keys`} (${o.keys.join(", ")})` : ""}. Its own files stay where they are.`;
   };
   if (which === "move") { f.elements.to.addEventListener("change", says); says(); }

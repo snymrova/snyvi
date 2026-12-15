@@ -38,9 +38,10 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/review.rs` | 530 | 1.76: the week counted by the daemon and its review, corrections, a rule proposed from two of them, and one organization's card among all |
 | `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
 | `src/record/fields.rs` | 825 | 1.78: a kind's fields (`collections/<kind>.md` or the defaults), observed or decided, each value's source in `org_fields`; `set` for an agent, `mine` for the reader, a desk's record |
-| `src/org/keys.rs` | 277 | 1.78: a desk's own keys become its organization's at daemon start, value first and read back; one that differs stays until the reader shares it |
-| `src/org.rs` | 520 | 1.77: organizations above desks -- `orgs`, `org_desks`, migration 48 (a 1.76 organization carried over with its desk's id, the rest in Personal), the folder, an organization's keys, the desk a proposal or gap came from |
-| `src/server/api_orgs.rs` | 320 | 1.77: the organizations for the page: the list, make, name, a desk moved in, an empty one removed, its keys; capability only |
+| `src/vault.rs` | 600 | 1.80: the one key vault -- `vault_keys`, `vault_grants`, `vault_desks`, migration 51 (each key there was keeps its reach and its value's account); which keys reach a desk, the guard that no desk gets two of one name |
+| `src/server/api_vault.rs` | 260 | 1.80: the vault's page, a key kept, relabelled, its value replaced, removed, granted to an organization or narrowed to some of its desks; capability only |
+| `src/org.rs` | 520 | 1.77: organizations above desks -- `orgs`, `org_desks`, migration 48 (a 1.76 organization carried over with its desk's id, the rest in Personal), the folder, the desk a proposal or gap came from |
+| `src/server/api_orgs.rs` | 320 | 1.77: the organizations for the page: the list, make, name, a desk moved in, an empty one removed; capability only |
 | `src/server/api_org.rs` | 590 | the records for the page: the list, one record, the reader's save, their yes or no to a proposal, a level and a budget, Pause, a gap answered, Undo, the agent's view, a search; behind `refuse_desk` |
 | `src/server/api_org_agent.rs` | 400 | the records for an agent in a panel: brief, find or index, read, changed, propose, gap, and whether there is an organization (token + running pane, its own desk only) |
 | `src/server/api_org_run.rs` | 315 | 1.76: routines, skills, rules, the week, Settings and all organizations for the page; a routine's run and the review for an agent |
@@ -102,7 +103,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/routine_gate.rs` | 380 | 1.63: the gate's ground, which 1.78's collectors (`script_run`) share: a cleared environment, the scripts first, only the keys named; the gate's run (Only if) |
 | `src/server/shell_path.rs` | 150 | the login shell's PATH, read once at start, and the process care every routine command shares (the drained read, the group stopped); the widget runner's start-up until 1.79 |
 | `src/server/api_routine.rs` | 1097 | a desk's routines over HTTP, every route behind `refuse_desk`: the rail, the read, the sheet, Save, the acts |
-| `src/secrets.rs` | 282 | desk key values: keychain on macOS/Windows, 0600 file on Linux |
+| `src/secrets.rs` | 300 | key values, by the vault key's account: keychain on macOS/Windows, 0600 file on Linux |
 | `src/capability.rs` | 184 | the window's 32-byte capability, minted per launch, saved 0600 |
 | `src/config.rs` | 101 | paths, port, the write token |
 

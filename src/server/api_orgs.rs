@@ -1,10 +1,10 @@
 //! 1.77: organizations above desks, the window's side (`crate::org`, plan
 //! d97a1140ca).
 //!
-//! Seven routes, each behind the desk gate (the capability): the list the
+//! Five routes, each behind the desk gate (the capability): the list the
 //! left side draws, making one, naming it or giving it a folder, moving a
-//! desk into it, taking an empty one out of view, and keeping or removing a
-//! key of its own. They are the reader's
+//! desk into it, and taking an empty one out of view. Its keys are the
+//! vault's grants (`api_vault`, 1.80). They are the reader's
 //! alone. No route an agent can reach makes an organization or moves a desk,
 //! because a move hands that desk's agents the organization's records, its
 //! keys by name and how far it may send: that is said to the reader before
@@ -219,126 +219,5 @@ pub(crate) async fn remove_org(
             Json(json!({ "ok": true })).into_response()
         }
         Err(e) => org_err(e),
-    }
-}
-
-/// Keep a key for an organization: every desk in it is started with it, by
-/// name, unless the desk has its own of that name. The value goes where a
-/// desk's does (`crate::secrets`) and is in no log, event or response.
-/// 1.78: Personal keeps keys as any organization does.
-pub(crate) async fn add_org_key(
-    State(app): S,
-    headers: HeaderMap,
-    Path(id): Path<i64>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-    Json(b): Json<KeyBody>,
-) -> Response {
-    if let Some(no) = refuse_desk(&app, &headers, &q) {
-        return no;
-    }
-    let name = b.name.trim().to_string();
-    if let Err(why) = crate::secrets::valid_name(&name) {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "error": why })),
-        )
-            .into_response();
-    }
-    let value = b.value.trim().to_string();
-    if value.is_empty() || value.len() > 4096 {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "error": "a key is one line, up to 4 KB" })),
-        )
-            .into_response();
-    }
-    let owner = org::key_owner(id);
-    let secrets = app.secrets.clone();
-    let (n, v) = (name.clone(), value);
-    let kept = match tokio::task::spawn_blocking(move || secrets.keep(owner, &n, &v)).await {
-        Ok(Ok(kept)) => kept,
-        Ok(Err(e)) => return err(e),
-        Err(e) => return err(anyhow::anyhow!("keeping the key: {e}")),
-    };
-    if let Err(e) = app.store.add_desk_key(owner, &name, b.provider.trim()) {
-        return err(e);
-    }
-    orgs_moved(&app);
-    Json(json!({ "ok": true, "kept": kept })).into_response()
-}
-
-/// Take a key off an organization: the name from the store, the value from
-/// wherever it was kept.
-pub(crate) async fn remove_org_key(
-    State(app): S,
-    headers: HeaderMap,
-    Path((id, name)): Path<(i64, String)>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Response {
-    if let Some(no) = refuse_desk(&app, &headers, &q) {
-        return no;
-    }
-    let owner = org::key_owner(id);
-    match app.store.remove_desk_key(owner, &name) {
-        Ok(true) => {
-            let secrets = app.secrets.clone();
-            let _ = tokio::task::spawn_blocking(move || secrets.forget(owner, &name)).await;
-            orgs_moved(&app);
-            Json(json!({ "ok": true })).into_response()
-        }
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
-        Err(e) => err(e),
-    }
-}
-
-/// 1.78: where a key named for a desk is kept: every desk's (0), or the
-/// desk's organization's, Personal included. With `own`, a name the desk
-/// still holds itself (it differed from its organization's and stayed) is
-/// the desk's.
-pub(crate) fn key_home(
-    app: &App,
-    desk: i64,
-    every: bool,
-    own: Option<&str>,
-) -> anyhow::Result<i64> {
-    if every {
-        return Ok(crate::desk::EVERY_DESK);
-    }
-    app.store.clocked(|c, now| {
-        if let Some(name) = own {
-            if org::own_keys(c, desk)?.iter().any(|n| n == name) {
-                return Ok(desk);
-            }
-        }
-        Ok(org::key_owner(
-            org::of(c, &app.paths.data_dir, desk, now)?.id,
-        ))
-    })
-}
-
-/// 1.78: a key a desk still holds of its own, because it differs from its
-/// organization's, becomes the organization's on the reader's word
-/// (`org::share_key`).
-pub(crate) async fn share_desk_key(
-    State(app): S,
-    headers: HeaderMap,
-    Path((id, name)): Path<(i64, String)>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-) -> Response {
-    if let Some(no) = refuse_desk(&app, &headers, &q) {
-        return no;
-    }
-    let app2 = app.clone();
-    let done =
-        tokio::task::spawn_blocking(move || org::share_key(&app2.store, &app2.secrets, id, &name))
-            .await;
-    match done {
-        Ok(Ok(true)) => {
-            desks_moved(&app);
-            Json(json!({ "ok": true })).into_response()
-        }
-        Ok(Ok(false)) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Err(e)) => err(e),
-        Err(e) => err(anyhow::anyhow!("moving the key: {e}")),
     }
 }

@@ -262,17 +262,27 @@ pub struct Desk {
 /// A key a desk hands its panels, by name. The value is in the keychain or
 /// snyvi's 0600 file (`crate::secrets`), never in this row, never in a
 /// response, never in an event: the window and the brief see names.
+/// 1.80: every key is the vault's (`crate::vault`); this is one as it
+/// reaches a desk.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DeskKey {
-    /// The desk it belongs to, or `EVERY_DESK`.
-    pub desk_id: i64,
+    /// Its id in the vault.
+    pub id: i64,
     /// The environment variable, `[A-Z][A-Z0-9_]*`.
     pub name: String,
     /// What the reader called it: `github`, `openrouter`; may be empty.
     pub provider: String,
+    /// What tells it from another key of its name.
+    pub label: String,
+    /// How it reaches the desk: `desk` (picked for it), `org` (all its
+    /// organization's desks) or `every` (every organization).
+    pub reach: String,
     pub created_at: i64,
     /// When a panel last started with it; 0 for never.
     pub used_at: i64,
+    /// Where its value is kept (`crate::secrets`): never sent.
+    #[serde(skip)]
+    pub account: String,
 }
 
 /// The desk id a key kept for every desk is filed under. Not a desk, so no
@@ -685,23 +695,6 @@ pub fn list(conn: &Connection) -> Result<Vec<Desk>> {
             d.groups.push(g);
         }
     }
-    // One query for every desk's keys, picked per desk the way `keys` picks.
-    let mut stmt = conn.prepare(
-        "SELECT desk_id, name, provider, created_at, used_at FROM desk_keys ORDER BY name, desk_id DESC",
-    )?;
-    let all: Vec<DeskKey> = stmt
-        .query_map([], row_to_key)?
-        .collect::<rusqlite::Result<_>>()?;
-    if !all.is_empty() {
-        for d in &mut desks {
-            let id = d.id;
-            d.keys = pick_keys(
-                all.iter()
-                    .filter(|k| k.desk_id == id || k.desk_id == EVERY_DESK)
-                    .cloned(),
-            );
-        }
-    }
     Ok(desks)
 }
 
@@ -723,7 +716,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Option<Desk>> {
     desk.panes = stmt
         .query_map(params![id], |r| row_to_pane(r, 0))?
         .collect::<rusqlite::Result<_>>()?;
-    desk.keys = keys(conn, id)?;
+    // Its keys are the vault's grants: `Store::desk` fills them
+    // (`vault::for_desk`), as it does each desk of `Store::desks`.
     desk.groups = groups::of(conn, id)?;
     Ok(Some(desk))
 }
@@ -974,44 +968,9 @@ pub fn closed_desks(conn: &Connection, limit: usize) -> Result<Vec<ClosedDesk>> 
     Ok(rows)
 }
 
-/// The keys a desk's panels start with: its own rows and the every-desk rows,
-/// by name, a desk's own shadowing an every-desk one of the same name.
-pub fn keys(conn: &Connection, desk_id: i64) -> Result<Vec<DeskKey>> {
-    let mut stmt = conn.prepare(
-        "SELECT desk_id, name, provider, created_at, used_at FROM desk_keys
-         WHERE desk_id IN (?1, 0) ORDER BY name, desk_id DESC",
-    )?;
-    let rows: Vec<DeskKey> = stmt
-        .query_map(params![desk_id], row_to_key)?
-        .collect::<rusqlite::Result<_>>()?;
-    Ok(pick_keys(rows))
-}
-
-fn row_to_key(r: &rusqlite::Row) -> rusqlite::Result<DeskKey> {
-    Ok(DeskKey {
-        desk_id: r.get(0)?,
-        name: r.get(1)?,
-        provider: r.get(2)?,
-        created_at: r.get(3)?,
-        used_at: r.get(4)?,
-    })
-}
-
-/// Rows ordered by name, a desk's own before the every-desk one: the first
-/// of each name is the one the desk gets.
-fn pick_keys(rows: impl IntoIterator<Item = DeskKey>) -> Vec<DeskKey> {
-    let mut out: Vec<DeskKey> = Vec::new();
-    for k in rows {
-        if out.last().is_some_and(|l| l.name == k.name) {
-            continue;
-        }
-        out.push(k);
-    }
-    out
-}
-
-/// Keep a key's name on a desk (or on every desk). Pasted again, it is new
-/// again: `created_at` moves and `used_at` starts over.
+/// Keep a key the way a key was before the vault (`vault::keep_owned`): for
+/// a desk, every desk, or an organization.
+#[cfg(test)]
 pub fn add_key(
     conn: &Connection,
     desk_id: i64,
@@ -1019,51 +978,12 @@ pub fn add_key(
     provider: &str,
     now: i64,
 ) -> Result<()> {
-    conn.execute(
-        "INSERT OR REPLACE INTO desk_keys(desk_id, name, provider, created_at, used_at) VALUES (?1, ?2, ?3, ?4, 0)",
-        params![desk_id, name, provider, now],
-    )?;
-    Ok(())
-}
-
-/// Take a key's name off a desk; whether there was one. The value is the
-/// caller's to forget (`crate::secrets`).
-pub fn remove_key(conn: &Connection, desk_id: i64, name: &str) -> Result<bool> {
-    Ok(conn.execute(
-        "DELETE FROM desk_keys WHERE desk_id = ?1 AND name = ?2",
-        params![desk_id, name],
-    )? > 0)
+    crate::vault::keep_owned(conn, desk_id, name, provider, now)
 }
 
 /// A panel started with these: say when.
 pub fn touch_keys(conn: &Connection, keys: &[DeskKey], now: i64) -> Result<()> {
-    for k in keys {
-        conn.execute(
-            "UPDATE desk_keys SET used_at = ?3 WHERE desk_id = ?1 AND name = ?2",
-            params![k.desk_id, k.name, now],
-        )?;
-    }
-    Ok(())
-}
-
-/// The keys of desks closed before `before`, (desk, name), taken off unless
-/// `dry_run`: run before `prune_desks`, and forget each value. Every-desk
-/// rows belong to no desk and stay.
-pub fn prune_keys(conn: &Connection, before: i64, dry_run: bool) -> Result<Vec<(i64, String)>> {
-    let mut stmt = conn.prepare(
-        "SELECT k.desk_id, k.name FROM desk_keys k JOIN desks d ON d.id = k.desk_id
-         WHERE d.closed_at != 0 AND d.closed_at < ?1 ORDER BY k.desk_id, k.name",
-    )?;
-    let gone: Vec<(i64, String)> = stmt
-        .query_map(params![before], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    if !dry_run {
-        conn.execute(
-            "DELETE FROM desk_keys WHERE desk_id IN (SELECT id FROM desks WHERE closed_at != 0 AND closed_at < ?1)",
-            params![before],
-        )?;
-    }
-    Ok(gone)
+    crate::vault::touch(conn, keys, now)
 }
 
 /// Desks closed before `before`, ended for good unless `dry_run`, with their

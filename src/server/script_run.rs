@@ -114,10 +114,11 @@ async fn ground(app: &App, org: i64, key: &str, path: &Path) -> Ground {
     let text = tokio::task::spawn_blocking(move || text_of(&p))
         .await
         .unwrap_or_default();
-    let owner = crate::org::key_owner(org);
+    // An organization's script runs with the keys every desk of it gets
+    // (`vault::for_org`), never one narrowed to some of its desks.
     let wanted: Vec<_> = app
         .store
-        .clocked(|c, _| crate::desk::keys(c, owner))
+        .clocked(|c, _| crate::vault::for_org(c, org))
         .unwrap_or_default()
         .into_iter()
         .filter(|k| names(&text, &k.name))

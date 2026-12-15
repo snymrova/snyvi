@@ -213,54 +213,6 @@ fn a_folder_in_a_repository_is_refused_until_said_and_then_excluded() {
     assert!(!plain.path.join(".git").exists());
 }
 
-/// A desk's panels start with its organization's keys beside its own: the
-/// desk's wins on a name, the organization's wins over an every-desk one,
-/// and a desk of another organization gets none of them.
-#[test]
-fn an_organizations_keys_reach_its_desks_and_a_desks_own_wins() {
-    let c = db_1_76();
-    c.execute_batch(
-        "CREATE TABLE desk_keys (desk_id INTEGER NOT NULL, name TEXT NOT NULL, provider TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT 0, used_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(desk_id, name));",
-    )
-    .unwrap();
-    desk(&c, 1, "site", 0);
-    desk(&c, 2, "other", 0);
-    c.execute_batch(SCHEMA_1_77).unwrap();
-    let org = make(&c, "OMD", 10).unwrap();
-    assert!(place(&c, 1, org, 11).unwrap());
-    let key = |owner: i64, name: &str| DeskKey {
-        desk_id: owner,
-        name: name.into(),
-        provider: String::new(),
-        created_at: 0,
-        used_at: 0,
-    };
-    for name in ["MAIL_KEY", "SHARED", "EVERY"] {
-        c.execute(
-            "INSERT INTO desk_keys (desk_id, name) VALUES (?1, ?2)",
-            params![key_owner(org), name],
-        )
-        .unwrap();
-    }
-    assert_eq!(key_names(&c, org).unwrap(), ["EVERY", "MAIL_KEY", "SHARED"]);
-    let own = vec![key(1, "SHARED"), key(crate::desk::EVERY_DESK, "EVERY")];
-    let got: Vec<(String, i64)> = keys_for(&c, 1, own)
-        .unwrap()
-        .into_iter()
-        .map(|k| (k.name, k.desk_id))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            ("EVERY".to_string(), key_owner(org)),
-            ("MAIL_KEY".to_string(), key_owner(org)),
-            ("SHARED".to_string(), 1),
-        ]
-    );
-    // Desk 2 is in Personal, which has no keys.
-    assert!(keys_for(&c, 2, Vec::new()).unwrap().is_empty());
-}
-
 /// What an agent files is tagged with the desk its panel is on, once, and
 /// the reader's own lines are left alone.
 #[test]

@@ -29,6 +29,7 @@ mod api_peer;
 mod api_restore;
 mod api_routine;
 mod api_thread;
+mod api_vault;
 mod api_week;
 mod assets;
 mod auth;
@@ -67,6 +68,7 @@ use api_peer::*;
 use api_restore::*;
 use api_routine::*;
 use api_thread::*;
+use api_vault::*;
 use api_week::*;
 use assets::*;
 use auth::*;
@@ -666,9 +668,11 @@ fn org_routes() -> Router<Arc<App>> {
         .route("/api/orgs/{id}", post(set_org))
         .route("/api/orgs/{id}/desks", post(move_desk))
         .route("/api/orgs/{id}/remove", post(remove_org))
-        .route("/api/orgs/{id}/keys", post(add_org_key))
-        .route("/api/orgs/{id}/keys/{name}/remove", post(remove_org_key))
-        .route("/api/desks/{id}/keys/{name}/share", post(share_desk_key))
+        // 1.80: one key vault, granted to organizations (`api_vault`).
+        .route("/api/vault", get(vault_page).post(add_vault_key))
+        .route("/api/vault/{id}", post(edit_vault_key))
+        .route("/api/vault/{id}/remove", post(remove_vault_key))
+        .route("/api/vault/{id}/grant", post(grant_vault_key))
 }
 
 /// Claude accounts (`api_accounts`): the list, adding one with its token,
@@ -830,7 +834,6 @@ fn router(app: Arc<App>) -> Router {
         .merge(board_routes())
         .route("/api/desks/{id}/leftoff", post(desk_left_off))
         .route("/api/desks/{id}/keys", get(desk_keys).post(add_desk_key))
-        .route("/api/desks/{id}/keys/{name}/remove", post(remove_desk_key))
         .route("/api/desks/{id}/visit", post(visit_desk))
         .route("/api/desks/{id}/git", get(desk_git))
         .route("/api/desks/{id}/park", post(park_desk))
@@ -1163,23 +1166,6 @@ async fn whats_new_at_start(app: &Arc<App>, applied_before: Option<String>) {
     // (one carried over from 1.76, or one the reader picked) stay out of its
     // commits: the folder is in that repository's own exclude file.
     let _ = app.store.clocked(|c, _| crate::org::exclude_all(c));
-    // 1.78: a key a desk held of its own is its organization's from here on.
-    // Once, before a panel can start: the value is moved and read back
-    // before the name is, and what cannot move stays where it was.
-    {
-        let app = app.clone();
-        let moved =
-            tokio::task::spawn_blocking(move || crate::org::move_keys(&app.store, &app.secrets))
-                .await;
-        if let Ok(Ok(m)) = moved {
-            if m.moved + m.differ + m.failed > 0 {
-                eprintln!(
-                    "snyvi: {} desk keys are their organization's now; {} differ from it and {} could not be read, and stay on their desks",
-                    m.moved, m.differ, m.failed
-                );
-            }
-        }
-    }
     let skill = tokio::task::spawn_blocking(crate::setup::sync_skill).await;
     if let Ok(Ok(Some(dir))) = skill {
         eprintln!(

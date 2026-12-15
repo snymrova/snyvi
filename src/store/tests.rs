@@ -180,8 +180,10 @@ const OLD_1_47: &str =
 /// organization's records, links, search, access table, log and proposals.
 /// With it 1.77's (step 48, `org::SCHEMA_1_77`): the organizations and each
 /// desk's place in one; the renamed columns go with their tables. And
-/// 1.78's (step 49): the fields table; its columns go with theirs.
-const OLD_1_71: &str = "DROP TABLE org_records; DROP TABLE org_links; DROP TABLE org_fts;
+/// 1.78's (step 49): the fields table; its columns go with theirs. And
+/// 1.80's (step 51, `vault::SCHEMA_1_80`): the vault and its grants.
+const OLD_1_71: &str = "DROP TABLE vault_keys; DROP TABLE vault_grants; DROP TABLE vault_desks;
+  DROP TABLE org_records; DROP TABLE org_links; DROP TABLE org_fts;
   DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;
   DROP TABLE org_state; DROP TABLE org_gaps; DROP TABLE org_reads; DROP TABLE org_out;
   DROP TABLE org_next; DROP TABLE org_runs; DROP TABLE org_used; DROP TABLE org_rules;
@@ -569,8 +571,8 @@ fn a_reset_takes_the_keys_and_accounts_and_says_which_to_forget() {
         held,
         Held {
             keys: vec![
-                (0, "OPENROUTER_API_KEY".into()),
-                (desk.id, "GH_TOKEN".into())
+                "0/OPENROUTER_API_KEY".to_string(),
+                format!("{}/GH_TOKEN", desk.id)
             ],
             accounts: vec![work.id],
         }
@@ -2371,8 +2373,10 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
 
 /// 1.77's step back to 1.76: the organizations gone, every `org_*` table
 /// keyed by the desk again, and no desk tag.
-/// What step 49 (1.78, `record::fields`) added, taken away again.
-const OLD_1_77: &str = "DROP TABLE org_fields;
+/// What step 49 (1.78, `record::fields`) added, taken away again, and
+/// step 51's vault (1.80).
+const OLD_1_77: &str = "DROP TABLE vault_keys; DROP TABLE vault_grants; DROP TABLE vault_desks;
+  DROP TABLE org_fields;
   DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;
   ALTER TABLE org_proposals DROP COLUMN field; ALTER TABLE org_proposals DROP COLUMN source;
   ALTER TABLE org_gaps DROP COLUMN about; ALTER TABLE org_gaps DROP COLUMN field;";

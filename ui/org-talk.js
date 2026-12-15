@@ -341,8 +341,9 @@ async function saveService(c, f) {
   if (!title) return s.ctx.toast("A service needs a name");
   const key = val("key"), secret = f.querySelector('[name="secret"]').value.trim();
   if (secret && !key) return s.ctx.toast("The key needs a name", { sub: "Agents use it by that name" });
-  // 1.77: a service's key is the organization's, for every desk in it.
-  if (secret) { await raw(c, s.ctx.org ? `/api/orgs/${s.ctx.org().id}/keys` : `/api/desks/${s.ctx.desk}/keys`, { name: key, value: secret }); await s.ctx.reload?.(); }
+  // 1.80: a service's key goes into the vault, granted to this
+  // organization for all its desks (src/vault.rs).
+  if (secret) { await raw(c, s.ctx.org ? "/api/vault" : `/api/desks/${s.ctx.desk}/keys`, s.ctx.org ? { name: key, value: secret, label: title, orgs: [s.ctx.org().id] } : { name: key, value: secret }); await s.ctx.reload?.(); }
   const keep = (r?.facts || []).filter(([k]) => !["brings in", "into", "sends", "reached by", "key"].includes(k.toLowerCase()));
   const by = r ? fact(r, "Reached by") : s.snew != null ? KINDS[s.snew][4] : "";
   const facts = [["Brings in", val("brings")], ["Into", val("into")], ["Sends", val("sends")], ["Reached by", by], ["Key", key], ...keep].filter(([, v]) => v);
