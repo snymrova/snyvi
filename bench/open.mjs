@@ -519,9 +519,19 @@ async function main() {
     // The heap, either side of twenty navigations, each one collected first
     // so what is measured is what the page is holding and not what it has
     // not got round to dropping.
+    //
+    // The same twenty once first, unmeasured: the page keeps up to two
+    // million characters of documents it fetched (ui/app/04-doc.js), by
+    // design, and the twentieth open is the 6000-line file, which alone is
+    // about that. Read from a cold cache, the growth was that file and not
+    // the navigations -- 269 KB on one run, 2.3 MB on the next three (PR 150).
+    // Warmed, both readings end on the same document with the same cache, and
+    // what grows is what twenty more opens keep.
+    const churnIds = [ids.plan, ids.code, ids.note];
+    await evaluate(cdp, sessionId, call(churn, churnIds, OPENS));
     await gc(cdp, sessionId);
     const heapBefore = (await metrics(cdp, sessionId)).JSHeapUsedSize;
-    const churned = await evaluate(cdp, sessionId, call(churn, [ids.plan, ids.code, ids.note], OPENS));
+    const churned = await evaluate(cdp, sessionId, call(churn, churnIds, OPENS));
     await gc(cdp, sessionId);
     const heapAfter = (await metrics(cdp, sessionId)).JSHeapUsedSize;
 

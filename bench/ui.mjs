@@ -4515,6 +4515,12 @@ async function orgRows(cdp, base, token) {
     const others = await p.ev(`/org-b/.test(${desks})`);
     rows.push(["on its desk, the left side is the organization: its name, then its desks only", block && !others,
       block && !others ? "Bench Co ▾ · org-a" : `the name is "${await p.ev(name)}", the desks "${await p.ev(desks)}"`]);
+    // The name is a button: a click opens the list of organizations under it.
+    await p.clickOn(`#nav-org`);
+    const list = await until(`!!document.querySelector("#ctx:not([hidden])") && /Organizations/.test(document.querySelector("#ctx .ctx-head")?.textContent || "") && /Bench Co/.test(document.querySelector("#ctx").textContent)`, 30);
+    rows.push(["a click on the organization's name opens its list", list, list ? "Organizations: Bench Co, New organization…" : "no menu under #nav-org"]);
+    await p.ev(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await until(`document.querySelector("#ctx").hidden`, 20);
     // Its Today is the Nav's first row; its sections are the Head's tabs there.
     await p.clickOn(`#nav-top a[data-org="today"]`);
     await until(`location.pathname === "/org/${org}" && !!document.querySelector('#hd a[data-org="work"]')`);

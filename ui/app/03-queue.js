@@ -385,9 +385,6 @@
   treesEl.addEventListener("click", async e => {
     const fold = e.target.closest("[data-fold]");
     if (fold) { e.preventDefault(); toggleFold(fold.dataset.fold); return; }
-    // The organization's name (1.77): its list, under it (menu.js).
-    const og = e.target.closest("[data-orgs]");
-    if (og) { const r = og.getBoundingClientRect(); menuFor(og, r.left, r.bottom + 4, og.matches(":focus-visible")); return; }
     const nd = e.target.closest("[data-newdesk]");
     if (nd) {
       // Inside a <summary> too: a click on the + is not a click on the folder.
