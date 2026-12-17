@@ -112,7 +112,9 @@
   function toast(title, o = {}) {
     const at = "at" in o ? o.at : actedAt(), say = m => m.say(title, o, at);
     if (toastMod) return void say(toastMod);
-    (toastLoading ||= chunk("toast").then(m => (toastMod = m.init({
+    // The first says it once the chunk is in: a caller that moves the hand
+    // onto the toast's button awaits this.
+    return (toastLoading ||= chunk("toast").then(m => (toastMod = m.init({
       toastsEl: $("#toasts"), esc, glyph, mascotHead, quiet, sayErr, rectOf, UNDO_MS,
       tipGone: el => tipMod?.gone(el),
       rest: () => { clearTimeout(qbSettle); const w = queueBar.querySelector(".qb-who[data-feel]"); if (w) { delete w.dataset.feel; w.innerHTML = mascotHead("rest"); } },
@@ -185,7 +187,7 @@
   const useLook = () => (lookLoading ||= chunk("look")
     .then(m => (look = m.init({ root, $, store, boot, toast, control, onDesk, desk: () => desk, mmd: () => mmd, sayTermSize })), e => { lookLoading = null; throw e; }));
   (window.requestIdleCallback || setTimeout)(() => useLook().catch(() => {}), { timeout: 1500 });
-  for (const ev of ["pointerenter", "focusin"]) $(".foot-set").addEventListener(ev, () => useLook().catch(() => {}));
+  for (const ev of ["pointerenter", "focusin"]) $(".side-foot").addEventListener(ev, () => useLook().catch(() => {}));
   /* Which controls mean something where the reader is, in one place: the
    * column paints from it and `w` and `z` ask it, so the two cannot
    * disagree. A control that does nothing here is dimmed, not hidden -- it
@@ -223,8 +225,8 @@
     paintControls();
   };
   // It is only seen while the column is open, so that is when it is painted.
-  $(".foot-set").addEventListener("pointerenter", paintControls);
-  $(".foot-set").addEventListener("focusin", paintControls);
+  $("#btn-settings").addEventListener("click", paintControls);
+
   /** A setting that is on or off says which, to the eye and to a reader. */
   const pressed = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); };
   function toggleWide() {
@@ -280,7 +282,7 @@
   addEventListener("snyvi:hover-focus", paintHover);
   addEventListener("storage", e => { if (e.key === HOVER) paintHover(); });
   // The focus zone changed (#241): the desks list and the Inbox follow.
-  addEventListener("snyvi-focus", () => { renderDesks(); if (state.view === "inbox") showInbox(false); });
+  addEventListener("snyvi-focus", () => { renderDesks(); listAgain(); });
   paintHover();
 
   /** The terminal's text size, after Aa on a desk: the panels' text is the
@@ -289,21 +291,25 @@
   // ---------- dialogs: focus goes in, stays in, and comes back ----------
   const appEl = $("#app"), help = $("#help"), aboutDlg = $("#about"), resetDlg = $("#reset");
   const dialogs = [pal, help, aboutDlg, resetDlg];
-  const anyDialogOpen = () => dialogs.some(d => !d.hidden);
+  /* 2.0: the shortcuts card, About and Reset are <dialog> Sheets, open by
+   * their own `open` and modal in the top layer (the browser keeps Tab in
+   * and the page out); the palette is still a box over the page. */
+  const isOpen = d => d.tagName === "DIALOG" ? d.open : !d.hidden;
+  const anyDialogOpen = () => dialogs.some(isOpen);
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
   let dialogOpener = null;
   /** Show a dialog. The page behind it goes inert, so Tab and a screen
    *  reader stay inside it, and whatever had focus gets it back on close. */
   function openDialog(el, focusEl) {
-    if (!el.hidden) { (focusEl || el).focus(); return; }
+    if (isOpen(el)) { (focusEl || el).focus(); return; }
     if (!anyDialogOpen()) dialogOpener = document.activeElement;
-    el.hidden = false;
-    appEl.inert = true;
+    if (el.tagName === "DIALOG") el.showModal();
+    else { el.hidden = false; appEl.inert = true; }
     (focusEl || el.querySelector(FOCUSABLE) || el.firstElementChild).focus();
   }
   function closeDialog(el) {
-    if (el.hidden) return;
-    el.hidden = true;
+    if (!isOpen(el)) return;
+    if (el.tagName === "DIALOG") el.close(); else el.hidden = true;
     if (anyDialogOpen()) return;
     appEl.inert = false;
     const back = dialogOpener; dialogOpener = null;
@@ -311,7 +317,7 @@
   }
   document.addEventListener("keydown", e => {
     if (e.key !== "Tab") return;
-    const box = dialogs.find(d => !d.hidden)?.firstElementChild;
+    const box = dialogs.find(d => d.tagName !== "DIALOG" && !d.hidden)?.firstElementChild;
     if (!box) return;
     const f = [...box.querySelectorAll(FOCUSABLE)].filter(x => x.offsetParent !== null);
     if (!f.length) { e.preventDefault(); return; }
@@ -320,12 +326,17 @@
       e.preventDefault(); (e.shiftKey ? last : first).focus();
     }
   }, true);
-  help.addEventListener("click", e => { if (e.target === help) closeDialog(help); });
+  // A Sheet's Escape (its `cancel`) and a click on its backdrop close it
+  // the one way, so the focus goes back to what opened it.
+  for (const d of [help, aboutDlg, resetDlg]) {
+    d.addEventListener("cancel", e => { e.preventDefault(); closeDialog(d); });
+    d.addEventListener("click", e => { if (e.target === d) closeDialog(d); });
+  }
   /* The card opens at once with its title and foot; its rows of keys ride
    * with the about chunk (ui/about.js) and are put in the first time. */
   /** The shortcuts card opens filled: about.js fills it and carries its
    *  look, so the first `?` waits the moment it takes to arrive. */
-  async function openHelp() { if (!help.querySelector(".hk")) await panel("help"); openDialog(help, help.firstElementChild); }
+  async function openHelp() { if (!help.querySelector(".hk")) await panel("help"); openDialog(help, help); }
   $("#btn-help").addEventListener("click", openHelp);
 
   // ---------- the rocket: a game, over the sidebar and nowhere else ----------
@@ -354,7 +365,7 @@
     let m;
     try { m = await panelMod(); }
     catch (e) { panelLoading = null; toast("Could not open that panel", { sub: e }); return; }
-    m.open(which, { $, openDialog, closeDialog, help, aboutDlg, resetDlg, plural, rel, capability, deskApi, sayErr, panel, showConnect, showStart, showWelcome });
+    return m.open(which, { $, openDialog, closeDialog, help, aboutDlg, resetDlg, plural, rel, capability, deskApi, sayErr, panel, showConnect, showStart, showWelcome });
   }
   // The shortcuts card's box, and its foot's buttons, are built and wired
   // by about.js (`fillHelp`), the first time it opens.
@@ -480,7 +491,7 @@
   /* What the letters act on, handed to keys.js with each one. */
   const keyCtx = { state, browsing, docEl, showBrowse, order, siblings, showDoc, showCompare, togglePin, toggleSplit, togglePreview,
     openFind, deleteCurrent, openNext, showInbox, showHome, rawUrl, mmd: () => mmd,
-    noteBar: () => state.view === "home" && !!homeMod?.focusBar(),
+    noteBar: () => tdOn && !!tdMod.focusBar(),
     wide: () => control("wide", toggleWide)(), wrap: () => control("wrap", toggleWrap)(),
     copyAll: () => copyAll($("#chrome .over:not([hidden]) #btn-copy-top")),
     rail: () => railNarrow.matches ? rail.classList.contains("empty") || toggleSheet("rail") : fold("rail"),
@@ -546,7 +557,7 @@
     if (inField || e.metaKey || e.ctrlKey || e.altKey) return;
     // `?` answers asleep too: the help box is where a reader finds out the
     // letters sleep at all, so the key that opens it cannot be one of them.
-    if (e.key === "?") { e.preventDefault(); help.hidden ? openHelp() : closeDialog(help); return; }
+    if (e.key === "?") { e.preventDefault(); isOpen(help) ? closeDialog(help) : openHelp(); return; }
     if (!keysOn) { if (e.key.length === 1 || e.key === "Delete") useKeys().then(m => m.hint(), () => {}); return; }
     // The letters themselves are keys.js's, which ⌃B fetched before any of
     // them could act; one pressed in the milliseconds before it landed is dropped.

@@ -1,4 +1,8 @@
-/* /sidebars: arranging the two sidebars.
+/* /sidebars: arranging the desk's Side.
+ *
+ * 2.0: the Nav on the left is the same for everyone (Today, the Inbox,
+ * the desks, the Library), so only the Side's sections are arranged here;
+ * the layout's `left` is still saved as it was, and read by nothing.
  *
  * Fetched when the page opens (app.js `showSidebars`): arranging happens
  * once in a while, so first paint never pays for it. Two lists, the left's
@@ -23,8 +27,8 @@ const STYLE = `
 .sb-top h1 { flex: 1; margin: 0; font-size: var(--fs-h2, 20px); }
 .sb-top p { margin: 0; }
 .sb-say { color: var(--fg-3); font-size: var(--fs-small); }
-.sb-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-@media (max-width: 760px) { .sb { padding: 8px 16px 48px; } .sb-cols { grid-template-columns: 1fr; } }
+.sb-box { max-width: 520px; }
+@media (max-width: 760px) { .sb { padding: 8px 16px 48px; } }
 .sb-box { border: 1px solid var(--rule); border-radius: var(--r-md); background: var(--bg-side); padding: 0 8px 8px; }
 .sb-box > .sec-head:first-child { margin-top: var(--sp-2); }
 .sb-list { list-style: none; margin: 0; padding: 0; }
@@ -88,9 +92,9 @@ function draw() {
   };
   const box = (side, title, ids) => `<section class="sb-box">${c.secHead(`sb-${side}`, title, { fixed: true })}<ul class="sb-list" data-side="${side}">${ids.filter(id => SECS[id]).map(id => row(side, id)).join("")}</ul></section>`;
   c.docEl.innerHTML = `<div class="sb">` +
-    `<div class="sb-top"><h1 tabindex="-1">Sidebars</h1><button type="button" class="sb-btn" data-reset data-tip="Reset to default" data-tip-sub="Today's order, everything shown">Reset to default</button></div>` +
-    `<p class="sb-say">Drag a row, or move it with Alt ↑ ↓. Changes are saved as you make them. The left is the same on every page; the right is the desk you are on.</p>` +
-    `<div class="sb-cols">${box("left", "Left · everywhere", l.left)}${box("right", "Right · on a desk", l.right)}</div></div>`;
+    `<div class="sb-top"><h1 tabindex="-1">Desk side</h1><button type="button" class="sb-btn" data-reset data-tip="Reset to default" data-tip-sub="Today's order, everything shown">Reset to default</button></div>` +
+    `<p class="sb-say">What a desk shows beside its panels, in this order. Drag a row, or move it with Alt ↑ ↓; changes are saved as you make them.</p>` +
+    `${box("right", "On a desk", l.right)}</div>`;
   const back = at && c.docEl.querySelector(`[data-sb="${CSS.escape(at)}"]`);
   if (back) back.focus({ preventScroll: true });
 }
@@ -128,7 +132,8 @@ function click(e) {
     l.hidden = l.hidden.includes(h) ? l.hidden.filter(x => x !== h) : [...l.hidden, h];
     return save(l);
   }
-  if (e.target.closest("[data-reset]")) return save(structuredClone(DEFAULT));
+  // The left as the daemon has it: Reset is the Side's.
+  if (e.target.closest("[data-reset]")) return save({ ...structuredClone(DEFAULT), left: (data.layout || DEFAULT).left });
 }
 
 /** Alt+↑ ↓ moves the row with the focus; a row is not a field, so the

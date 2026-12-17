@@ -289,6 +289,11 @@ const rtLong = s => s < 3600 ? `${Math.max(1, s / 60 | 0)} min` : s < 86400 ? `$
 /** When next, in the rail's words. */
 const rtNext = at => dueWord(at).w.replace(/^due /, "");
 
+/** An hour, as the row says it: `14:32`. The 1.79 trim took this out with
+ *  watches, but a row's last run still says its hour: without it, every
+ *  routine that ran in the last 20 h threw and no panel opened. */
+const rtHour = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
 /** The routine's cards on this desk's On you, not yet answered (U5). */
 const rtOnYou = r => r.pane && filedAt === r.desk_id ? filed.turns.filter(w => w.pane === r.pane && !w.answered_at).length : 0;
 

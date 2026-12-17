@@ -93,7 +93,6 @@ pub(crate) const TIP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/tip.js")
 
 /// Home, the page the mark opens: fetched when it is first shown, so a
 /// reader who goes straight to a document never pays for it.
-pub(crate) const HOME_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/home.js"));
 /// A friend's snyvi: the pairing, Send to…, a line, an agent's offer (`ui/peer.js`).
 pub(crate) const PEER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/peer.js"));
 
@@ -146,6 +145,17 @@ pub(crate) const FILL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/fill.js
 
 /// A folder's page and a file read from disk, fetched when one is opened.
 pub(crate) const BROWSE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/browse.js"));
+
+/// 2.0 (plan bc3cece875): the kit every new screen is drawn with, and the
+/// one library it stands on. `lit.js` is lit-html 3.3.1 and its `repeat`
+/// (BSD-3-Clause, `ui/lit.LICENSE`), bundled and minified as shipped by its
+/// authors; `kit.js` is ours. Neither is on the way to first paint: a screen
+/// built on them fetches them when it opens. `library.js` is the first.
+pub(crate) const LIT_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/lit.js"));
+pub(crate) const KIT_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/kit.js"));
+pub(crate) const LIBRARY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/library.js"));
+pub(crate) const TODAY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/today.js"));
+pub(crate) const FRIENDS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/friends.js"));
 
 pub(crate) const PATHS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/paths.js"));
 
@@ -895,7 +905,7 @@ fn state_word(state: &str) -> &str {
 
 /// A reply's words, escaped, with each web link a link out: http or https,
 /// never this machine, bidi controls gone -- the page's `linkedLine`
-/// (ui/home.js), said here because the head is drawn here.
+/// (ui/friend.js), said here because the head is drawn here.
 pub(crate) fn link_line(text: &str) -> String {
     let e = html_escape::encode_text;
     let q = html_escape::encode_double_quoted_attribute;
@@ -1010,6 +1020,13 @@ pub(crate) async fn shell_sidebars(State(app): S) -> Response {
     shell(&app, boot, "", "Sidebars · snyvi")
 }
 
+/// The Library: every document, one list (`ui/library.js`).
+pub(crate) async fn shell_library(State(app): S) -> Response {
+    let tree = app.store.projects().unwrap_or_default();
+    let boot = json!({ "view": "library", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
+    shell(&app, boot, "", "Library · snyvi")
+}
+
 /// Welcome: what snyvi is, and one question -- which project first. The page
 /// an empty window opens on, drawn by `ui/about.js`; reopened from Help.
 pub(crate) async fn shell_welcome(State(app): S) -> Response {
@@ -1117,7 +1134,6 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("corner.js", CORNER_JS, JS),
     ("turn.js", TURN_JS, JS),
     ("tip.js", TIP_JS, JS),
-    ("home.js", HOME_JS, JS),
     ("peer.js", PEER_JS, JS),
     ("toast.js", TOAST_JS, JS),
     ("diff.js", DIFF_JS, JS),
@@ -1137,6 +1153,11 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("friend.js", FRIEND_JS, JS),
     ("guide.js", GUIDE_JS, JS),
     ("fill.js", FILL_JS, JS),
+    ("lit.js", LIT_JS, JS),
+    ("kit.js", KIT_JS, JS),
+    ("library.js", LIBRARY_JS, JS),
+    ("today.js", TODAY_JS, JS),
+    ("friends.js", FRIENDS_JS, JS),
 ];
 
 /// `/assets/{name}`: one of `ASSETS`, or nothing.

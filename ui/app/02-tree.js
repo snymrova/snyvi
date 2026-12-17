@@ -42,39 +42,14 @@
     const rest = folded.delete("rest");
     if (old.length || rest) save("snyvi.fold", folded);
   }
-  /* A project the reader has taken out of the sidebar. Nothing is deleted --
-   * snyvi deletes nothing on this path -- so the project keeps every document
-   * it has, in All, in search and at its own URL; what changes is
-   * that it stops taking a row here. It comes back the moment anything lands
-   * in it, and the row under the tree brings them all back by hand. Per
-   * reader, as the folds are: it is a view, not a fact about the library. */
-  const away = saved("snyvi.away");
-  const saveAway = () => save("snyvi.away", away);
-  /* What the Inbox's list shows (#206, 03-queue.js): what waits or
-   * everything, one project (by id) or every one, and what the find box
-   * holds. The first two are the reader's and kept, as the folds are; the
-   * words are not. */
-  const see = { proj: store.get("snyvi.see") || "", wait: store.get("snyvi.seeWait") === "1", q: "" };
-  // A project shown alone is fetched whole: the tree's caps (ten a session)
-  // are for a project among others, and the list is its every document.
-  if (see.proj) liftedCaps.add(see.proj);
-  /** The cap the last draw used, so a resize that leaves it where it was
-   *  draws nothing. */
-  let capSeen = null;
-  /** The one just put away, while the offer to undo it is still standing. It
-   *  keeps the row's place in the tree so the offer is where the click was --
-   *  a toast in the far corner asks the eye to leave the sidebar to find out
-   *  what the sidebar just did. Cleared by the timer, by the undo, or by the
-   *  next one put away, which is the moment the offer stops being about it. */
-  let awayJust = null, awayClock = null, awayUndo = null;
   /** The document just removed, while its row still offers Undo: what it was,
    *  where its row stood (`where` "proj", and the place in that list),
    *  and the clock. Captured at the click, because the refetch that
    *  follows no longer has the row to say where it was. One at a time. */
   let gone = null;
-  /** Whether the ghost can be seen: drawn, on the Inbox page or in a
-   *  sidebar that is not folded. */
-  const inView = g => g.drawn && (g.page && state.view === "inbox" || root.dataset.side !== "0");
+  /** Whether the ghost can be seen: the list of documents is on the Stage
+   *  and holds its row. */
+  const inView = g => !!g.lib && !!libOn && state.view === libOn;
   const LEFT_SECS = ["inbox", "desks"];
   const applyFolds = () => { for (const k of LEFT_SECS) treesEl.classList.toggle(`fold-${k}`, folded.has(k)); };
   applyFolds();
@@ -88,12 +63,8 @@
     save("snyvi.fold", folded);
     for (const b of document.querySelectorAll(`[data-fold="${key}"]`)) b.setAttribute("aria-expanded", !fold);
     for (const s of document.querySelectorAll(`.sec[data-sec="${key}"]`)) s.classList.toggle("folded", fold);
-    gapsLeft();
     if (!LEFT_SECS.includes(key)) return;
     applyFolds();
-    // A folded Desks leaves the Inbox room for more rows; the reader's
-    // click is what moves the page, so the cap follows it at once.
-    if (capSeen != null) { renderTree(); markActive(); }
   }
   /** Line icons, drawn at 16px on a 24px grid, stroked with the text. */
   const ICONS = {
@@ -178,48 +149,15 @@
   const secFolded = (key, open) => !open && isFolded(key);
 
   // ---------- the layout ----------
-  /* Which sections each side has, in what order, and which are hidden
-   * (src/layout.rs `Layout`): the reader's, arranged on /sidebars, one for
-   * every page, and moved in place when it changes (the `layout` event).
-   * The left's sections are these nodes -- the Inbox is three -- and its
-   * rail icons; a hidden one is out of the page, and every renderer still
-   * writes to it by id, so showing it again draws nothing. */
-  // Folders left the sidebar in 1.56 (#214): a folder is read through its
-  // desk. The global widgets' slot left it in 1.79, with the widgets.
+  /* The desk's Side's sections, in the reader's order, and which are hidden
+   * (src/layout.rs `Layout`), arranged on /sidebars and moved in place when
+   * it changes (the `layout` event). */
   let layout = boot.layout || { left: ["inbox", "desks"], right: [], hidden: [] };
-  const LEFT_NODES = { inbox: [inboxRowEl, treeEl], desks: [$("#desk-nav")] };
-  const LEFT_ICONS = { inbox: ['[data-pop="inbox"]'], desks: ['[data-pop="desks"]'] };
-  const offLeft = id => layout.hidden.includes(id);
-  function placeLeft() {
-    const pop = $("#pop"), nav = $("#rail-nav"), live = $("#rail-live");
-    for (const id of layout.left) {
-      // One in the rail's popover is put back by menu.js, in this order.
-      for (const n of LEFT_NODES[id] || []) { if (n.parentElement === treesEl) treesEl.insertBefore(n, pop); n.classList.toggle("lay-off", offLeft(id)); }
-      for (const sel of LEFT_ICONS[id] || []) { const b = nav.querySelector(sel); if (b) { nav.insertBefore(b, live); b.classList.toggle("lay-off", offLeft(id)); } }
-    }
-    treesEl.dataset.order = layout.left.flatMap(id => (LEFT_NODES[id] || []).map(n => `#${n.id}`)).join(" ");
-    gapsLeft();
-  }
-  /** The room above each of the left's heads (app.css): 4 px for the first,
-   *  2 after a folded section, 16 after an open one. The Inbox is three
-   *  nodes, so it is said with a class on each section's first node rather
-   *  than with a sibling selector. */
-  function gapsLeft() {
-    const shown = layout.left.filter(id => !offLeft(id) && LEFT_NODES[id]);
-    shown.forEach((id, i) => {
-      const n = LEFT_NODES[id][0];
-      n.classList.toggle("sec-first", i === 0);
-      n.classList.toggle("sec-after-fold", i > 0 && folded.has(shown[i - 1]));
-    });
-  }
-  /** A new layout, from /sidebars here or in another window. */
-  function setLayout(l) {
-    if (!l || !Array.isArray(l.left)) return;
-    layout = l;
-    placeLeft();
-    // The Inbox's room is what the sections under it leave.
-    if (capSeen != null) { renderTree(); markActive(); }
-  }
+  /** A new layout, from /sidebars here or in another window. 2.0: the Nav
+   *  is the same for every reader, so what is kept is the desk's Side's
+   *  order and what it hides (ui/desk/06-rail.js reads it); a 1.x reader's
+   *  hidden Desks, or a project put away, no longer holds anything back. */
+  function setLayout(l) { if (l && Array.isArray(l.right)) layout = l; }
 
   /** A desk's Gallery tile, or its head: the viewer (ui/gallery.js), which
    *  menu.js fetches on the first one (`act`, 08-desks.js). */
@@ -232,36 +170,18 @@
   let onPlace = () => {};
   function markActive() {
     onPlace();
-    for (const a of treesEl.querySelectorAll("a.active")) { a.classList.remove("active"); a.removeAttribute("aria-current"); }
+    renderNav();
+    for (const a of treesEl.querySelectorAll(":is(#desk-nav, #pop) a.active")) { a.classList.remove("active"); a.removeAttribute("aria-current"); }
     // Home has no row: the mark is its way, so on Home the mark is where the
     // reader is, as any current row is (audit 67d008cb6f).
     const brand = $(".side-head .brand"), home = state.view === "home";
     brand.classList.toggle("active", home);
     if (home) brand.setAttribute("aria-current", "page"); else brand.removeAttribute("aria-current");
-    const on = state.view === "inbox" ? inboxRowEl.querySelector(".sec-all")
-      : state.view === "desk" && state.deskId != null ? $("#desk-nav").querySelector(`a[data-desk="${state.deskId}"]`)
-      // A document read over a desk is still the desk: the desk keeps the
-      // mark, and the rail marks the document.
-      : state.deskBehind != null ? $("#desk-nav").querySelector(`a[data-desk="${state.deskBehind}"]`)
-        // The one being opened outranks the one being left: a redraw that lands
-        // while a document is on its way must not put the mark back on the row
-        // the reader has already moved off.
-        : state.opening ? treeEl.querySelector(`a[data-id="${state.opening}"]`)
-          : state.doc ? treeEl.querySelector(`a[data-id="${state.doc.id}"]`) : null;
+    // A document read over a desk is still the desk: the desk keeps the mark.
+    const desk = state.view === "desk" && state.deskId != null ? state.deskId : state.deskBehind;
+    const on = desk != null ? $("#desk-nav").querySelector(`a[data-desk="${desk}"]`) : null;
     if (on) { on.classList.add("active"); on.setAttribute("aria-current", "page"); }
-    // Brought into the sidebar's view only when it is out of it, and only as
-    // far as it takes: moved by hand, since WebKitGTK may decline to scroll.
-    const mark = on && treeEl.contains(on) ? on : null;
-    if (mark && mark !== lastMark) {
-      const port = treesEl.getBoundingClientRect(), box = mark.getBoundingClientRect();
-      // The section's head stands over the top of the column (sticky), so a
-      // row under it is not in view either.
-      const top = port.top + (treeEl.contains(mark) ? inboxRowEl.offsetHeight : 26);
-      if (box.height && (box.top < top || box.bottom > port.bottom)) treesEl.scrollTop += box.top < top ? box.top - top - 8 : box.bottom - port.bottom + 8;
-    }
-    lastMark = mark;
   }
-  let lastMark = null;
 
   /** A folder's key, for comparing and never for showing. On Windows the
    *  daemon has spelled roots with `\\?\`, and a drive path is one place in
@@ -283,51 +203,3 @@
   };
   /** One folder however it was spelled. */
   const sameRoot = (a, b) => !!a && !!b && pathKey(a) === pathKey(b);
-  /** What a row says its document weighs, when the daemon said: the hover
-   *  prefetch in 07-nav.js leaves a long one for the click. */
-  const sizeOf = d => d.size ? ` data-size="${d.size}"` : "";
-  /** A document's row in the Inbox's list (#206): its title on the first
-   *  line, whole where it fits and cut in the middle where it does not, and
-   *  under it its project and when it came. The project is a way in: a
-   *  click shows that project alone, and its menu is the project's. */
-  const docRow = d => {
-    noteKnown(d);
-    const t = mid(d.title, titleRoom), who = d.friend || (d.origin === "peer" ? d.sender : "");
-    // Not "active": markActive puts that on, so the rows a reader moves between
-    // draw the same and a move between two of them costs no redraw.
-    const cls = waitingRow(d) ? "new" : "";
-    // A friend's, in a project of the reader's or their own, wears the
-    // friend where the page glyph stands, and says so in its tip.
-    return `<li class="t-doc${washCls(d.id)}"${moment(d.id)}><a href="/d/${d.id}" class="${cls}" data-id="${d.id}"${sizeOf(d)}${cut(d, t)}>${who ? whoIco(who, `From ${who}`) : docIco()}<span class="t2"><span class="title">${lit(t)}</span>` +
-      `<span class="sub"><span class="p" data-only="${d.project_id}" data-tip="Only ${esc(d.project || "")}"><span class="nm">${esc(d.project || "")}</span></span><span class="k">${relShort(d.received_at)}</span>${d.pinned ? `<span class="pin" data-tip="Pinned" data-tip-sub="kept by prune">${glyph("pin", 11)}</span>` : ""}</span></span>${removeBtn(d)}</a></li>`;
-  };
-  /** A title with what the find box holds marked in it. */
-  const lit = t => {
-    const q = see.q.trim(), i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1;
-    return i < 0 ? esc(t) : esc(t.slice(0, i)) + `<mark>${esc(t.slice(i, i + q.length))}</mark>` + esc(t.slice(i + q.length));
-  };
-  /** The ✕ on a document's row takes it out of the inbox. It is said as a
-   *  removal because that is what it is: the daemon keeps the document, and
-   *  the row stands where it was for UNDO_MS with the Undo in it. */
-  function removeBtn(d) {
-    return `<button type="button" class="row-x" data-deldoc="${d.id}" data-tip="Remove" data-key="del" data-tip-sub="nothing is deleted" aria-label="Remove ${esc(d.title)}">${glyph("x")}</button>`;
-  }
-  /** The row a removed document leaves behind, at its height and in its
-   *  place, so nothing below it moves while the offer stands. The bar along
-   *  its foot is the time left; resting on it stops the clock. `--t` starts
-   *  both where the last draw left them, as `moment` does for a wash. */
-  function ghostRow(h) {
-    const g = gone;
-    g.drawn = true;
-    const t = Date.now() - (g.closing || g.made);
-    // A refused Undo says so in the row and holds its clock: the button is
-    // its Retry. Pruned, there is nothing to retry, and the row just closes.
-    return `<li class="t-doc t-gone${g.closing ? " leaving" : ""}${g.back || g.err ? " back" : ""}" style="--t:-${t}ms${h ? `;height:${h}px` : ""}"><div class="t-ghost" role="status" style="--undo-left:${g.clock.left()}">${docIco()}<span class="title"${g.err ? ` data-tip="${esc(g.d.title)}"` : ""}>${esc(g.err || g.d.title)}</span>${g.err ? "" : `<span class="k">removed${g.versions > 1 ? ` · ${g.versions} versions` : ""}</span>`}${g.dead ? "" : `<button type="button" class="t-undo" data-undoc>${g.err ? "Retry" : "Undo"}</button>`}</div></li>`;
-  }
-  /** The same ghost on the Inbox page, where the row stood there (`g.page`,
-   *  at that row's height), drawn again with the sidebar's so the two say
-   *  the same, and gone with it. */
-  function pageGhost() {
-    const el = docEl.querySelector(".inbox > .t-gone");
-    if (el) gone?.page && state.view === "inbox" ? el.outerHTML = ghostRow(gone.page.h) : el.remove();
-  }

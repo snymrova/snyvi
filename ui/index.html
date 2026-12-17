@@ -13,58 +13,35 @@
 <div id="app">
   <aside id="side" tabindex="-1" data-part="side">
     <div class="side-head" data-tauri-drag-region="deep" data-part="side.head">
-      <a class="brand" href="/" data-nav="home" data-tip="Home" data-key="h"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="bm-nub" x="14" y="0.5" width="4" height="5" rx="2"/><path class="bm-heart" d="M16 3c-2.6-1.6-3.3-3.4-2-4.3.8-.5 1.6-.1 2 .6.4-.7 1.2-1.1 2-.6 1.3.9.6 2.7-2 4.3z"/><rect class="bm-body" x="1" y="4" width="30" height="27" rx="9"/><g class="bm-open"><ellipse class="bm-l" cx="11" cy="16.5" rx="2.6" ry="3.3"/><ellipse cx="21" cy="16.5" rx="2.6" ry="3.3"/></g><path class="bm-shut" d="M8.6 17q2.4 1.8 4.8 0M18.6 17q2.4 1.8 4.8 0"/><path class="bm-glad" d="M8.6 17.8q2.4-3 4.8 0M18.6 17.8q2.4-3 4.8 0"/><path class="bm-mouth" d="M13.5 23q2.5 2.2 5 0"/></svg></span><span class="brand-name">snyvi</span></a>
+      <a class="brand" href="/" data-nav="home" data-tip="Today" data-key="h" aria-label="Today"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect class="bm-nub" x="14" y="0.5" width="4" height="5" rx="2"/><path class="bm-heart" d="M16 3c-2.6-1.6-3.3-3.4-2-4.3.8-.5 1.6-.1 2 .6.4-.7 1.2-1.1 2-.6 1.3.9.6 2.7-2 4.3z"/><rect class="bm-body" x="1" y="4" width="30" height="27" rx="9"/><g class="bm-open"><ellipse class="bm-l" cx="11" cy="16.5" rx="2.6" ry="3.3"/><ellipse cx="21" cy="16.5" rx="2.6" ry="3.3"/></g><path class="bm-shut" d="M8.6 17q2.4 1.8 4.8 0M18.6 17q2.4 1.8 4.8 0"/><path class="bm-glad" d="M8.6 17.8q2.4-3 4.8 0M18.6 17.8q2.4-3 4.8 0"/><path class="bm-mouth" d="M13.5 23q2.5 2.2 5 0"/></svg></span></a>
+      <button type="button" class="nav-org" id="nav-org" data-orgs aria-haspopup="menu" data-tip="Organizations"><span class="brand-name">snyvi</span></button>
       <button class="upd" id="upd" type="button" aria-live="polite" hidden></button>
-      <button class="icon" id="btn-search" data-tip="Search" data-key="mod+k" aria-label="Search">
-        <svg viewBox="0 0 20 20" width="16" height="16"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-      </button>
       <button class="icon" id="btn-side-hide" data-tip="Hide sidebar" data-key="\" aria-label="Hide sidebar" aria-controls="side">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M8 4v12"/><path class="pane" d="M4.5 4H8v12H4.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="currentColor" stroke="none"/></svg>
       </button>
     </div>
     <nav id="rail-nav" aria-label="Sidebar" aria-orientation="vertical">
       <button class="icon" id="rail-search" data-ico="search" data-tip="Search" data-key="mod+k" aria-label="Search"></button>
-      <button class="icon" data-pop="inbox" data-ico="inbox" data-tip="Inbox" data-key="i" aria-label="Inbox"><b class="badge"></b></button>
+      <a class="icon" id="rail-inbox" href="/inbox" data-nav="inbox" data-ico="inbox" data-tip="Inbox" data-key="i" aria-label="Inbox"><b class="badge"></b></a>
       <button class="icon" data-pop="desks" data-ico="desk" data-tip="Desks" aria-label="Desks"><b class="badge"></b></button>
       <a class="icon" id="rail-live" href="/connect" data-nav="connect" data-tip="No agent connected" aria-label="No agent connected"><i></i><b class="badge"></b></a>
     </nav>
     <div id="trees" data-part="side.tree">
-      <div id="inbox-row"></div>
-      <nav id="tree" aria-label="Documents"></nav>
+      <nav id="nav-top" aria-label="Go to"></nav>
       <nav id="desk-nav" aria-label="Desks"></nav>
+      <nav id="nav-lib" aria-label="Library"></nav>
       <div id="pop" hidden></div>
     </div>
     <div class="side-foot" data-part="side.foot">
-      <div class="foot-set">
-        <div class="foot-rail" id="foot-rail" role="toolbar" aria-orientation="vertical" aria-label="Look and more">
-          <button class="icon keep" id="btn-theme" data-tip-live data-tip="Theme" aria-label="Theme">
-            <svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg>
-          </button>
-          <button class="icon" id="btn-accent" data-tip-live data-tip="Accent colour" aria-label="Accent colour"><span class="sw"></span></button>
-          <button class="icon" id="btn-font" data-tip-live data-tip="Reading font" aria-label="Font"><span class="aa">Aa</span></button>
-          <button class="icon" id="btn-wide" data-tip-live data-tip="Maximise width" data-key="w" aria-label="Width">
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 6L3 10l4 4M13 6l4 4-4 4M10 4v12"/></svg>
-          </button>
-          <button class="icon" id="btn-wrap" data-tip-live data-tip="Wrap long lines" data-key="z" aria-label="Wrap">
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14M3 10h10a2.5 2.5 0 0 1 0 5H8M10 13l-2 2 2 2M3 15h2"/></svg>
-          </button>
-          <button class="icon" id="btn-hover" data-tip-live data-tip="Focus follows the pointer" data-tip-sub="On desks, the panel your pointer rests on takes the keys" aria-label="Focus follows the pointer" aria-pressed="false">
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 3l11 6-4.6 1.4L8 15z"/><path d="M13 13.5l3 3" stroke-linecap="round"/></svg>
-          </button>
-          <button class="icon" id="btn-help" data-tip="Keyboard shortcuts" data-key="?" aria-label="Keyboard shortcuts"><span class="qm">?</span></button>
-          <button class="icon" id="btn-game" data-tip="Asteroids" aria-label="Asteroids">
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5c2.7 1.7 3.9 5 3.4 9L10 14.2 6.6 11.5c-.5-4 .7-7.3 3.4-9z"/><circle cx="10" cy="8.2" r="1.3"/><path d="M6.8 10.8 4.6 13.2l2.3.6M13.2 10.8l2.2 2.4-2.3.6M10 14.2v3.3"/></svg>
-          </button>
-        </div>
-      </div>
-      <a class="live" id="live" href="/connect" data-nav="connect" data-tip="No agent connected" aria-label="No agent connected">0</a>
-      <button class="foot-ver" id="foot-ver" type="button" data-tip="About snyvi" aria-label="About snyvi" hidden></button>
+      <button type="button" class="s-row" id="btn-search" data-key="mod+k"><svg class="r-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20.5 20.5-4.9-4.9"/></svg><span class="title">Search</span></button>
+      <button type="button" class="s-row" id="btn-settings" aria-haspopup="dialog" data-tip="Settings" data-tip-sub="theme, font, friends, updates"><svg class="r-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg><span class="title">Settings</span></button>
     </div>
     <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Sidebar width" aria-valuemin="200" aria-valuemax="440" tabindex="0" data-tip="Drag to resize" data-tip-sub="double-click to reset"></div>
   </aside>
   <main id="main" data-part="main">
     <div id="chrome" data-tauri-drag-region="deep" data-part="main.head">
       <span class="nv"><button type="button" class="nv-b" data-step="-1" data-tip="Back" data-key="alt+←" aria-label="Back" aria-disabled="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><button type="button" class="nv-b" data-step="1" data-tip="Forward" data-key="alt+→" aria-label="Forward" aria-disabled="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></span>
+      <div class="hd" id="hd"><h1 class="hd-t"></h1><nav class="hd-tabs" aria-label="Views"></nav></div>
       <div class="over" hidden><span class="over-t"></span><button class="over-w" id="btn-wide-top" data-tip="Width" data-tip-sub="the whole page, or the reading column" data-key="w" aria-label="Width" aria-pressed="false"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 6L3 10l4 4M13 6l4 4-4 4M10 4v12"/></svg></button><button class="over-p" id="btn-pdf-top" data-tip="Save as PDF" data-tip-sub="the page as drawn, through the print dialog" data-key="mod+p" aria-label="Save as PDF"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 8V3h8v5M6 14H4V8h12v6h-2M6 11h8v6H6z"/></svg></button><button class="over-c" id="btn-copy-top" data-tip="Copy all" data-tip-sub="the source, and the page as drawn" data-key="y" aria-label="Copy all"><svg class="c-ic" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13"/></svg><svg class="c-ok" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5l4 4 8-9"/></svg></button><button class="over-x" data-tip="Back to the panels" data-key="ctrl+`" aria-label="Back to the panels"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
       <div class="chrome-r">
         <button class="icon" id="btn-rail" data-tip="Contents" data-key="t" aria-label="Show contents" aria-controls="rail">
@@ -94,9 +71,31 @@
     <ul id="palette-list" role="listbox"></ul>
   </div>
 </div>
-<div id="help" hidden></div>
-<div id="about" hidden></div>
-<div id="reset" hidden></div>
+<dialog id="settings" class="k-sheet" aria-labelledby="set-t">
+  <header class="k-sheet-h"><h2 id="set-t">Settings</h2><button type="button" class="icon" data-close aria-label="Close" data-key="esc"><svg class="g-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="k-sheet-b" id="foot-rail">
+    <h3 class="k-sec">Look</h3>
+    <label class="k-set"><span class="k-set-n">Theme</span><span class="k-val" data-of="btn-theme"></span><button class="icon keep" id="btn-theme" data-tip-live data-tip="Theme" aria-label="Theme"><svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg></button></label>
+    <label class="k-set"><span class="k-set-n">Accent colour</span><span class="k-val" data-of="btn-accent"></span><button class="icon" id="btn-accent" data-tip-live data-tip="Accent colour" aria-label="Accent colour"><span class="sw"></span></button></label>
+    <label class="k-set"><span class="k-set-n">Reading font</span><span class="k-val" data-of="btn-font"></span><button class="icon" id="btn-font" data-tip-live data-tip="Reading font" aria-label="Font"><span class="aa">Aa</span></button></label>
+    <h3 class="k-sec">Reading</h3>
+    <label class="k-set"><span class="k-set-n">Full width<small>the whole page, or the reading column</small></span><span class="k-val" data-of="btn-wide"></span><button class="icon" id="btn-wide" data-tip-live data-tip="Maximise width" data-key="w" aria-label="Width"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 6L3 10l4 4M13 6l4 4-4 4M10 4v12"/></svg></button></label>
+    <label class="k-set"><span class="k-set-n">Wrap long lines</span><span class="k-val" data-of="btn-wrap"></span><button class="icon" id="btn-wrap" data-tip-live data-tip="Wrap long lines" data-key="z" aria-label="Wrap"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14M3 10h10a2.5 2.5 0 0 1 0 5H8M10 13l-2 2 2 2M3 15h2"/></svg></button></label>
+    <h3 class="k-sec">Desks</h3>
+    <label class="k-set"><span class="k-set-n">Focus follows the pointer<small>the panel your pointer rests on takes the keys</small></span><span class="k-val" data-of="btn-hover"></span><button class="icon" id="btn-hover" data-tip-live data-tip="Focus follows the pointer" data-tip-sub="On desks, the panel your pointer rests on takes the keys" aria-label="Focus follows the pointer" aria-pressed="false"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 3l11 6-4.6 1.4L8 15z"/><path d="M13 13.5l3 3" stroke-linecap="round"/></svg></button></label>
+    <h3 class="k-sec">Friends</h3>
+    <div id="set-friends"></div>
+    <h3 class="k-sec">snyvi</h3>
+    <label class="k-set"><span class="k-set-n">Keyboard shortcuts</span><span class="k-val" data-of="btn-help"></span><button class="icon" id="btn-help" data-tip="Keyboard shortcuts" data-key="?" aria-label="Keyboard shortcuts"><span class="qm">?</span></button></label>
+    <div class="k-set"><span class="k-set-n">Agents connected<small>how to connect one</small></span><a class="live" id="live" href="/connect" data-nav="connect" data-tip="No agent connected" aria-label="No agent connected">0</a></div>
+    <div class="k-set"><span class="k-set-n">About snyvi<small>version, updates, reset</small></span><button class="foot-ver" id="foot-ver" type="button" aria-label="About snyvi" hidden></button></div>
+    <div class="k-set"><span class="k-set-n">Updates<small>snyvi also looks by itself every few hours</small></span><button type="button" class="k-btn" id="set-check">Check now</button></div>
+    <label class="k-set"><span class="k-set-n">Asteroids<small>a break</small></span><span class="k-val" data-of="btn-game"></span><button class="icon" id="btn-game" data-tip="Asteroids" aria-label="Asteroids"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5c2.7 1.7 3.9 5 3.4 9L10 14.2 6.6 11.5c-.5-4 .7-7.3 3.4-9z"/><circle cx="10" cy="8.2" r="1.3"/><path d="M6.8 10.8 4.6 13.2l2.3.6M13.2 10.8l2.2 2.4-2.3.6M10 14.2v3.3"/></svg></button></label>
+  </div>
+</dialog>
+<dialog id="help" class="k-sheet" tabindex="-1" aria-labelledby="help-title"></dialog>
+<dialog id="about" class="k-sheet" tabindex="-1" aria-labelledby="about-title"></dialog>
+<dialog id="reset" class="k-sheet" aria-labelledby="reset-title"></dialog>
 <script id="boot" type="application/json">{{BOOT_JSON}}</script>
 <script src="/assets/app.js?v={{V}}" defer></script>
 </body>

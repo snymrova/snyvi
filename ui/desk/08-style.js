@@ -19,10 +19,11 @@ function style() {
  * and only after style() is in, so these left first paint (1.46). First in
  * the sheet, so the desk's own rules after them still win as they did. */
 const RAIL_CSS = `
-.dk-rail > .sec { display: flow-root; }
-.dk-rail > .sec:first-child > .sec-head { margin-top: var(--sp-2); }
-.dk-rail > .sec.folded + .sec > .sec-head { margin-top: var(--sp-1); }
-.dk-rail > .sec > .sec-head { position: sticky; top: 0; z-index: 1; background: var(--bg-side); }
+.dk-rail :is(> .sec, > .dk-tab > .sec) { display: flow-root; }
+.dk-tab > .sec:first-child > .sec-head, .dk-rail > .sec:first-child > .sec-head { margin-top: var(--sp-2); }
+.dk-rail .sec.folded + .sec > .sec-head { margin-top: var(--sp-1); }
+.dk-rail .sec > .sec-head { position: sticky; top: 0; z-index: 1; background: var(--bg-side); }
+.dk-tab > .sec > .sec-head { top: 36px; }
 #rail:has(.dk-rail) { padding-top: var(--head-h); }
 #toc:has(> .dk-rail) { padding-top: 0; mask-image: linear-gradient(#000, #000 calc(100% - 14px), transparent); }
 `;
@@ -476,10 +477,10 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 .dk-docs .age { flex: none; font-family: var(--mono); font-size: var(--fs-micro); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 /* A head's count ends where the rows' times do: the rows sit 8px in, and the
    count carries 4px of its own. */
-.dk-rail > .sec > .sec-head { padding-right: 0; }
+.dk-rail .sec > .sec-head { padding-right: 0; }
 /* A head's + at rest, as the Desks head's is: hidden, its lane held a
  * count one lane in from the next head's (#228). */
-.dk-rail > .sec > .sec-head > .sec-acts { opacity: 1; }
+.dk-rail .sec > .sec-head > .sec-acts { opacity: 1; }
 .dk-docs a.new svg { color: var(--accent); }
 .dk-docs a.new .title { color: var(--fg); font-weight: 550; }
 /* The row, and not the link, carries the hover and the mark, so the copy

@@ -156,7 +156,10 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/desk/36-path.js` | 190 | lazy | 1.70: the path pill, Home › desk › tab › panel-or-view, each part drawn only with a second thing at its level (`pathSlot`, `pathTab` for 23-groups, `pathMenu` for the tab and panel menus, `pathViews` for menu.js's desk menu); the board dot and the "Claude made a board" card under it |
 | `ui/desk/38-places.js` | 65 | lazy | 1.70: a desk's place on its history entry -- the tab and the focused panel (`placeKeep`, from `layout`), a press that moves the reader pushed as a step and presses a moment apart folded (`placeNext`), Back's place for `open` (`placeBack`), and the title that names it, which ui/nav.js reads for Back's tip |
 | `ui/board/01-canvas.js` … `06-style.js` | 30–90 each | lazy | `board.js` (1.58), imported by the desk's views part when a board opens: the world under a transform, frames as sandboxed iframes by `src`, the board's own bar of frames and tokens (03-list.js, 1.60), selection as the reader's focus, live redraw, style |
-| `ui/home.js` | 1330 | lazy | Home, with Friends |
+| `ui/lit.js`, `ui/kit.js` | 4, 150 | lazy | 2.0: lit-html, vendored (`ui/lit.LICENSE`), and the kit on it: a store, icons (Lucide's grammar, `ui/lucide.LICENSE`), row, section, button, tabs, field, empty, a windowed list |
+| `ui/library.js` | 330 | lazy | 2.0: the Inbox and the Library, one list screen: tabs All, Waiting, Pinned, Removed; arrows move, the Side previews; Undo in the row; projects hidden from the Inbox |
+| `ui/today.js` | 434 | lazy | 2.0: Today, over every desk or one organization's: Needs you, the note bar, Restore, Your week, what shipped and was not told |
+| `ui/friends.js` | 157 | lazy | 2.0: Settings, Friends: rename, mute, receipts, the landing desk, remove with Undo, Pair… |
 | `ui/peer.js` | 237 | lazy | pairing, Send to…, a line for a friend, an agent's offer |
 | `ui/friend.js` | 250 | lazy | a friend's page: everything between you, both ways, and a foot that sends (1.49) |
 | `ui/about.js` | 1025 | lazy | About, updates that ask |

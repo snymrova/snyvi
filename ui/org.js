@@ -132,6 +132,28 @@ button.org-tag { cursor: pointer; } button.org-tag[aria-pressed="true"] { backgr
 .org-lev { display: grid; grid-template-columns: 130px 1fr; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid var(--rule); }
 .org-lev:first-child { border-top: 0; }
 .org-log { display: grid; grid-template-columns: 110px 1fr; gap: 3px 10px; }
+/* 2.0: the part under Today stands in Today's column and speaks its kit:
+   the same heads, rows a hover tint with no box, the note bar's field. */
+.td-org .org-main { padding: 0 0 var(--sp-7); }
+.td-org .k-sec-h { margin: var(--sp-7) calc(var(--sp-4) * -1) var(--sp-2); }
+.td-org .k-empty { margin: 0 calc(var(--sp-4) * -1); }
+.org-wk { font-size: var(--fs-2); font-weight: 400; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.td-org .org-pb { align-items: center; min-height: 36px; margin: var(--sp-6) calc(var(--sp-4) * -1) 0; padding: 0 var(--sp-2) 0 var(--sp-4); border: 1px solid var(--rule-2); border-radius: var(--r-2); background: var(--bg-raise); }
+.td-org .org-pb:focus-within { border-color: var(--accent); }
+.td-org .org-pb textarea { height: 34px; padding: 7px 0; overflow: hidden; font-size: var(--fs-3); line-height: 20px; border: 0; outline: 0; }
+.td-org .org-pb textarea.has { height: 120px; overflow: auto; }
+.td-org .org-pb select { height: 28px; padding: 0 var(--sp-3); font-size: var(--fs-2); }
+.td-org .org-pb:has(textarea.has) { align-items: flex-end; }
+.td-org .org-pb > .org-u { flex-wrap: nowrap; padding: var(--sp-3) 0; }
+.org-shelf { margin: 0 calc(var(--sp-4) * -1); }
+.org-shelf > .org-li { align-items: center; gap: var(--sp-4); min-height: 44px; padding: var(--sp-3) var(--sp-4); border-top: 0; border-radius: var(--r-1); font-size: var(--fs-3); }
+.org-shelf > .org-li:hover { background: var(--rule); }
+.org-shelf > .org-li small { font-size: var(--fs-2); color: var(--fg-3); }
+.org-shelf > .org-li > b.k { flex: 0 0 48px; font-size: var(--fs-1); font-weight: 600; color: var(--fg-3); }
+.org-step { cursor: default; }
+.org-step:hover { background: none; }
+.org-step .org-n { flex: none; width: 20px; height: 20px; margin: 0; border-radius: 50%; background: var(--rule); color: var(--fg-2); font-size: var(--fs-1); font-weight: 600; line-height: 20px; text-align: center; }
+.org-may { margin: var(--sp-6) 0 0; font-size: var(--fs-2); color: var(--fg-3); }
 `;
 
 const LEVELS = ["none", "read", "propose", "do"];
@@ -418,7 +440,9 @@ function head() {
   const on = onNow(), set = inSet(on);
   // Today and About say their own date and title.
   const find = `<button class="l" data-box style="margin-left:auto">Find in the records</button>`;
-  if (!set && (on === "today" || on === "about")) return `<div class="org-hd" style="margin:0">${find}</div>`;
+  // 2.0: under Today the organization's actions are its section's (today()).
+  if (!set && on === "today") return "";
+  if (!set && on === "about") return `<div class="org-hd" style="margin:0">${find}</div>`;
   return `<div class="org-hd"><h3>${set ? "Settings" : HOME_NAME[on] || cap(on)}</h3>${set ? `<span class="org-seg">${SET.map(([v, n]) => `<button class="b" data-view="${v}" aria-pressed="${on === v}">${n}</button>`).join("")}</span><span class="org-u"><button class="l" data-view="settings">Folder and review</button><button class="l" data-view="features">Features</button><button class="l" data-view="setup">Setup</button></span>` : ""}${find}</div>`;
 }
 
@@ -430,29 +454,32 @@ function today() {
   const week = Date.now() / 1000 - 7 * 86400;
   const said = d.log.filter(l => l.at > week && (l.act === "accepted" || l.act === "declined"));
   const steps = [
-    !a && ["Set up the organization", "Six short steps: what the business is, who is in it, what agents may do.", "setup", "Start setup"],
-    a?.guesses && [`Check ${plural(a.guesses, "guess", "guesses")}`, "About has lines an agent guessed. Agents treat them as unsure until you confirm.", "about", "Open About"],
-    !pastes.length && ["Paste one message", "See the whole loop once: a message, the records an agent makes of it, your yes.", "", "Use the box above"],
-    !d.log.some(l => l.who === "agent") && ["Ask an agent", "Open a panel and ask for anything about the business. It reads the brief first, and what it changes waits here.", "agents", "Open Agents"],
+    !a && ["Set up the organization", "What the business is, who is in it, what agents may do", "setup", "Start setup"],
+    a?.guesses && [`Check ${plural(a.guesses, "guess", "guesses")}`, "Agents treat a guessed line in About as unsure until you confirm it", "about", "Open About"],
+    !pastes.length && ["Paste one message", "A message, the records an agent makes of it, your yes", "", "The box above"],
+    !d.log.some(l => l.who === "agent") && ["Ask an agent", "Ask a panel about the business; what it changes waits here", "agents", "Open Agents"],
   ].filter(Boolean);
   const watched = [
     ...pastes.filter(p => p.updated_at > week).slice(-3).reverse().map(p => [`Pasted ${when(p.updated_at)}: “${p.title}”`, p.key, "What came of it"]),
     ...(a?.guesses ? [[`About has ${plural(a.guesses, "line", "lines")} still a guess`, "about", "Open"]] : []),
   ];
   const talk = told(), toldOn = which => talk.filter(([shelf]) => shelf === which).map(([, html]) => html);
-  const shelf = (name, rows, empty) => `<div class="org-h">${name}${rows.length ? ` · ${rows.length}` : ""}</div>${rows.length ? `<div class="org-card">${rows.join("")}</div>` : `<div class="org-em">${empty}</div>`}`;
-  return `<div class="org-top"><h3>${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h3>
-      <span class="org-u org-mu">${said.length ? `This week: <b>${said.filter(l => l.act === "accepted").length} of ${said.length}</b> proposals accepted` : ""}<button class="l" data-view="review">Weekly review</button>${d.paused ? ` · <span class="org-tag org-wn">Agents paused</span><button class="b p sm" data-pause="0">Resume</button>` : ` · <button class="l" data-pause="1">Pause agents</button>`}</span></div>
+  // 2.0: drawn under Today, so on Today's kit: its section heads, rows and
+  // empty lines (ui/kit.js, which Today has loaded), and no date of its own.
+  const sec = (name, n, acts = "") => `<div class="k-sec-h"><span class="k-sec-n">${name}</span>${n ? `<span class="k-sec-c">${n}</span>` : ""}${acts ? `<span class="k-gap"></span>${acts}` : ""}</div>`;
+  const shelf = (name, rows, empty) => `${sec(name, rows.length)}${rows.length ? `<div class="org-shelf">${rows.join("")}</div>` : `<div class="k-empty"><span>${empty}</span></div>`}`;
+  const yes = said.filter(l => l.act === "accepted").length;
+  return `${sec(esc(d.org?.name || "The organization"), 0, `${said.length ? `<span class="org-wk" data-tip="Proposals accepted this week">${yes} of ${said.length} accepted this week</span>` : ""}<button class="k-btn quiet" data-box>Find in the records</button><button class="k-btn quiet" data-view="review">Weekly review</button>${d.paused ? `<span class="k-badge warn">Agents paused</span><button class="k-btn primary" data-pause="0">Resume</button>` : `<button class="k-btn quiet" data-pause="1">Pause agents</button>`}`)}
     ${S.num ? S.num.tiles(numCtx()) : ""}
-    <div class="org-pb${steps.length ? " first" : ""}"><textarea data-paste rows="1" aria-label="Paste a message" placeholder="Paste a message a customer sent you, or a list. It is kept whole, and an agent files it under the right person."></textarea>
-      <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="b p" data-keep>Keep it</button></span></div>
-    ${steps.length ? `<div class="org-st">${steps.map(([t, s, v, act], i) => `<div class="org-card pad"><span class="org-n">${i + 1}</span><b>${t}</b><small>${s}</small>${v ? `<button class="l" data-view="${v}">${act}</button>` : `<span class="org-mu">${act}</span>`}</div>`).join("")}</div>` : ""}
+    <div class="org-pb"><textarea data-paste rows="1" aria-label="Paste a message" data-tip="It is kept whole, and an agent files it under the right person" placeholder="Paste a message a customer sent you, or a list"></textarea>
+      <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="k-btn primary" data-keep>Keep it</button></span></div>
+    ${steps.length ? `${sec("Get started", steps.length)}<div class="org-shelf">${steps.map(([t, s, v, act], i) => `<div class="k-row two org-step"><span class="org-n">${i + 1}</span><span class="k-row-m"><span class="k-row-t">${t}</span><span class="k-row-s" data-tip="${s}">${s}</span></span><span class="k-row-e">${v ? `<button class="k-btn${i ? "" : " primary"}" data-view="${v}">${act}</button>` : act}</span></div>`).join("")}</div>` : ""}
     ${shelf("Waiting for your yes", [...plain().map(propRow), ...finished().map(r => `<div class="org-li"><b class="k">Work</b><div>Finished: ${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} says every line of “done means” is met. Done is your word.</small></div><span class="org-u"><button class="l" data-go="${r.key}">Check it</button></span></div>`), ...toldOn("yes")], "Nothing yet. Proposed changes arrive here, each with what the agent read.")}
     ${shelf("Handed back, with the reason", [...back().map(r => `<div class="org-li"><b class="k">Task</b><div>${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} could not finish: ${esc(fact(r, "Handed back"))}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`), ...d.gaps.map(g => `<div class="org-li"><b class="k">Gap</b><div>${tagOf("g", g.id)}${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`), ...toldOn("back")], "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
     ${shelf("Watched", [...toldOn("watched"), ...watched.map(([t, k, act]) => `<div class="org-li"><div>${esc(t)}</div><span class="org-u"><button class="l" data-go="${k}">${act}</button></span></div>`)], "Nothing yet. Things you may want to know, with no action taken.")}
-    ${S.ctx.host ? desksNow() : ""}
+    ${S.ctx.host && !S.ctx.merged ? desksNow() : ""}
     ${S.loop ? S.loop.draw(loopCtx(), "pause") : ""}
-    <p class="org-mu" style="margin:14px 0 0">What agents may do: ${esc(levels(d.access))}. <button class="l" data-view="access">Change it in Access</button></p>`;
+    <p class="org-may">What agents may do: ${esc(levels(d.access))}. <button class="l" data-view="access">Change it in Access</button></p>`;
 }
 
 /* 1.77, under Today's shelves: what waits for the reader on each desk of

@@ -758,6 +758,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/connect", get(shell_connect))
         .route("/start", get(shell_start))
         .route("/welcome", get(shell_welcome))
+        .route("/library", get(shell_library))
         .route("/d/{id}", get(shell_doc))
         .route("/b/{id}", get(shell_browse))
         .route("/b/{id}/{*path}", get(shell_browse_file))

@@ -446,6 +446,6 @@ tables), `src/peer/timeline.rs` (a friend's page's list), `src/server/api_peer.r
 (routes, pairing tasks, what to do with a frame), `src/server/api_friend.rs`
 (the page per friend, versions following), `src/server/peer_link.rs` (the
 socket to the relay), `src/store/friends.rs` (the store's side),
-`ui/peer.js` (the sheets), `ui/friend.js` (a friend's page), `ui/home.js`
-(Arrived, Friends), `relay/` (the Worker).
+`ui/peer.js` (the sheets), `ui/friend.js` (a friend's page), `ui/friends.js`
+(Settings, Friends), `ui/today.js` (a friend's lines in Needs you), `relay/` (the Worker).
 `SNYVI_RELAY` points a daemon at another relay.

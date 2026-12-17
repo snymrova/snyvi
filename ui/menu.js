@@ -318,7 +318,7 @@ function docById(ctx, id) {
   const q = state.queue.find(d => d.id === id);
   if (q) return q;
   for (const wfs of state.sub.values()) for (const w of wfs) for (const d of w.docs) if (d.id === id) return d;
-  return null;
+  return ctx.listDoc?.(id) || null;
 }
 
 /** Pin or unpin any document, as `p` does the one on screen: app.js's
@@ -396,10 +396,8 @@ async function keepAll(ctx, pid, name) {
 function friendRow(ctx, el, pid, p, capability) {
   return { head: p.name, items: [
     ctx.peerCtx && { label: `Open ${p.name.replace(/^From /, "")}'s page`, run: () => openFriend(ctx, p.name) },
-    ctx.see.proj !== String(pid) && { label: "Show only this project", run: () => ctx.seeInbox({ proj: String(pid) }) },
     { label: "Rename…", moves: 1, run: () => rename(ctx, el, "project", pid) },
-    capability && ctx.peerCtx && { label: "Keep all on a desk…", run: () => keepAll(ctx, pid, p.name) }, RULE,
-    { label: "Hide from the Inbox", danger: true, run: () => ctx.putAway(pid) },
+    capability && ctx.peerCtx && { label: "Keep all on a desk…", run: () => keepAll(ctx, pid, p.name) }
   ] };
 }
 
@@ -462,9 +460,10 @@ function entries(ctx, el, byKey = false) {
       files({ root, path }), abs && copyIt(abs, "Copy path"),
     ] };
   }
-  if (el.matches("[data-ibf]")) return shows(ctx);
   if (el.matches("[data-only]")) return projectMenu(ctx, el, { capability, files, copyIt });
-  if (el.matches("a[data-id]")) {
+  if (el.matches("[data-away]")) return awayMenu(ctx);
+  // 2.0: a row of the list of documents is a document's row too.
+  if (el.matches("a[data-id], .k-row[data-id]")) {
     const id = el.dataset.id, d = docById(ctx, id);
     // Under a friend's own row, the path is their file's name and no file
     // here: no Copy path, no file manager.
@@ -472,7 +471,7 @@ function entries(ctx, el, byKey = false) {
     const path = d && (d.local_path || (!theirs && d.source_path));
     // On a friend's document the one friend there is sent it (D3).
     const friends = friendsOf(ctx) >= (theirs ? 2 : 1);
-    return { head: d ? d.title : el.querySelector(".title")?.textContent || "Document", items: [
+    return { head: d ? d.title : el.querySelector(".title, .k-row-t")?.textContent || "Document", items: [
       { label: "Open", moves: 1, run: () => ctx.open(id) },
       { label: d && d.pinned ? "Unpin" : "Pin", key: "p", run: at => pin(ctx, id, at) },
       // A friend's document: onto a desk, then into that desk's folder.
@@ -483,6 +482,8 @@ function entries(ctx, el, byKey = false) {
       ctx.peerCtx && friends && { label: "Send to a friend…", run: () => ctx.peerCtx.peer().then(m => m.send(ctx.peerCtx, id, d ? d.title : ""), () => ctx.toast("Could not open Send to…")) }, RULE,
       path && copyIt(path, "Copy path"), copyIt(`${location.origin}/d/${id}`, "Copy link"),
       !theirs && files({ doc: id }), RULE,
+      // A row of the list: its project, out of the Inbox (2.0).
+      el.closest(".lb") && d && d.project_id != null && !ctx.away.has(String(d.project_id)) && hideItem(ctx, d.project_id, d.project),
       { label: "Remove", key: "Del", danger: true, run: () => remove(ctx, id, el) },
     ] };
   }
@@ -625,31 +626,29 @@ function projectMenu(ctx, el, { capability, files, copyIt }) {
   if (p.friend) return friendRow(ctx, el, pid, p, capability);
   const here = capability && p.root && ctx.state.desks ? ctx.state.desks.desks.filter(d => d.root === p.root) : [];
   return { head: p.name, items: [
-    ctx.see.proj !== String(pid) && { label: "Show only this project", run: () => ctx.seeInbox({ proj: String(pid) }) },
     capability && p.root && { label: "New desk here", run: () => make(ctx, { project: pid, name: p.name }, false, true) },
     ...here.map(d => ({ label: `Show desk ${d.name}`, moves: 1, run: () => ctx.show(d.id, true) })),
-    { label: "Rename…", moves: 1, run: () => rename(ctx, el, "project", pid) }, RULE,
-    files({ project: pid }), p.root && copyIt(p.root, "Copy path"), RULE,
-    { label: "Hide from the Inbox", danger: true, run: () => ctx.putAway(pid) },
+    { label: "Rename…", moves: 1, run: () => (el.closest(".lb") && ctx.renameInList()) || rename(ctx, el, "project", pid) },
+    hideItem(ctx, pid), RULE,
+    files({ project: pid }), p.root && copyIt(p.root, "Copy path")
   ] };
 }
 
-/** The Inbox's filter (#206): what waits or everything, and one project or
- *  every one -- newest first, with how many documents each holds -- the ones
- *  in use ticked. A hidden project is still here: picking it shows it. */
-const shows = ctx => {
-  const s = ctx.see, ps = ctx.state.tree.filter(p => p.docs), n = {};
-  for (const p of ps) n[p.name] = (n[p.name] || 0) + 1;
-  // Two projects of one name (a worktree, a folder in a folder) say where
-  // each is, as New desk in… does: the last two folders of its path.
-  const where = p => n[p.name] > 1 && p.root ? ` · ${p.root.replace(/\\/g, "/").split("/").filter(Boolean).slice(-2, -1)[0] || ""}` : "";
-  return { head: "Show", items: [
-    { label: "Waiting", hint: ctx.state.waiting ? String(ctx.state.waiting) : "", on: s.wait, run: () => ctx.seeInbox({ wait: true }) },
-    { label: "Everything", on: !s.wait, run: () => ctx.seeInbox({ wait: false }) }, RULE,
-    { label: "Every project", on: !s.proj, run: () => ctx.seeInbox({ proj: "" }) },
-    ...ps.map(p => ({ label: p.name, hint: (ctx.away.has(String(p.id)) ? "hidden" : String(p.docs)) + where(p), on: s.proj === String(p.id), run: () => ctx.seeInbox({ proj: String(p.id) }) })),
+/** Hide a project from the Inbox, or show it again (2.0; app.js `away`). */
+function hideItem(ctx, pid, name) {
+  const off = ctx.away.has(String(pid));
+  return { label: off ? "Show in the Inbox" : name ? `Hide ${name} from the Inbox` : "Hide from the Inbox",
+    about: off ? "" : "until something new lands in it", run: () => ctx.hideProject(pid, !off) };
+}
+/** The Library's "hidden" chip: each project hidden, to show again. */
+function awayMenu(ctx) {
+  const ps = [...ctx.away].map(Number).map(id => ctx.state.tree.find(p => p.id === id)).filter(Boolean);
+  if (!ps.length) return null;
+  return { head: "Hidden from the Inbox", items: [
+    ...ps.map(p => ({ label: `Show ${p.name}`, hint: String(p.docs ?? ""), run: () => ctx.hideProject(p.id, false) })),
+    ps.length > 1 && RULE, ps.length > 1 && { label: "Show them all", run: () => ps.forEach(p => ctx.hideProject(p.id, false)) },
   ] };
-};
+}
 
 /** A desk row's menu entries for its place in the list: the reader's own
  *  order is the only one (#230 took the sort away, 1.60.1). */
@@ -911,9 +910,11 @@ const $ = s => document.querySelector(s), root = document.documentElement;
 // it, out of sight, in #trees between openings (`lately`), so it opens and
 // closes as the sections do.
 // The Inbox is its head, its find box and its list (#206): one popover.
-const POPS = { inbox: ["#inbox-row", "#tree"], desks: ["#desk-nav"], lately: ["#lately-nav"] };
-/** #trees' order: the reader's (app.js `placeLeft` writes it), or index.html's. */
-const home = () => ($("#trees").dataset.order || "#inbox-row #tree #desk-nav").split(" ");
+const POPS = { desks: ["#desk-nav"], lately: ["#lately-nav"] };
+/** #trees' order: the 2.0 Nav's (index.html), fixed -- Today and its rows,
+ *  the desks, the library. The 1.x order the reader arranged on /sidebars
+ *  named only the desks, so a section put back went after the library. */
+const home = () => ["#nav-top", "#desk-nav", "#nav-lib", "#lately-nav"];
 let popBtn = null, popWired = false;
 /** Whether the last thing the reader did was a key, for the ring. */
 let popKey = false;
@@ -1177,6 +1178,6 @@ export function orgSheet(ctx, which, arg) {
 }
 /** The ▾ from somewhere that is not its button: the list, under the button. */
 export function orgList(ctx) {
-  const b = document.querySelector("#desk-nav [data-orgs]");
+  const b = document.querySelector("#nav-org");
   if (b) { const r = b.getBoundingClientRect(); open(ctx, b, r.left, r.bottom + 4, true); }
 }

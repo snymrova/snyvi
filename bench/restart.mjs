@@ -294,25 +294,25 @@ async function main() {
     const seenOne = !!chrome;
     row("a crash leaves the panels Claude was in on offer, saying so", !!hn && rs.crashed === true && agents.every(id => on.has(id) && cs(id).offer && cs(id).crashed) && !on.has(plain) && !cs(plain).offer && on.size === (seenOne ? 3 : 4) && cl.offers === 3,
       !hn ? "no daemon came back" : `left ${rs.left}, crashed ${rs.crashed}, on offer ${on.size} (${seenOne ? "the page's seen offer lapsed" : "no page, the earlier offer stands"}), desk offers ${cl && cl.offers}, the shell offered ${!!cs(plain).offer}`);
-    // What the reader sees: Home's status line says it first, and its ✕
-    // takes it away without moving anything under it; the crash desk's
-    // strips offer all three. Opening the desk starts each as its shell on
-    // offer, which the queue below stops once quiet, as it would for a reader.
+    // What the reader sees: Today's restore line says it first, and its Not
+    // now leaves a quiet note in its place, so nothing under it moves; the
+    // crash desk's strips offer all three. Opening the desk starts each as its
+    // shell on offer, which the queue below stops once quiet, as it would for a reader.
     if (hn && chrome) {
       const browser3 = await launch(join(tmp, "chrome3"));
       const { sessionId: s3 } = await tab(browser3.cdp);
       const ev3 = async expr => (await browser3.cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true }, s3)).result.value;
       const go3 = async url => { const l = pageLoad(browser3.cdp, s3, url); await browser3.cdp.send("Page.navigate", { url }, s3); await l; };
-      // Home by name: since 1.77 a bare `/` opens on the organization's Today.
-      await go3(`${base}/?home#cap=${cap}`);
-      const said = await until(() => ev3(`document.querySelector(".hm-status .hm-rs.crash")?.textContent || ""`), 40);
-      const gridY = () => ev3(`Math.round(document.querySelector(".hm-grid")?.getBoundingClientRect().top ?? -1)`);
-      const y0 = await gridY();
-      await ev3(`document.querySelector('[data-hm="rs-x"]')?.click(); 1`);
-      const gone = await until(() => ev3(`!document.querySelector(".hm-status .hm-rs")`), 40);
-      const y1 = await gridY();
-      row("Home says it first in the status line, and its ✕ moves nothing", !!said && /closed unexpectedly/.test(said) && !!gone && y0 === y1 && y0 > 0,
-        !said ? "no line in Home's status" : !gone ? "✕ left the line" : `"${said}"; the grid at ${y0} → ${y1}`);
+      // 2.0: `/` is Today, over every desk; the old Home and its `/?home` are gone.
+      await go3(`${base}/#cap=${cap}`);
+      const said = await until(() => ev3(`document.querySelector(".td-rs.crash")?.textContent || ""`), 40);
+      const nextY = () => ev3(`Math.round(document.querySelector(".td-rs")?.nextElementSibling?.getBoundingClientRect().top ?? -1)`);
+      const y0 = await nextY();
+      await ev3(`[...document.querySelectorAll(".td-rs .k-btn")].find(b => b.textContent.trim() === "Not now")?.click(); 1`);
+      const gone = await until(() => ev3(`!!document.querySelector(".td-rs.said") && !document.querySelector(".td-rs.crash")`), 40);
+      const y1 = await nextY();
+      row("Today says it first, and its Not now moves nothing", !!said && /closed unexpectedly/.test(said) && !!gone && y0 === y1 && y0 > 0,
+        !said ? "no restore line on Today" : !gone ? `Not now left the line as it was: ${await ev3(`(document.querySelector(".td-rs")?.outerHTML || "none").slice(0, 240) + " · toast " + (document.querySelector("#toasts .toast")?.textContent || "none")`)}` : `"${said}"; what is under it at ${y0} → ${y1}`);
       await go3(`${base}/desk/${cd}#cap=${cap}`);
       const all = await until(() => ev3(`(() => { const b = [...document.querySelectorAll('.pn-offer:not([hidden]) [data-offer="all"]:not([hidden])')]; const t = document.querySelector('.pn-offer:not([hidden]) > span')?.textContent || ""; return b.length === 3 && /closed unexpectedly/.test(t) ? b[0].textContent : ""; })()`), 80);
       row("each panel's strip says why, and offers all of the desk's", !!all && /All 3 here/.test(all),
