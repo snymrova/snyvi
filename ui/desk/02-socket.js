@@ -41,6 +41,10 @@ async function watch() {
     for (const id of fresh) { const v = views.get(id); v.asked = true; clearRows(v, v.old); clearRows(v, v.sb); }
   }
   say({ t: "watch", panes: ids });
+  // A size measured before the socket was open went nowhere (`say` drops
+  // it), and fit() sends one only when it changes: each pane's is told again
+  // here. The daemon leaves a pane told the size it has alone (pane.rs).
+  for (const v of views.values()) if (v.size) { const [c, r] = v.size.split("x"); say({ t: "size", p: v.id, c: +c, r: +r }); }
   // A new socket knows nothing of which panes are out of sight.
   if (fresh.length) paced = null;
   pace();

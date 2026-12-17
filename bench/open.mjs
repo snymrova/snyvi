@@ -108,7 +108,7 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 
 /** One open, timed from the click to the frame that carries the document.
  *
- *  The click is `row.click()` rather than a mouse event at coordinates: the
+ *  The open is a double click dispatched on the row rather than a mouse event at coordinates: the
  *  row may be anywhere in a seeded sidebar, scrolling it into view is layout
  *  this wants to charge to nobody, and the delegated handler that opens a
  *  document sees the same bubbling event either way. bench/ui.mjs is where
@@ -117,13 +117,16 @@ const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
  */
 async function openDoc(id) {
   const doc = document.querySelector("#doc");
-  const row = document.querySelector(`a[data-id="${id}"]`);
-  if (!row) return { ok: false, why: `no sidebar row for ${id}` };
+  // 2.0: a document opens from its row in the list on the Stage (ui/library.js).
+  // Drawn by a chunk once its fetch lands: waited for, outside the clock.
+  for (let i = 0; i < 300 && !document.querySelector(`#doc .k-row[data-id="${id}"]`); i++) await new Promise(r => setTimeout(r, 10));
+  const row = document.querySelector(`#doc .k-row[data-id="${id}"]`);
+  if (!row) return { ok: false, why: `no row in the list for ${id}: ${document.querySelectorAll("#doc .k-row").length} rows on ${location.pathname}` };
   if (location.pathname === `/d/${id}`) return { ok: false, why: "that document is already open" };
 
-  // Everything the sidebar does, whenever it does it. `#trees` rather than
-  // `#tree`, so the queue counts too: taking a row off the queue is the
-  // redraw an open used to pay for before the reader saw anything.
+  // Everything the sidebar (2.0: the Nav, `#side`) does, whenever it does
+  // it: rows rebuilt there are the redraw an open used to pay for before the
+  // reader saw anything.
   /* Two different things happen to the sidebar on a click, and only one of
    * them is allowed to happen while the reader is waiting.
    *
@@ -146,7 +149,7 @@ async function openDoc(id) {
       }
     }
   });
-  sidebar.observe(document.querySelector("#trees"), { childList: true, subtree: true, attributes: true });
+  sidebar.observe(document.querySelector("#side"), { childList: true, subtree: true, attributes: true });
 
   // Frames over 50 ms, with the split the browser knows and a stopwatch does
   // not: how much of one was style and layout. Absent in a browser without
@@ -187,7 +190,7 @@ async function openDoc(id) {
   });
 
   const t0 = performance.now();
-  row.click();
+  row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));   // 2.0: a click picks a row, a double click opens it
   const shell = await shelled;
   const swap = await swapped;
   /* The two anchors, and they are deliberately different.
@@ -248,8 +251,11 @@ async function openDoc(id) {
  *  -- which, for a document whose pictures are all below the fold, is none. */
 async function openForImages(id) {
   const doc = document.querySelector("#doc");
-  const row = document.querySelector(`a[data-id="${id}"]`);
-  if (!row) return { ok: false, why: `no sidebar row for ${id}` };
+  // 2.0: a document opens from its row in the list on the Stage (ui/library.js).
+  // Drawn by a chunk once its fetch lands: waited for, outside the clock.
+  for (let i = 0; i < 300 && !document.querySelector(`#doc .k-row[data-id="${id}"]`); i++) await new Promise(r => setTimeout(r, 10));
+  const row = document.querySelector(`#doc .k-row[data-id="${id}"]`);
+  if (!row) return { ok: false, why: `no row in the list for ${id}: ${document.querySelectorAll("#doc .k-row").length} rows on ${location.pathname}` };
   if (location.pathname === `/d/${id}`) return { ok: false, why: "that document is already open" };
   performance.clearResourceTimings();
   const swapped = new Promise(res => {
@@ -258,7 +264,7 @@ async function openForImages(id) {
     });
     mo.observe(doc, { childList: true });
   });
-  row.click();
+  row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));   // 2.0: a click picks a row, a double click opens it
   await swapped;
   await new Promise(r => setTimeout(r, 1500));
   const imgs = doc.querySelectorAll(".prose img").length;
@@ -287,23 +293,21 @@ function loosen() {
   return document.querySelector("pre.code").getBoundingClientRect().height > 0;
 }
 
-/** Back to the inbox, so the next open is an open and not a no-op. The row
- *  for the document just read is still in the sidebar either way. */
+/** Back to the list of every document, so the next open is an open and not
+ *  a no-op. 2.0: the rows are the list's on the Stage, so each open leaves
+ *  them; All documents rather than the Inbox, which lets go of what was read. */
 async function goInbox() {
-  const home = document.querySelector('[data-nav="inbox"], a.t-inbox');
-  if (!home) return false;
-  home.click();
-  // The inbox has its own address since Home took "/", and its rows are
-  // drawn by a chunk (ui/home.js) that lands after the address changes.
-  const there = () => location.pathname === "/inbox" && !!document.querySelector("#doc a[data-id]");
+  const nav = document.querySelector('#side [data-nav="library"]');
+  if (!nav) return false;
+  nav.click();
+  const there = () => location.pathname === "/library" && !!document.querySelector("#doc .k-row[data-id]");
   for (let i = 0; i < 300 && !there(); i++) await new Promise(r => setTimeout(r, 10));
   return there();
 }
 
-/** Every row the churn will click, in the sidebar: the Inbox's list (#206)
- *  shows the newest, and these are, once they are drawn. */
+/** Every row the churn will click, drawn in the list. */
 async function unfold(ids) {
-  const all = () => ids.every(id => document.querySelector(`#tree a[data-id="${id}"]`));
+  const all = () => ids.every(id => document.querySelector(`#doc .k-row[data-id="${id}"]`));
   for (let i = 0; i < 300 && !all(); i++) await new Promise(r => setTimeout(r, 10));
   return all();
 }
@@ -316,6 +320,13 @@ async function churn(ids, n) {
   let worst = 0, total = 0;
   for (let i = 0; i < n; i++) {
     const id = ids[i % ids.length];
+    // The list again first, outside the clock: the open is what is timed.
+    if (!document.querySelector(`#doc .k-row[data-id="${id}"]`)) {
+      document.querySelector('#side [data-nav="library"]').click();
+      for (let k = 0; k < 300 && !document.querySelector(`#doc .k-row[data-id="${id}"]`); k++) await new Promise(r => setTimeout(r, 10));
+      if (!document.querySelector(`#doc .k-row[data-id="${id}"]`))
+        throw new Error(`open ${i + 1}: no row for ${id} on ${location.pathname}, rows ${[...document.querySelectorAll("#doc .k-row[data-id]")].map(r => r.dataset.id).join(",")}; main at ${document.querySelector("#main").scrollTop}, list ${document.querySelector(".k-list")?.style.height}, wrap ${document.querySelector(".k-list-w")?.style.transform}, html ${document.querySelector("#doc").innerHTML.length}`);
+    }
     const doc = document.querySelector("#doc");
     const swapped = new Promise(res => {
       const mo = new MutationObserver(() => {
@@ -324,7 +335,7 @@ async function churn(ids, n) {
       mo.observe(doc, { childList: true });
     });
     const t0 = performance.now();
-    document.querySelector(`a[data-id="${id}"]`).click();
+    document.querySelector(`#doc .k-row[data-id="${id}"]`).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await swapped;
     const painted = await new Promise(res => requestAnimationFrame(() => {
       const ch = new MessageChannel();
@@ -354,7 +365,7 @@ async function bestOpen(cdp, sessionId, id, tries = TRIES) {
   let best = null;
   for (let i = 0; i < tries; i++) {
     const loaded = pageLoad(cdp, sessionId, "the inbox");
-    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/inbox` }, sessionId);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/library` }, sessionId);
     await loaded;
     await sleep(300);          // the shell settles, so the click is not racing boot
     await gc(cdp, sessionId);
@@ -382,7 +393,7 @@ async function holdings(cdp, id) {
     await cdp.send("Performance.enable", { timeDomain: "timeTicks" }, sessionId);
     await cdp.send("HeapProfiler.enable", {}, sessionId);
     const loaded = pageLoad(cdp, sessionId, "the inbox, for the counts");
-    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/inbox` }, sessionId);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/library` }, sessionId);
     await loaded;
     await sleep(300);
     const open = await evaluate(cdp, sessionId, call(openDoc, id));
@@ -479,7 +490,7 @@ async function main() {
     if (throttle > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle }, sessionId);
 
     const loaded = pageLoad(cdp, sessionId, "the inbox");
-    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/inbox` }, sessionId);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/library` }, sessionId);
     await loaded;
 
     // One open each, in the order a reader would meet them, with the page's
@@ -494,7 +505,7 @@ async function main() {
     // are all below the fold. From the inbox, as every open above is: its
     // list holds every document waiting, where the sidebar shows six.
     const back = pageLoad(cdp, sessionId, "the inbox");
-    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/inbox` }, sessionId);
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/library` }, sessionId);
     await back;
     await sleep(300);
     const pics = await evaluate(cdp, sessionId, call(openForImages, ids.pics));

@@ -128,6 +128,38 @@ function tabLines(d, esc) {
 /** A panel row's mark (1.69, B2): needs you, an agent working, finished and
  *  not yet looked at. A shell merely running, or stopped, has none: its
  *  place is kept, and the row's own Stop or Start says which. */
+/* 2.0 (plan bc3cece875, wireframe wf-desk): the Side shows one tab at a
+ * time. Now is the panels and their threads, Notes the reader's list (and
+ * Points), Docs what the panels sent (and the Gallery), Routines this desk's.
+ * Every section is still drawn on every draw, each wrapped in its tab, and
+ * the tab on show is an attribute on the rail's host: going to another tab
+ * draws nothing, and a field open in one keeps its text while another shows.
+ * One tab for every desk, kept while the window lives and after. */
+const TABS = [["now", "Now"], ["notes", "Notes"], ["docs", "Docs"], ["routines", "Routines"]];
+let sideTab = (() => { try { const t = localStorage.getItem("snyvi.desk.tab"); return TABS.some(([k]) => k === t) ? t : "now"; } catch { return "now"; } })();
+const tabbed = (t, html) => html ? `<div class="dk-tab" data-tab="${t}">${html}</div>` : "";
+/** Show tab `t`, from a click on it or from what opens a field in it. */
+function toTab(t) {
+  if (!TABS.some(([k]) => k === t)) return;
+  sideTab = t;
+  try { localStorage.setItem("snyvi.desk.tab", t); } catch { /* kept for this window */ }
+  ctx.tocEl.dataset.dtab = t;
+  for (const b of ctx.tocEl.querySelectorAll(".dk-stabs > button")) { const on = b.dataset.t === t; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; }
+}
+/** The tab's own click, and what opens a field in a tab, which shows it
+ *  first. True when the click was the tab's. */
+function tabAct(a, b) {
+  if (a === "dk-tab") { toTab(b.dataset.t); return true; }
+  if (a === "note-new" || a === "note-edit") toTab("notes");
+  else if (a === "rt-new") toTab("routines");
+  return false;
+}
+function tabBar(blocked, waiting, left) {
+  const n = { now: blocked ? [blocked, "warn"] : null, docs: waiting ? [waiting, "accent"] : null, notes: left ? [left, ""] : null };
+  return `<div class="dk-stabs" role="tablist" aria-label="This desk">${TABS.map(([k, name]) => `<button type="button" role="tab" data-a="dk-tab" data-t="${k}" aria-selected="${k === sideTab}" tabindex="${k === sideTab ? 0 : -1}">${name}` +
+    (n[k] ? `<span class="dk-stabs-n ${n[k][1]}">${n[k][0]}</span>` : "") + `</button>`).join("")}</div>`;
+}
+
 const paneSt = v => v.status.agent || v.status.said;
 const paneDot = v => v.status.blocked ? "!" : paneSt(v) === "done" ? "✓" : paneSt(v) === "working" ? "●" : "";
 
@@ -188,11 +220,12 @@ function rail() {
   // The sections, each drawn by its own hand, then put in the reader's
   // order (/sidebars). Your turn is not one of them: it is the corner's
   // (10-onyou.js), drawn after, where it moves nothing.
+  const left = notesAt === d.id ? noteList.filter(x => !x.done && !x.gone && !x.suggested_by).length : 0;
   const secs = {
     // The panels fold as the documents do. Folded, the head still says when
     // one of them is waiting on the reader, since its row is out of sight;
     // and a panel just closed opens it, so its Undo is never out of reach.
-    panels: () => sec("panels", "rail.panels", "Panels", {
+    panels: () => tabbed("now", sec("panels", "rail.panels", "Panels", {
       open: closedRow && closedRow.desk === d.id, tip: "Panels", sub: `${here} · ${total}`,
       count: `${blocked ? `!${blocked} · ` : ""}${nGrid} of ${j.per_desk}${nBack ? ` · ${nBack} back` : ""}`, tone: blocked ? "warn" : "",
       countTip: blocked ? `${ctx.plural(blocked, "panel")} ${blocked === 1 ? "needs" : "need"} you` : "",
@@ -208,26 +241,30 @@ function rail() {
     // when more than one is stopped, and the back's way in, whose field
     // takes the line while it is open, so nothing is added.
     (why ? `<span id="dk-new-why" class="vh">${esc(why)}</span>` : "") +
-    `<div class="dk-foot">` + (backFieldOpen(d) ? backRow(d, esc) : (stopped > 1 ? `<button type="button" class="dk-new" data-a="all" data-tip="Start all" data-tip-sub="Every stopped panel, again">Start all</button>` : "") + backRow(d, esc)) + `</div>`),
+    `<div class="dk-foot">` + (backFieldOpen(d) ? backRow(d, esc) : (stopped > 1 ? `<button type="button" class="dk-new" data-a="all" data-tip="Start all" data-tip-sub="Every stopped panel, again">Start all</button>` : "") + backRow(d, esc)) + `</div>`)),
     // The documents, waiting ones first, and the way to the rest. The count
     // is how many wait; the row's [n] says which panel sent it.
-    docs: () => sec("docs", "rail.docs", "Documents", {
+    docs: () => tabbed("docs", sec("docs", "rail.docs", "Documents", {
       tip: "Documents", sub: "What this desk's panels sent, what waits to be read first; the rest is in the Inbox",
       count: waiting || "", tone: waiting ? "accent" : "", countTip: waiting ? `${waiting} waiting to be read` : "",
     },
     (shown.length ? `<ul class="dk-docs">` + shown.map(x => docRow(x, x === gone, vs, esc)).join("") + `</ul>`
       : docsOff === d.id ? noReach("docs") : live.length ? "" : waitingFirst(d, fresh, asked)) +
     (live.length ? `<p class="dk-offs-line">${waiting > shown.filter(x => x.unread && x !== gone).length ? `${waiting - shown.filter(x => x.unread && x !== gone).length} more waiting · ` : ""}` +
-      `<button type="button" class="dk-link" data-a="docs-inbox" data-tip="This desk's documents" data-tip-sub="every one it sent, in the Inbox on this desk's chip">All ${live.length} in the Inbox →</button></p>` : "")),
+      `<button type="button" class="dk-link" data-a="docs-inbox" data-tip="This desk's documents" data-tip-sub="every one it sent, in the Inbox on this desk's chip">All ${live.length} in the Inbox →</button></p>` : ""))),
     // Documents under the panels that sent them, then the notes, Points after (1.68; src/layout.rs RIGHT); routines under the notes (19-routine.js).
-    notes: () => noteSec(d) + routineSec(d),
-    points: () => pointSec(vs),
+    notes: () => tabbed("notes", noteSec(d)) + tabbed("routines", routineSec(d)),
+    points: () => tabbed("notes", pointSec(vs)),
   };
   const lay = ctx.layout ? ctx.layout() : null, off = new Set(lay ? lay.hidden : []);
   const order = (lay && lay.right.length ? lay.right : Object.keys(secs)).filter(id => secs[id] && !off.has(id));
   const backHad = backHeld();
   // A board open over the desk puts its section first (25-views.js).
-  const drew = drawIn(ctx.tocEl, `<div class="dk-rail${quiet ? " dk-quiet" : ""}">${quiet ? quietBody(d, secs.docs()) : order.map(id => secs[id]()).join("") + gallerySec(d)}</div>`);
+  const drew = drawIn(ctx.tocEl, `<div class="dk-rail${quiet ? " dk-quiet" : ""}">${quiet ? quietBody(d, secs.docs()) : tabBar(blocked, waiting, left) + order.map(id => secs[id]()).join("") + tabbed("docs", gallerySec(d))}</div>`);
+  // Written only when it changes: a rail redrawn for a panel's title must
+  // touch nothing a style or an observer reads (bench/ui.mjs, desks that hold still).
+  const dtab = quiet ? "" : sideTab;
+  if (ctx.tocEl.dataset.dtab !== dtab) ctx.tocEl.dataset.dtab = dtab;
   drawing = false;
   // The names go in after, and never into what the rail compares itself
   // with: a panel's name is its title, which an agent changes about once a
@@ -320,6 +357,7 @@ function stripClick(e) {
   if (document.documentElement.dataset.rail === "0") document.getElementById("btn-rail")?.click();
   const sec = b.dataset.sec;
   if (!sec) return;
+  toTab(sec === "panels" ? "now" : sec);
   const el = ctx.tocEl.querySelector(`.dk-sec[data-sec="${sec}"], [data-part="rail.${sec}"]`);
   if (!el) return;
   // Opened here, and remembered, as a click on its head is.

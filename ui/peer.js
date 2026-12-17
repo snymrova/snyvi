@@ -5,9 +5,9 @@
  * friend's notes, an agent's offer (Send, or Not now), and a friend's
  * document kept on a desk and saved into its folder. Each is one box
  * over the page, built here and gone when it closes, so a reader who never
- * pairs never fetches a byte of this. Home (Friends, Arrived, the foot's
- * Pair with a friend…) and the document menu are where these are opened
- * from (ui/home.js, ui/menu.js);
+ * pairs never fetches a byte of this. Settings' Friends (Pair with a
+ * friend…), On you and the document menu are where these are opened
+ * from (ui/friends.js, ui/corner.js, ui/menu.js);
  * the daemon's side is src/server/api_peer.rs.
  *
  * Nothing here holds state but the open box. Everything else comes from

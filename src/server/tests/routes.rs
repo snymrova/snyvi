@@ -32,6 +32,7 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ("GET", "/connect", None, Gate::Open, true),
     ("GET", "/start", None, Gate::Open, true),
     ("GET", "/welcome", None, Gate::Open, true),
+    ("GET", "/library", None, Gate::Open, true),
     ("GET", "/d/nope", None, Gate::Open, true),
     ("GET", "/b/nope", None, Gate::Open, true),
     ("GET", "/b/nope/x.md", None, Gate::Open, true),

@@ -548,7 +548,8 @@ function draw() {
   }
   document.title = `${d.name} · desk`;
   docEl.innerHTML = `<div class="dk"><header class="dk-head" data-tauri-drag-region="deep">${document.querySelector("#chrome .nv")?.outerHTML || ""}${pathHtml()}<span class="dk-root"></span><span class="dk-tabs"></span>` +
-    `<button type="button" class="icon dk-plus" data-plus data-tip="New" data-tip-sub="a panel, or a tab" data-key="ctrl+alt+n" aria-label="New panel or tab" aria-haspopup="menu">+</button>` +
+    `<span class="dk-vs" role="group" aria-label="Views"></span>` +
+    `<button type="button" class="icon dk-plus" data-plus data-tip="New" data-tip-sub="a panel, or a tab" data-key="ctrl+alt+n" aria-label="New panel or tab" aria-haspopup="menu">+ Panel</button>` +
     `<button type="button" class="icon dk-menu" data-desk-menu="${d.id}" data-tip="What this desk can do" aria-label="Desk actions" aria-haspopup="menu">⋯</button></header>` +
     `<div class="dk-grid"><div class="dk-div dk-v" role="separator" aria-orientation="vertical" tabindex="0" data-tip="Drag to resize"></div><div class="dk-div dk-h" role="separator" aria-orientation="horizontal" tabindex="0" data-tip="Drag to resize"></div></div>${DRAWER}<div class="dk-live vh" aria-live="polite"></div></div>`;
   // The folder, said in the head only while the desk is quiet (20-first.js).

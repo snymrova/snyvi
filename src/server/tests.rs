@@ -3,8 +3,8 @@
 use super::{
     desk_key, desk_refusal, dir_of, hello_allows, in_downloads, opens, parse_range, Span, Ui,
     ABOUT_JS, APP_CSS, APP_JS, BOOT_JS, BROWSE_JS, COPY_JS, CORNER_JS, DESK_JS, DIFF_JS, FIND_JS,
-    FRAME_JS, GAME_JS, HOME_JS, INDEX_HTML, KEYS_JS, LOOK_JS, MENU_JS, MMD_JS, NAV_JS, PALETTE_JS,
-    PATHS_JS, PEER_JS, TIP_JS, TOAST_JS,
+    FRAME_JS, GAME_JS, INDEX_HTML, KEYS_JS, LOOK_JS, MENU_JS, MMD_JS, NAV_JS, PALETTE_JS, PATHS_JS,
+    PEER_JS, TIP_JS, TOAST_JS,
 };
 use super::{
     new_app, router, App, Body, Paths, Router, StatusCode, Store, CAPABILITY_HEADER, NOT_THIS_HOST,
@@ -761,7 +761,6 @@ fn every_id_the_script_uses_unguarded_is_in_the_page() {
         ("copy.js", COPY_JS),
         ("corner.js", CORNER_JS),
         ("tip.js", TIP_JS),
-        ("home.js", HOME_JS),
         ("peer.js", PEER_JS),
         ("toast.js", TOAST_JS),
         ("diff.js", DIFF_JS),

@@ -58,18 +58,10 @@ reach.
 | `desk.back` | the one chip for the panels in the back, and its list, after the grid's tabs in the desk's head (1.49, 1.69) | `.dk-back` · `backChips()` in `desk.js` |
 | `desk.drawer` | the drawer over the bottom of the grid, open on one panel in the back; laid out always, seen only open | `.dk-drawer` · `backLayout()` |
 
-## Home
+## Today and the Library (2.0)
 
-| Name | What it is | Where |
-|---|---|---|
-| `home.head` | "Home" and the date | `.hm-head` · `draw()` in `home.js` |
-| `home.status` | the one line: what needs you, what is waiting, Claude, the window | `status()` |
-| `home.floor` | The floor (1.67): every panel on every desk by state, Focus in its head, On you first | `floor()` · `.hm-floor` |
-| `home.wait` | On you, inside the floor: the corner's own tabs and rows | `onyouBox()` |
-| `home.parked` | Parked: the shelf, each desk with its next step and Unpark | `parkedShelf()` |
-| `home.week` | This week, folded: the log by day and desk, and Send this week as a doc | `week()` · `yourDays()` |
-| `home.projects` | Projects: eight weeks a desk, Park it?, the shelf | `projects()` |
-| `home.claude` | Claude: what is left of the windows, what the panels are doing | `claude()` |
-| `home.snyvi` | snyvi: the version and updates | `draw()` |
-
-A hidden widget is `home.<name>` too; the foot says "N widgets hidden · Show".
+Home and its named widgets were retired in 2.0 (plan bc3cece875). Today
+(`ui/today.js`, part `ui/app/04b-today.js`) and the list of documents
+(`ui/library.js`, part `ui/app/04a-library.js`) are drawn on the kit
+(`ui/kit.js`) from one store each and carry no `data-part` names; the
+shell around them is Nav · Stage · Side (`ui/index.html`, `ui/app/02a-nav.js`).

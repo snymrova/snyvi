@@ -57,6 +57,15 @@ function boardFresh(d) {
   return best;
 }
 
+/** The board to go to from elsewhere: the one with something new, else the
+ *  last one open here, else the first; "" with none. ⌃⌥D and the head's Board. */
+function boardTo(d) {
+  const heads = boardHeads(d);
+  if (!heads.length) return "";
+  const fresh = boardFresh(d), last = waysStore(LAST_KEY)[d.id];
+  return `board:${(fresh ? fresh.b : heads.find(b => b.id === last) || heads[0]).id}`;
+}
+
 /** ⌃⌥D: to the board with something new, else the last one open here, and
  *  from a board back to the panels. A desk without a board has no such key. */
 function boardKey(e) {
@@ -64,10 +73,8 @@ function boardKey(e) {
   if (!d || e.metaKey || e.shiftKey || !(e.ctrlKey && e.altKey) || e.code !== "KeyD") return false;
   let to = "panels";
   if (!viewNow(d).startsWith("board:")) {
-    const heads = boardHeads(d);
-    if (!heads.length) return false;
-    const fresh = boardFresh(d), last = waysStore(LAST_KEY)[d.id];
-    to = `board:${(fresh ? fresh.b : heads.find(b => b.id === last) || heads[0]).id}`;
+    to = boardTo(d);
+    if (!to) return false;
   }
   e.preventDefault(); e.stopPropagation();
   openView(to);

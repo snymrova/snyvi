@@ -21,16 +21,9 @@
   }
   /** Its rows, above the desks and under them. Personal, until it is given
    *  a name, is Today and its desks: it keeps no records to have sections of. */
-  function orgBlock(o) {
-    if (!o) return ["", ""];
-    const on = state.view === "org" ? state.orgView : "", a = (v, n, k, act = on === v) => `<a href="/org/${o.id}?v=${v}" data-org="${v}"class="s-row${act ? ' active" aria-current="page' : ""}">${n}${k ? `<span class="k">${k}</span>` : ""}</a>`;
-    const row = (v, n, k) => `<li class="t-org">${a(v, n, k)}</li>`;
-    return [`<ul class="t-orgs"><li class="t-org"><button type="button" class="s-row" data-orgs aria-haspopup="menu" data-tip="Organizations">${esc(o.name)} ▾</button></li>${row("today", "Today", o.waiting ? `${o.waiting} yours` : "")}${o.personal ? "" : row("work", "Work") + row("conversations", "Conversations") + row("numbers", "Numbers") + `<li class="t-org t-3">${a("people", "People")}${a("knowledge", "Knowledge")}${a("about", "About")}</li>`}</ul>`,
-      o.personal ? "" : `<ul class="t-orgs"><li class="t-org">${a("routines", "Settings", "", !!on && !/^(today|work|conv|num|people|know|about)/.test(on))}</li></ul>`];
-  }
-  /** A section of the organization, in the middle of the window: a place
-   *  like a document or a desk, with the right side folded (no desk is on
-   *  screen). With no organization that has a desk yet, Home asks for one. */
+  /* 2.0: an organization's sections are the Head's tabs (02a-nav.js), not
+   * rows here. The Nav keeps what renderDesks drew around its list empty. */
+  function orgBlock() { return ["", ""]; }
   async function showOrg(v, push = true, id) {
     if (!state.desks) await loadDesks();
     if (id) state.org = id;
@@ -48,15 +41,21 @@
       if (state.view !== "org" || state.org !== o.id) return;
       if (was !== o.id || !await m.to(v)) {
         const mine = () => state.desks.orgs.find(x => x.id === o.id) || o;
-        await m.show({ host: docEl, capability, desk, view: v, esc, toast, openDoc: d => showDoc(d, true), keys: () => mine().keys, other: () => act("orgList"),
+        // Today's two questions first, narrowed to this organization's
+        // desks; its own shelves go in the slot under them.
+        const slot = await todayOn(() => mine().desks);
+        if (!slot) return;
+        await m.show({ host: slot, merged: true, capability, desk, view: v, esc, toast, openDoc: d => showDoc(d, true), keys: () => mine().keys, other: () => act("orgList"),
           org: mine, desks: () => state.desks.desks.filter(d => mine().desks.includes(d.id)), deskName: i => (state.desks.desks.find(d => d.id === i) || {}).name,
           openDesk: i => showDesk(i || desk, true), reload: loadDesks, sheet: w => act("orgSheet", w, mine()),
-          went: w => { if (state.view !== "org" || state.orgView === w) return; state.orgView = w; history.pushState({ org: o.id, v: w }, "", `/org/${o.id}?v=${w}`); renderDesks(); } });
+          went: w => { if (state.view !== "org" || state.orgView === w) return; state.orgView = w; tdMod.only(orgTab(w) === "today"); history.pushState({ org: o.id, v: w }, "", `/org/${o.id}?v=${w}`); renderDesks(); } });
       }
+      if (state.view === "org") tdMod.only(orgTab(state.orgView) === "today");
     } catch (e) { if (state.view === "org") docEl.innerHTML = `<div class="inbox-head"><h1>${esc(o.name)}</h1><p class="no-reach" role="alert">Could not open it: ${esc(sayErr(e).why)}</p></div>`; }
     if (state.view !== "org") return;
     if (push) { swapIn(); main.scrollTo({ top: 0, behavior: "instant" }); }
     afterRender();
+    if (tdOn) tdMod.redraw();   // the Side is Today's again, after the page's own
     // The first start of 1.77, once: every desk is in Personal, and the
     // sheet offers a name for some of them (frame you-0). Later is fine.
     if (o.personal && state.desks.orgs.length < 2 && o.desks.length > 1 && !store.get("snyvi.org0")) { store.set("snyvi.org0", 1); act("orgSheet", "new"); }

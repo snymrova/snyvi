@@ -25,6 +25,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "two"
+since = "2.0.0"
+title = "snyvi 2.0: one calm shape"
+line = "Every screen is the same three parts: where you can go on the left, what you are on in the middle, and what it holds on the right. Today takes Home's place, with what needs you, a note bar and your week. The Inbox and the Library are one list you move through with the arrows while the right side shows the document under them, and a desk's right side is four tabs: Now, Notes, Docs and Routines. Settings, About and the shortcuts are sheets that look and close alike, and a project you are tired of seeing can be hidden from the Inbox until something new lands in it."
+
+[[feature]]
 id = "vault"
 since = "1.80.0"
 title = "One place for your keys"

@@ -56,9 +56,12 @@
     refreshTree: pid => refreshTree(pid),
     deleteDoc: d => deleteDoc(d),
     knownDocs,
-    putAway: pid => putAway(String(pid)),
-    // The Inbox's filter (#206): its menu reads it and changes it.
-    see, away, seeInbox: ch => seeInbox(ch),
+    // A row of the list on the Stage (ui/library.js) is a document the page
+    // holds nowhere else: its menu reads it from the list.
+    listDoc: id => libOn && state.view === libOn ? libMod.doc(id) : null,
+    // Projects hidden from the Inbox (04a-library.js), and the Library's own
+    // name field for its project's Rename.
+    away, hideProject, renameInList: () => libOn && state.view === libOn && libMod.renaming(),
     applyRename: (what, id) => applyRename(what, id),
     places: () => deskPlaces(),
     // The desks moved in the reader's order (menu.js, `moveDesk`).
@@ -94,7 +97,7 @@
   function deskPlaces() {
     const home = pathKey(state.desks && state.desks.home), taken = new Set(state.desks ? state.desks.desks.map(d => pathKey(d.root)) : []), out = [];
     const put = (abs, f) => { const k = pathKey(abs); if (k && k !== home && !taken.has(k)) { taken.add(k); out.push({ abs, ...f }); } };
-    for (const p of state.tree) if (!away.has(String(p.id))) put(p.root, { project: p.id, name: p.name });
+    for (const p of state.tree) put(p.root, { project: p.id, name: p.name });
     return out;
   }
   /** `+ New desk` asks where, under the button that asked. */
@@ -131,6 +134,7 @@
   function renderDesks() {
     // A page's foot reads the same panels: a desk's change is its change too.
     turnLine();
+    renderNav();
     // The left side is one organization's (1.77, 11-orgs.js): its rows, then
     // its desks. The rail's badge counts every desk's blocked panels still.
     const all = state.desks ? state.desks.desks : [], org = orgNow(), [orgTop, orgFoot] = orgBlock(org);
@@ -372,7 +376,7 @@
    * browser's menu -- paste, spelling -- and so does a selection in a
    * document, for its Copy. Anywhere else in the window, WebKit's Back,
    * Forward and Reload are not snyvi's, and do not show. */
-  const MENU_AT = ".brand-mark, .b-dir > details > summary, a[data-browse], [data-only], a[data-id], a[data-desk], " +
+  const MENU_AT = ".brand-mark, .b-dir > details > summary, a[data-browse], [data-only], a[data-id], .k-row[data-id], a[data-desk], " +
     ".dk-pane, .pn-head, .pn-body, .dk-doc, .dk-list > .dk-note:not(.gone), .dk-pth, .nv-b, #side .sec-head, #rail .sec-head";
   const menuFor = (el, x, y, byKey) => act("open", el, x, y, byKey);
   document.addEventListener("contextmenu", e => {
@@ -437,7 +441,7 @@
     }
     cornerMod?.refresh();
     await refreshTree();
-    if (state.view === "inbox") showInbox(false);
+    listAgain();
   }
 
   /** The brand mark is the state of the stream: solid while the page hears
@@ -476,10 +480,6 @@
    *  enough before drafts had a branch of their own. */
   async function docEvent(j) {
     const d = j.doc;
-    // A project that was put away and has just been written to is not put
-    // away any more: the sidebar never holds back something waiting to be
-    // read. Taking it out of the set is enough -- the refresh below draws it.
-    if (d && away.delete(String(d.project_id))) saveAway();
     // A save in place carries its project's row and rows: they go in and
     // the sidebar is drawn once (`patchTree`), where a save used to
     // refetch the tree and the project. An arrival still fetches.
@@ -509,6 +509,8 @@
       deskDocs();
       return;
     }
+    // Something new in a project hidden from the Inbox brings it back.
+    if (d.project_id != null) hideProject(d.project_id, false);
     // An arrival joins the queue and the page stays where it is. The one
     // place it opens by itself is the inbox with nothing waiting: the empty
     // state exists to be filled, and a reader there has nothing to lose.
@@ -529,11 +531,9 @@
     if (!queueIds.has(d.id)) { state.queue.unshift(d); state.queue.length = Math.min(state.queue.length, QUEUE_HELD); }
     state.waiting = j.waiting != null ? j.waiting : state.waiting + 1;
     arrivals++;
-    if (!opens) wash([d.id]);
     holdQueue();   // a burst's events carry counts ahead of the rows this page holds
     state.cache.delete(d.id);
     // Its row now, at the top of the list, washing; the refresh below fills in.
-    listPut(d);
     renderTree(); markActive();
     // On a desk, one from elsewhere rises in its corner (#122).
     if (state.view === "desk" && desk) desk.elsewhere(d);
@@ -564,7 +564,7 @@
       const over = overDesk() ? state.deskBehind : null;
       corner(m => m.rise({ kind: "version", key: `d${d.id}`, from: "A newer version arrived", title: d.title, label: "Read it", go: () => showDoc(d.id, true, false, over != null && overDesk() && (state.deskBehind ?? state.deskId) === over) }));
     }
-    else if (state.view === "inbox") showInbox(false);
+    else listAgain();
   
   }
 
@@ -634,18 +634,17 @@
       await refreshTree();
       deskDocs();
       if (state.doc && state.doc.id === j.id) { if (turn === opening) showInbox(true); }
-      else if (state.view === "inbox") showInbox(false);
+      else listAgain();
     });
     // A delete that was taken back, in every tab and the window: the row is
     // where it was, and so is its place in the queue if it never got read.
     es.addEventListener("restored", async ev => {
       const j = parse(ev); if (!j) return;
       if (j.waiting != null) state.waiting = j.waiting;
-      if (j.id != null) wash([j.id]);
       await refreshTree(j.doc && j.doc.project_id);
       deskDocs();
       holdQueue();
-      if (state.view === "inbox") showInbox(false);
+      listAgain();
     });
     // The library is gone, from this tab or another: every page starts over.
     es.addEventListener("reset", () => panelMod().then(m => m.afterReset(), () => location.replace("/")));

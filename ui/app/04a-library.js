@@ -1,0 +1,65 @@
+  // ---------- 2.0: the list of documents ----------
+  /* ui/app/04a-library.js: a part of app.js. The page's side of the list of
+   * documents (ui/library.js): its two routes, and what the screen is handed.
+   * The Inbox (`/inbox`) and the Library (`/library`) are that one screen,
+   * opened on what waits or on everything. The screen is the first on the
+   * kit; this is all of it that first paint carries. */
+  /* Projects hidden from the Inbox (2.0; 1.x hid a project's row in the
+   * sidebar). A view, per reader, kept as the folds are: the project keeps
+   * every document, in search, at its own URL and in the Library's project
+   * filter, where choosing it shows it again. What changes is that its
+   * documents leave the lists, until something new lands in it: an agent's
+   * next document is never hidden by a choice made before it was written. */
+  const away = saved("snyvi.away");
+  function hideProject(pid, hide) {
+    const k = String(pid);
+    if (hide === away.has(k)) return;
+    if (hide) away.add(k); else away.delete(k);
+    save("snyvi.away", away);
+    if (libOn && state.view === libOn) libMod.hidden(pid, hide);
+  }
+  async function listOn(mode, push) {
+    try { libMod = await chunk("library"); }
+    catch (e) { toast("Could not open that page", { sub: e }); return; }
+    if (state.view !== mode) return;
+    docEl.replaceChildren();
+    if (push) { swapIn(); main.scrollTo({ top: 0, behavior: "instant" }); }
+    afterRender();
+    libOn = mode;
+    // A desk's "Documents" row comes here for that desk's only (read once).
+    let desk = 0; try { desk = +sessionStorage.getItem("snyvi.inbox.desk") || 0; sessionStorage.removeItem("snyvi.inbox.desk"); } catch {}
+    await libMod.show({ mode, recent: !!state.recent, desk, host: docEl, main, side: tocEl, rail, here: () => state.view === mode, waiting: waitingRow, rel, plural, kindTag, fetchDoc, toast,
+      // A project's folder and the reader's home, so two of one name are told apart.
+      root: id => state.tree.find(p => p.id === id)?.root || "", home: () => state.desks?.home || "",
+      openDoc: id => showDoc(id, true), next: openNext, clear: clearQueue, start: () => showStart(true), pin,
+      renameProject: async (id, name) => {
+        if (!(await post(`/api/projects/${id}/rename`, { name }))?.ok) return false;
+        await applyRename("project", id);
+        return true;
+      },
+      away: () => away, hide: hideProject, menu: (el, byKey) => { const r = el.getBoundingClientRect(); act("open", el, r.left, r.bottom + 4, byKey); },
+      gone: () => gone, remove: (d, place, byKey) => deleteDoc(d, null, byKey, place),
+      removed: async () => (capability ? await deskApi("/api/removed") : await (await fetch("/api/removed")).json()).items.filter(r => r.kind !== "note" && r.kind !== "panel"),
+      restore: async r => {
+        if (r.kind === "desk") { await deskApi(r.restore, {}); await loadDesks(); return true; }
+        return !!(await post(r.restore, r.kind === "aside" || r.kind === "lately" ? { ids: [Number(r.id)] } : null))?.ok;
+      } });
+  }
+  async function showLibrary(push = true) {
+    if (push) leave();
+    offDesk();
+    state.view = "library"; state.doc = null; state.previous = null; state.comparing = null; state.browseRoot = null;
+    document.title = "Library · snyvi";
+    if (push) history.pushState({ library: true }, "", "/library");
+    await listOn("library", push);
+  }
+  /** Called wherever the page marks where it is (02a-nav.js): the list lets
+   *  go of its rows and its preview once the Stage shows something else, and
+   *  while it is up it is drawn again, for an Undo offered, taken or over. */
+  function libLeft() {
+    if (!libOn) return;
+    if (state.view !== libOn) { libOn = ""; libMod.hide(); } else libMod.again();
+  }
+  /** A document came, was read or was put away while the list is on the
+   *  Stage: it is asked for again. */
+  function listAgain() { if (libOn && state.view === libOn) libMod.refresh(); else if (state.view === "inbox") showInbox(false); }

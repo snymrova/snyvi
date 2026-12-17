@@ -31,44 +31,12 @@
     clearTimeout(holdTimer);
     holdTimer = setTimeout(async () => {
       const q = await getJson(`/api/queue?limit=${QUEUE_HELD}`);
-      if (Array.isArray(q)) { state.queue = q; renderTree(); markActive(); if (state.view === "inbox") showInbox(false); }
+      if (Array.isArray(q)) { state.queue = q; renderTree(); markActive(); listAgain(); }
     }, 150);
   }
 
-  /* ---------- what moved, and when ----------
-   * The sidebar is rebuilt from state whenever the library moves, so a row
-   * has no life of its own to animate: an arrival is a row that was not there
-   * a render ago. It is kept here for as long as its wash lasts, with the
-   * moment it came, and a row that is rebuilt mid-wash starts its animation
-   * at a negative delay -- where the last one was -- rather than from the
-   * top. So an arrival washes once, whatever the tree does underneath.
-   * LEAVE_MS is how long a removed row's ghost takes to close. */
-  const WASH_MS = 700, LEAVE_MS = 140;
-  const washes = new Map();   // id -> when it arrived, or came back
-  let sweep = 0;
-  /** A style that starts this row's animation where the last render left it. */
-  function moment(id) {
-    const t = washes.get(id);
-    if (t == null) return "";
-    return ` style="animation-delay:-${Date.now() - t}ms"`;
-  }
-  const washCls = id => (washes.has(id) ? " wash" : "");
-  /** Mark rows to be washed, once, on the next render. */
-  function wash(ids) {
-    const now = Date.now();
-    for (const id of ids) washes.set(id, now);
-    schedule();
-  }
-  /** A re-render when the next wash is over, to draw what state says and
-   *  nothing more -- the render drops what has finished -- and then the one
-   *  after, the earliest first. */
-  function schedule() {
-    clearTimeout(sweep);
-    const now = Date.now();
-    const due = [...washes.values()].map(t => WASH_MS - (now - t));
-    if (!due.length) return;
-    sweep = setTimeout(() => { renderTree(); markActive(); schedule(); }, Math.max(0, Math.min(...due)) + 40);
-  }
+  /** How long a removed row's Undo takes to close once its offer is over. */
+  const LEAVE_MS = 140;
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
   /** Recent's count in the sidebar and the bar above the document, both
@@ -114,14 +82,8 @@
   }
   function renderQueue() {
     queueIds = new Set(state.queue.map(d => d.id));
-    // What has finished washing is dropped here, at the render, and not only
-    // at the sweep: a sweep is put off by every arrival, and a row that had
-    // washed was otherwise drawn again, washing, until one ran.
-    const now = Date.now();
-    for (const [id, t] of washes) if (now - t >= WASH_MS) washes.delete(id);
     const n = state.waiting, head = state.queue[0];
-    badge('[data-pop="inbox"]', n);
-    drawInbox(n);
+    badge("#rail-inbox", n);
     // The last one waiting was read: the one moment snyvi shows love, on the
     // mark, for as long as a face's moment lasts (§2.2).
     if (!n && waitedWas && !quiet()) { root.dataset.cleared = "1"; setTimeout(() => delete root.dataset.cleared, 2400); }
@@ -251,7 +213,7 @@
     state.queue = []; state.waiting = 0; qbBatch = null;
     unmarkRows(null);
     renderTree(); markActive();
-    if (state.view === "inbox") showInbox(false);
+    listAgain();
     // The rows come back on the daemon's "restored", in every tab.
     let endGhost = () => {};
     const undo = async () => {
@@ -283,7 +245,7 @@
     if (waiting != null) state.waiting = waiting;
     if (!known) return;
     renderTree(); markActive();
-    if (state.view === "inbox") showInbox(false);
+    listAgain();
     holdQueue();
   }
 
@@ -292,13 +254,7 @@
     if (rt) {
       e.preventDefault(); e.stopPropagation();
       const w = rt.dataset.retry;
-      if (w === "dir") browseMod?.fill(browseCtx(), rt.closest(".b-tree")); else if (w === "inbox") showInbox(false); else if (w === "home") showHome(false); else if (w === "tree") refreshTree(); else if (w === "desks") loadDesks();
-      return;
-    }
-    // The Inbox page's ghost answers as the sidebar's does (treesEl's click).
-    if (e.target.closest("#doc [data-undoc]")) {
-      e.preventDefault();
-      if (gone && Date.now() - gone.made > 350) undoGone(gone);
+      if (w === "dir") browseMod?.fill(browseCtx(), rt.closest(".b-tree")); else if (w === "inbox") listAgain(); else if (w === "home") showHome(false); else if (w === "tree") refreshTree(); else if (w === "desks") loadDesks();
       return;
     }
     const b = e.target.closest("[data-q]");
@@ -312,243 +268,20 @@
     else if (b.dataset.q === "shut") { qbShut = arrivals; qbBatch = null; renderQueue(); }
   });
 
-  /* ---------- the Inbox: one list ----------
-   * The Inbox is every document in one list, newest first, each row saying
-   * its project under its title (#206; mockups 6e193a899f). It was a tree of
-   * projects, and a document was two clicks under its project -- after a
-   * project row that said only when it last heard. Live data had 60
-   * documents from 11 projects in 28 hours, in 43 runs, so the list names
-   * the project on every row rather than once above a run.
-   *
-   * What it shows is the reader's: what waits or everything, and one project
-   * or all of them (`see`, 02-tree.js), with a find box over the list that
-   * narrows it by title and project as they type. Ctrl K is still the search
-   * inside documents; the find box hands its words there when they find
-   * nothing here. One row a title in a project: a file sent again is one row
-   * already (`head_docs`), and two documents with one title in one project
-   * are the same thing to a reader -- the older is on the All page. */
-  const LIST_HELD = 100;   // what the page holds and the find box looks through
-  let listOff = false;
-  /** The newest documents, from the daemon, for the list and the find box. */
-  async function refreshList() {
-    const j = await getJson(`/api/inbox?limit=${LIST_HELD}`);
-    listOff = !Array.isArray(j) && !state.list;
-    if (Array.isArray(j)) state.list = j;
-  }
-  /** A document the stream says is in, put in the list where it belongs: a
-   *  save in place, a draft, an arrival -- one row a file, the newest. */
-  // A board's section is not the Inbox's (1.62, V5): its read leaves them
-  // out (store.rs `inbox`), and so does an arrival.
-  function listPut(d) {
-    if (!state.list || !d || d.origin === "board") return;
-    const same = x => x.id === d.id || (!!d.source_path && x.project_id === d.project_id && x.source_path === d.source_path);
-    state.list = [d, ...state.list.filter(x => !same(x))].sort((a, b) => b.received_at - a.received_at);
-  }
-  /** The project `see` names, while there is one. */
-  const seenProj = () => see.proj && state.tree.find(p => String(p.id) === see.proj);
-  /** Where the rows come from, before the find box: what waits, the one
-   *  project's own (fetched as the tree's were), or the newest of all. Null
-   *  while they are on their way. */
-  function listSource() {
-    const p = seenProj();
-    if (see.wait) return p ? state.queue.filter(d => String(d.project_id) === see.proj) : state.queue;
-    if (!p) return state.list && state.list.filter(d => !away.has(String(d.project_id)));
-    const wfs = state.sub.get(see.proj);
-    // A fill that failed once is not asked again by a draw: its list is empty.
-    if (!wfs) { fillProject(see.proj); return filling.has(see.proj) ? null : []; }
-    return wfs.flatMap(w => w.docs).map(d => ({ ...d, project_id: p.id, project: p.name })).sort((a, b) => b.received_at - a.received_at);
-  }
-  function listRows() {
-    let ds = listSource();
-    if (!ds) return null;
-    const q = see.q.trim().toLowerCase();
-    if (q) ds = ds.filter(d => String(d.title).toLowerCase().includes(q) || String(d.project || "").toLowerCase().includes(q));
-    const seen = new Set();
-    ds = ds.filter(d => { const k = `${d.project_id}\n${d.title}`; return !seen.has(k) && seen.add(k); });
-    // Under the reader's pointer the rows keep the order they had and take
-    // no newcomer: an arrival moved every row down one while the reader
-    // reached for one, and the click landed on its neighbour (audit
-    // 67d008cb6f). The rest come in when the pointer leaves (`sideEl`).
-    if (frozen && frozen.size && sideEl.matches(":hover")) ds = ds.filter(d => frozen.has(d.id)).sort((a, b) => frozen.get(a.id) - frozen.get(b.id));
-    return ds;
-  }
-  let frozen = null;
-  const sideEl = $("#side");
-  /** The rows' order, held while the pointer is over the sidebar: taken
-   *  when it comes in, and again after the reader changes what the list
-   *  shows -- their click is what moved it, and the next arrival must not. */
-  const freeze = () => { frozen = sideEl.matches(":hover") ? new Map((listSource() || []).map((d, i) => [d.id, i])) : null; };
-  sideEl.addEventListener("pointerenter", () => freeze());
-  sideEl.addEventListener("pointerleave", () => { frozen = null; drawnTree = null; renderTree(); markActive(); });
-  /** A change of what the list shows: the reader's, so kept, and the
-   *  pointer's hold on the old order let go -- it is their click that moved it. */
-  function seeInbox(ch) {
-    Object.assign(see, ch);
-    if (see.proj && !liftedCaps.has(see.proj)) { liftedCaps.add(see.proj); if (state.sub.has(see.proj)) fillProject(see.proj, true); }
-    store.set("snyvi.see", see.proj); store.set("snyvi.seeWait", see.wait ? "1" : "");
-    freeze();
-    renderTree(); markActive();
-  }
-  /** The find box's words, as a search inside every document (Ctrl K). */
-  function searchFor(q) {
-    openPalette();
-    const i = $("#palette-input");
-    i.value = q; i.dispatchEvent(new Event("input"));
-  }
-
-  let drawnTree = null, drawnInbox = null, drawnTok = null, recutDone = true;
-  const treeTouched = new MutationObserver(() => { drawnTree = null; });
-  treeTouched.observe(treeEl, { childList: true, subtree: true });
-  /** How many rows the list shows: a fixed CAP_MAX, so a tall window does
-   *  not turn the sidebar into one long list (the reader's ask, 1.58: the
-   *  rest is one click away in All documents). Fewer when they do not fit
-   *  between what stands above it (the head and the find box) and what must
-   *  stay on screen below it (every section after the Inbox, down to the
-   *  last one's head), less the foot row; measured, because each of those
-   *  changes it; never fewer than three. A row is two lines, 40 px (app.css
-   *  .t-doc a). */
-  const ROW_H = 40, FOOT_H = 26, MIN_CAP = 3, CAP_MAX = 8;
-  function inboxCap() {
-    const room = treesEl.clientHeight;
-    if (!room || root.dataset.side === "0" || folded.has("inbox")) return CAP_MAX;
-    const after = layout.left.slice(layout.left.indexOf("inbox") + 1).filter(id => !offLeft(id));
-    const fh = after.map(id => LEFT_NODES[id][0].querySelector(".sec-head")).filter(Boolean).pop();
-    const port = treesEl.getBoundingClientRect(), at = treeEl.getBoundingClientRect();
-    const above = at.top - port.top + treesEl.scrollTop;
-    const below = fh ? fh.getBoundingClientRect().bottom - at.bottom : 0;
-    return Math.min(CAP_MAX, Math.max(MIN_CAP, Math.floor((room - above - below - 8 - FOOT_H) / ROW_H)));
-  }
-  /* The head and the find box are made once and written into, so a count
-   * changing never takes the field out from under a reader typing in it. */
-  inboxRowEl.innerHTML = `<div class="ib-head"></div><label class="ib-find">${icon("find", 14)}<span class="ib-tok"></span><input type="search" placeholder="Find a document" aria-label="Find a document in the Inbox" spellcheck="false" autocomplete="off"></label>`;
-  const ibHead = inboxRowEl.firstElementChild, ibTok = inboxRowEl.querySelector(".ib-tok"), ibIn = inboxRowEl.querySelector("input");
-  ibIn.addEventListener("input", () => { see.q = ibIn.value; renderTree(); markActive(); });
-  ibIn.addEventListener("keydown", e => {
-    const first = () => treeEl.querySelector("a[data-id]");
-    if (e.key === "Escape" && ibIn.value) { e.preventDefault(); e.stopPropagation(); ibIn.value = see.q = ""; renderTree(); markActive(); }
-    else if (e.key === "Enter" && first()) { e.preventDefault(); first().click(); }
-    else if (e.key === "ArrowDown" && first()) { e.preventDefault(); first().focus(); }
-  });
-  /** The Inbox's head: how many wait, in the accent; the filter, lit while
-   *  it holds anything back; and All, the whole library on its own page.
-   *  And in the find box, what the filter holds the list to, each with its
-   *  ✕. Written only when it changed, as every section is. */
-  function drawInbox(waiting = state.waiting) {
-    const total = state.tree.reduce((k, p) => k + p.docs, 0), p = seenProj(), on = !!p || see.wait;
-    const all = `<a class="sec-all" href="/inbox" data-nav="inbox" data-tip="All documents" data-tip-sub="${plural(total, "document")} · what waits, then every project, newest first">All</a>`;
-    const ibf = `<button type="button" class="ib-f${on ? " on" : ""}" data-ibf data-tip="Show" data-tip-sub="what waits or everything · one project or all" aria-label="Filter the Inbox">${glyph("funnel", 14)}</button>`;
-    const inbox = secHead("inbox", "Inbox", { count: waiting || "", tone: "accent", countTip: waiting ? `${waiting} waiting to be read` : "", acts: ibf, end: all });
-    if (inbox !== drawnInbox) ibHead.innerHTML = drawnInbox = inbox;
-    const x = (k, say) => `<button type="button" data-unsee="${k}" aria-label="${say}">${glyph("x", 10)}</button>`;
-    const tok = (see.wait ? `<span class="tok">Waiting${x("wait", "Show everything")}</span>` : "") +
-      (p ? `<span class="tok" data-only="${p.id}"><span class="nm">${esc(p.name)}</span>${x("proj", "Show every project")}</span>` : "");
-    if (tok !== drawnTok) { ibTok.innerHTML = drawnTok = tok; ibIn.placeholder = on ? "Find in these" : "Find a document"; }
-  }
-  /** The row under the list: the way to the rest of what it shows, when
-   *  there is more than fits or the find box found nothing here -- and the
-   *  projects taken out of it, one click from coming back. It is always
-   *  there, at one height, so nothing under it moves when what it says
-   *  changes; a project just hidden holds its Undo in it. */
-  function listFoot(more, none) {
-    if (awayJust) {
-      const p = state.tree.find(x => String(x.id) === awayJust);
-      return `<div class="t-back" role="status" style="--undo-left:${awayClock?.left() ?? 1}"><span class="nm">${esc(p ? p.name : "Project")} hidden</span><button type="button" class="t-undo" data-back="${awayJust}">Undo</button></div>`;
-    }
-    const q = see.q.trim(), p = seenProj(), put = state.tree.filter(x => away.has(String(x.id))).length;
-    const go = q && (none || more) ? `<button type="button" class="t-all" data-findall="${esc(q)}">Search inside for “${esc(q)}”</button>`
-      : !more ? ""
-      : p ? `<button type="button" class="t-all" data-findall="p:${esc(p.name)} ">All in ${esc(p.name)}</button>`
-      : `<a class="t-all" href="${see.wait ? "/inbox?recent" : "/inbox"}" data-nav="inbox">${see.wait ? "All waiting" : "All documents"}</a>`;
-    return `<div class="t-foot">${go}${put && !p ? `<button type="button" class="t-away" data-back="">${plural(put, "project")} hidden · Show</button>` : ""}</div>`;
-  }
+  /* ---------- the Nav and the library ----------
+   * Until 2.0 the sidebar held a list of documents here, with a find box and
+   * a filter over it: a second list of what the Inbox lists. The list of
+   * documents is one screen now (ui/library.js), and the Nav only says how
+   * many wait. What is left here is what the page holds of the library:
+   * the projects, and the sessions of the ones a document was opened in,
+   * which `[` and `]` step through. `renderTree` keeps its name: it is the
+   * call that says "the library moved, draw what shows it". */
   function renderTree() {
     // One more draw, for bench/ui.mjs to count; nothing when it is not watching.
     window.__perf && window.__perf.renders++;
-    pageGhost();
-    // A read of the page's layout that follows a write lays the sidebar out
-    // again on the spot, so a draw reads first: the title width, then the
-    // room the list has once the sections above it stand. The title width is
-    // measured rather than assumed, because the gutter resizes the sidebar,
-    // and once per draw rather than once per row.
-    if (fitCtx && treeEl.clientWidth) {
-      // At a document row's size, a Sub-row's (app.css .t-doc a), not the tree's.
-      const cs = getComputedStyle(treeEl);
-      const f = `550 ${cs.getPropertyValue("--fs-small").trim() || "12px"} ${cs.fontFamily}`;
-      if (f !== fitFont) fitCtx.font = fitFont = f;
-      titleRoom = roomIn(treeEl.clientWidth);
-    }
     renderQueue();
     renderDesks();
-    const cap = capSeen = inboxCap();
-    let h = treeOff || listOff ? noReach("tree") : "";
-    const rows = treeOff || listOff ? [] : listRows();
-    if (!state.tree.length && rows && !rows.length && !see.q) {
-      h += state.browse.length ? "" : `<div class="t-empty">What your agents write lands here, newest first.</div>`;
-    } else if (!rows) {
-      // On its way: the rows' room, held, so Desks does not move when they land.
-      h += `<ul class="t-list">${`<li class="t-wait"><span class="sk-bar" style="width:62%"></span></li>`.repeat(cap)}</ul>` + listFoot(false, false);
-    } else {
-      // A removed row's ghost stands where the row was, at its height, and
-      // the list under it gives up a row so nothing below moves (`gone`).
-      const g = gone && gone.where === "list" && !rows.some(d => d.id === gone.id) ? gone : null;
-      const shown = rows.slice(0, g ? cap - 1 : cap), lis = shown.map(docRow);
-      if (g) lis.splice(Math.min(g.at, lis.length), 0, ghostRow(g.h));
-      const none = !lis.length ? `<li class="t-none">${see.q.trim() ? `No title here has “${esc(see.q.trim())}”` : see.wait ? "Nothing waiting" : "Nothing here yet"}</li>` : "";
-      // Narrowed by the reader -- a filter, the find box -- the list keeps
-      // the room it had, so what is under it stays where it was.
-      const hold = see.proj || see.wait || see.q.trim() ? ` style="min-height:${cap * ROW_H}px"` : "";
-      h += `<ul class="t-list"${hold}>${lis.join("") || none}</ul>` + listFoot(rows.length > shown.length, !rows.length);
-    }
-    // The same rows as last time are left alone: the string says what is on
-    // screen, and anything else that touches the rows clears `drawnTree`.
-    if (h !== drawnTree) {
-      // A keyboard on a ghost's Undo, or on a row, stays on it through the redraw.
-      const a = document.activeElement, onUndo = a?.matches(".t-gone .t-undo"), onRow = treeEl.contains(a) && a.dataset.id;
-      treeEl.innerHTML = h;
-      if (onUndo) toUndo();
-      else if (onRow) treeEl.querySelector(`a[data-id="${CSS.escape(onRow)}"]`)?.focus({ preventScroll: true });
-      drawnTree = h;
-      treeTouched.takeRecords();
-    }
-    // Any write above may have moved the column -- the rows, or a queue or a
-    // desk list that brought the scrollbar in -- so the recut is armed. It
-    // runs only if the width it was cut for is not the width there is.
-    if (!recut) recutDone = false;
   }
-
-  /* The scrollbar exists only once the rows do, and takes width from the
-   * column the titles were just cut to -- so a tree that overflows was cut
-   * against a width that stopped being true as it was drawn. Once more, when
-   * the browser says the column changed, and from what it says: asking the
-   * page for its width right after the write would lay it out on the spot.
-   * Once per draw of the rows, as before, so two widths that each cause the
-   * other cannot trade places all day. #tree has no padding, so the box the
-   * observer reports is the width the titles are cut to. */
-  try {
-    new ResizeObserver(es => {
-      const w = Math.round(es[es.length - 1].contentRect.width);
-      if (recutDone || !fitCtx || !w || roomIn(w) === titleRoom) return;
-      recutDone = recut = true;
-      try { renderTree(); markActive(); } finally { recut = false; }
-    }).observe(treeEl);
-  } catch {}
-
-  /* The first draw can land before Inter has, and a fallback font measures
-   * narrower -- titles are then cut to a width the real font overflows, and
-   * the row ends in two ellipses. Measure again once it is here. */
-  try {
-    document.fonts.ready.then(() => { fitFont = ""; renderTree(); markActive(); });
-  } catch {}
-
-  /* The cap follows the room: the window's height, a desk made or closed.
-   * Only a change in the cap draws the list, and what changes then is how
-   * many rows it shows -- Desks stays where it was, which is the point. */
-  try {
-    let queued = false;
-    const recap = () => { queued = false; if (capSeen != null && inboxCap() !== capSeen) { renderTree(); markActive(); } };
-    const watch = new ResizeObserver(() => { if (!queued) { queued = true; requestAnimationFrame(recap); } });
-    for (const el of [treesEl, inboxRowEl, $("#desk-nav")]) watch.observe(el);
-  } catch {}
 
   /** What one project holds, fetched the first time it is expanded and kept
    *  until the library moves under it. */
@@ -614,7 +347,6 @@
    *  fetch it was, for a daemon that sends no rows or a cap the reader
    *  lifted. An arrival still fetches: it moves rows between versions. */
   function patchTree(j) {
-    listPut(j.doc);
     const p = j.project, rows = j.rows;
     if (!p || !Array.isArray(rows)) return false;
     const pid = String(p.id), had = state.sub.get(pid);
@@ -641,7 +373,7 @@
    *  project, which is what an arrival needs — nothing else in the library
    *  moved.  */
   async function refreshTree(only) {
-    const [j] = await Promise.all([getJson("/api/tree"), refreshList()]);
+    const j = await getJson("/api/tree");
     treeOff = !Array.isArray(j);
     if (!treeOff) state.tree = j;
     const pids = only != null ? [String(only)] : [...state.sub.keys()];
@@ -651,18 +383,6 @@
   }
 
   treesEl.addEventListener("click", async e => {
-    // The Inbox's own: a filter's ✕ in the find box, a project's name on a
-    // row (the list shows that project alone), the filter's menu, and the
-    // find box's words handed to the search inside documents. The ✕ and the
-    // name are inside the row's link and the box's label: not a click on them.
-    const un = e.target.closest("[data-unsee]");
-    if (un) { e.preventDefault(); e.stopPropagation(); seeInbox(un.dataset.unsee === "wait" ? { wait: false } : { proj: "" }); return; }
-    const only = e.target.closest("[data-only]");
-    if (only) { e.preventDefault(); e.stopPropagation(); if (!only.closest(".ib-tok")) seeInbox({ proj: only.dataset.only }); return; }
-    const ibf = e.target.closest("[data-ibf]");
-    if (ibf) { e.preventDefault(); e.stopPropagation(); askWhere(ibf, e.detail === 0); return; }
-    const fa = e.target.closest("[data-findall]");
-    if (fa) { e.preventDefault(); searchFor(fa.dataset.findall); return; }
     const fold = e.target.closest("[data-fold]");
     if (fold) { e.preventDefault(); toggleFold(fold.dataset.fold); return; }
     // The organization's name (1.77): its list, under it (menu.js).
@@ -680,22 +400,6 @@
       if (f) act("make", f); else askWhere(nd, e.detail === 0);
       return;
     }
-    const dx = e.target.closest("[data-deldoc]");
-    if (dx) {
-      // Inside the document's link: a click on the ✕ is not a click on the row.
-      e.preventDefault(); e.stopPropagation();
-      const id = dx.dataset.deldoc, a = dx.closest("a");
-      const d = state.queue.find(x => x.id === id) || (state.list || []).find(x => x.id === id) || { id, title: a.querySelector(".title").textContent, project_id: +a.querySelector("[data-only]")?.dataset.only || null };
-      deleteDoc(d, dx, !e.detail);
-      return;
-    }
-    if (e.target.closest("[data-undoc]")) {
-      e.preventDefault(); e.stopPropagation();
-      // Not in the first moments: the Undo is drawn where the ✕ was, and the
-      // second click of a quick double-click is not a change of mind.
-      if (gone && Date.now() - gone.made > 350) undoGone(gone);
-      return;
-    }
     const df = e.target.closest("[data-deskdir]");
     if (df) { e.preventDefault(); e.stopPropagation(); deskDir(+df.dataset.deskdir); return; }
     const dd = e.target.closest("[data-dropdesk]");
@@ -703,12 +407,6 @@
       // Inside the desk's link: a click on the ✕ is not a click on the desk.
       e.preventDefault(); e.stopPropagation();
       act("drop", dd);
-      return;
-    }
-    const bk = e.target.closest("[data-back]");
-    if (bk) {
-      e.preventDefault(); e.stopPropagation();
-      bringBack(bk.dataset.back);
       return;
     }
     const r = e.target.closest("[data-rename]");
@@ -730,16 +428,15 @@
     if (shown) await refreshDoc(state.doc.id);
   }
 
-  /** Flat list of doc ids in sidebar order, for j/k. Read off the rows rather
-   *  than out of the model, now that the model holds only what a reader has
-   *  expanded: "next document" is the next one they can see. */
+  /** What j and k step through: the rows of the list the reader last had on
+   *  the Stage (ui/library.js keeps them), so "next" is the next one they
+   *  saw there. A document that is not among them steps through its
+   *  project's, as the page holds them. */
   const order = () => {
-    const drawn = [...treeEl.querySelectorAll("a[data-id]")].map(a => a.dataset.id);
-    // The document on screen is in a folded project, so its row is not drawn:
-    // j and k step through that project's documents as the page holds them.
-    if (!state.doc || drawn.includes(state.doc.id)) return drawn;
+    const ids = libMod?.ids() || [];
+    if (!state.doc || ids.includes(state.doc.id)) return ids;
     const wfs = state.sub.get(String(state.doc.project_id));
-    return wfs ? wfs.flatMap(w => w.docs.map(d => d.id)) : drawn;
+    return wfs ? wfs.flatMap(w => w.docs.map(d => d.id)) : ids;
   };
   /** What `[` and `]` step through: the versions of the document on screen,
    *  newest first -- the same list the rail's Versions box shows, held whole

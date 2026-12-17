@@ -138,9 +138,7 @@
    *  id and does the same four writes. */
   function markPending(id) {
     if (state.deskBehind != null) { markActive(); return; }   // the desk keeps its mark
-    for (const a of treesEl.querySelectorAll("a.active, .t-inbox.active")) { a.classList.remove("active"); a.removeAttribute("aria-current"); }
-    const on = treeEl.querySelector(`a[data-id="${id}"]`);
-    if (on) { on.classList.add("active"); on.setAttribute("aria-current", "page"); }
+    for (const a of treesEl.querySelectorAll("a.active")) { a.classList.remove("active"); a.removeAttribute("aria-current"); }
   }
 
   /** Which open the page is showing. A reader who clicks a second row while the
@@ -173,6 +171,10 @@
       try { j = await fetchDoc(id); } catch (e) { if (turn === opening) { state.opening = null; toast("Could not open document", { sub: e }); } return; }
       if (turn !== opening) return;
       state.opening = null;
+      // The reader left while it came -- the list, Today, a desk: the late
+      // answer is not put over the page they went to (2.0, found by
+      // bench/open.mjs, which leaves a document for the list at once).
+      if (state.view !== "doc") return;
     }
     if (push) leave();
     behindDesk(id, over);
@@ -261,61 +263,34 @@
     landLine: n => { history.replaceState(history.state, "", `${location.pathname}#L${n}`); jumpToHash(); } }), e => { pathsLoading = null; throw e; }));
   addEventListener("keydown", e => { if (e.key === "Control" && capability && !pathsLoading) pathsUse().catch(() => {}); });
 
-  /** The Inbox's page: what waits, then the rest, newest first. As Recent
-   *  (`/inbox?recent`, the row under the Inbox's head) it is the same page
-   *  under that name. A redraw in place keeps whichever it is. */
+  /** The Inbox: the list of documents (04a-library.js), opened on what
+   *  waits. As Recent (`/inbox?recent`) it opens on everything. Asked for
+   *  again in place, the list on screen reads its rows again. */
   async function showInbox(push = true, recent = push ? false : !!state.recent) {
+    if (!push && libOn === "inbox" && state.view === "inbox") return libMod.refresh();
     if (push) leave();
     offDesk();
     state.recent = recent;
     state.view = "inbox"; state.doc = null; state.previous = null; state.browseRoot = null;
-    const hm = homeUse().catch(() => null);
-    let items = boot.inbox;
-    if (!items || push) {
-      const r = await fetch("/api/inbox?limit=60").catch(() => null);
-      items = r?.ok ? await r.json().catch(() => null) : null;
-    }
+    const items = boot.inbox;
     boot.inbox = null; boot.agents = null;
-    // Nothing to read, and no desk yet: the page at `/` is Welcome -- which
-    // project first. The Inbox asked for by name -- a click, or `/inbox`
-    // drawn again by a refresh -- is the Inbox's own empty state, as is a
-    // window that has desks and no documents yet. Nothing *said* is not
-    // nothing there: that is its own line, never Welcome.
-    let welcomeHtml = items ? null : `<div class="inbox-head"><h1>Inbox</h1>${noReach("inbox")}</div>`;
-    if (items && !items.length && !push && location.pathname === "/") {
-      if (capability && !state.desks) await loadDesks();
-      if (!capability || !(state.desks && state.desks.desks.length)) welcomeHtml = await welcomePage();
-    }
     document.title = "snyvi";
     if (push) history.pushState({ inbox: true }, "", recent ? "/inbox?recent" : "/inbox");
-    const m = welcomeHtml == null && await hm;
-    if (state.view !== "inbox") return;
-    if (welcomeHtml == null && !m) { homeLoading = null; welcomeHtml = `<div class="inbox-head"><h1>Inbox</h1>${noReach("inbox")}</div>`; }
-    docEl.innerHTML = welcomeHtml != null ? welcomeHtml : inboxHtml(items, m);
-    // Opened, it starts at its head, wherever the page before it was scrolled;
-    // drawn again in place, it stays where the reader is.
-    if (push) { swapIn(); main.scrollTo({ top: 0, behavior: "instant" }); }
-    afterRender();
-    if (items?.length) removedLine(push);
-    // The inbox lists every waiting row, and the page opened with the newest
-    // few: the rest come after the page is on screen, not before the sidebar is.
-    if (items && state.waiting > state.queue.length) {
-      try {
-        const q = await (await fetch("/api/queue")).json();
-        // In place, where the reader may have scrolled: WebKitGTK would put them back at the top.
-        if (Array.isArray(q) && state.view === "inbox" && homeMod) { state.queue = q; const y = main.scrollTop; docEl.innerHTML = inboxHtml(items, homeMod); if (main.scrollTop !== y) main.scrollTo({ top: y, behavior: "instant" }); renderTree(); markActive(); }
-      } catch {}
+    // Nothing to read, and no desk yet: the page at `/` is Welcome -- which
+    // project first. The Inbox asked for by name -- a click, or `/inbox`
+    // drawn again by a refresh -- is the list's own empty state, as is a
+    // window that has desks and no documents yet.
+    if (items && !items.length && !push && location.pathname === "/") {
+      if (capability && !state.desks) await loadDesks();
+      if (!capability || !(state.desks && state.desks.desks.length)) {
+        const w = await welcomePage();
+        if (state.view !== "inbox") return;
+        if (w) { docEl.innerHTML = w; afterRender(); return; }
+      }
     }
+    await listOn("inbox", push);
   }
 
-  /** The Inbox's list is home.js's (`inboxHtml`), the chunk for the pages
-   *  that list, fetched alongside the list itself. */
-  const inboxHtml = (items, m) => m.inboxHtml(items, { state, esc, rel, plural, mascotHead, kindTag, waitingRow, noteKnown, recent: state.recent,
-    ghost: gone?.page && !items.some(x => x.id === gone.id) ? { ...gone.page, html: ghostRow(gone.page.h) } : null });
-
-  /* After the Undo has gone: "N removed · Show" at the foot of the Inbox,
-   * drawn by home.js (`removedLine`), the chunk for the pages that list. */
-  const homeUse = () => (homeLoading ||= chunk("home")).then(m => (homeMod = m));
   /** A friend's snyvi (docs/PEER.md): pairing, Send to…, a line, an agent's
    *  offer. All of it is peer.js, fetched on the first of those and never on
    *  a read; first paint has no room to spare, so only the wiring is here.
@@ -326,7 +301,6 @@
   const savedHere = (id, path) => { state.cache.delete(id); if (state.doc && state.doc.id === id) { state.doc.local_path = path; renderMeta(); } };
   const peerCtx = { esc, rel, dates, sayErr, toast, state, refreshDoc, saved: savedHere, peer: peerUse, home: () => showHome(true),
     showDoc: id => showDoc(id, true), rise: card => corner(m => m.rise(card)), openDesk: id => id && showDesk(id, true), friend: id => showFriend(id, true) };
-  const removedLine = fresh => homeUse().then(m => m.removedLine(fresh, { view: () => state.view, capability, deskApi, docEl, esc, rel, post, loadDesks, toast }), () => { homeLoading = null; });
 
   // ---------- connect an agent ----------
   /* The page the empty library is, and the page `?` reaches once it is not:
@@ -390,29 +364,8 @@
     main.scrollTo({ top: 0, behavior: "instant" });
     afterRender();
   }
-  /** Home, at `/`: the page the mark opens. Drawn by home.js, a chunk, from
-   *  one call; the Inbox is at `/inbox`. */
-  let homeMod = null, homeLoading = null;
-  async function showHome(push = true) {
-    if (push) leave();
-    offDesk();
-    state.view = "home"; state.doc = null; state.previous = null; state.comparing = null; state.browseRoot = null;
-    document.title = "snyvi";
-    if (push) history.pushState({ home: true }, "", "/");
-    // The sidebar now, from what the page came with: Home waits on its chunk
-    // and its numbers, and the tree is not Home's to hold up.
-    renderTree(); markActive();
-    try { await homeUse(); }
-    catch { homeLoading = null; if (state.view === "home") docEl.innerHTML = `<div class="inbox-head"><h1>Home</h1>${noReach("home")}</div>`; return; }
-    if (state.view !== "home") return;
-    if (push) main.scrollTo({ top: 0, behavior: "instant" });
-    await homeMod.show({ view: () => state.view, esc, who: whoIco, rel, relShort, plural, capability, deskApi, docEl, card: panelMod, updCtx, checkUpdates, peerCtx,
-      next: openNext, newDesk: b => askWhere(b, b.matches(":focus-visible")), corner: cornerUse, lately: LATELY_SHOWN, orgs: () => state.desks && state.desks.orgs || [] });
-    if (push) swapIn();
-    afterRender();
-  }
   /** Something Home shows moved: read it again, soon. */
-  const homeTick = e => { if (state.view === "home" && homeMod) homeMod.soonRefresh(e.type); else if (state.view === "friend") friendMod?.refresh(); };
+  const homeTick = e => { if (/^peer|^pairing/.test(e.type)) frMod?.refresh(); if (tdOn) tdMod.soon(); else if (state.view === "friend") friendMod?.refresh(); };
 
   // Welcome's question, and Connect wherever it is offered.
   docEl.addEventListener("click", async e => {
@@ -548,16 +501,7 @@
     if (state.doc) deleteDoc(state.doc, null, byKey);
   }
   /** A removal a key made leaves the hand on its Undo, as an aside's does. */
-  const toUndo = () => treesEl.querySelector(".t-gone .t-undo")?.focus({ preventScroll: true });
-
-  /** Where a document's row stands in the Inbox's list, as a place that
-   *  outlives the row: its place among the rows drawn, and its height, for
-   *  the ghost that stands there. Null when it is not drawn. */
-  function rowOf(id) {
-    const li = treeEl.querySelector(`a[data-id="${id}"]`)?.parentElement;
-    if (!li) return null;
-    return { where: "list", at: [...li.parentElement.children].indexOf(li), h: li.offsetHeight, doc: (state.list || []).find(x => x.id === id) };
-  }
+  const toUndo = () => docEl.querySelector(".lb-ghost button")?.focus({ preventScroll: true });
 
   /** The clock on an Undo, the same in both motion modes. It stops while a
    *  pointer or a focus rests on the offer (the element `sel` finds, wherever
@@ -598,23 +542,16 @@
    *  sidebar, which leaves the reader where they are unless that was it.
    *  The row turns into its ghost under the click, from what the page
    *  already holds, and the daemon is told after. */
-  async function deleteDoc(d, from = null, byKey = false) {
+  async function deleteDoc(d, from = null, byKey = false, lib = libOn && state.view === libOn ? libMod.placeOf(d.id) : null) {
     const here = !!state.doc && state.doc.id === d.id;
-    const place = rowOf(d.id);
-    if (place && place.doc) d = { ...place.doc, ...d, title: place.doc.title };
     // Only the newest offer stands: two rows both saying Undo cannot both mean
     // the last thing that happened.
     if (gone) { gone.clock.stop(); unoffer(gone.undo); gone = null; }
-    const g = { ...(place || { where: null }), id: d.id, d, here, waiting: waitingRow(d), drawn: false, made: Date.now() };
-    g.clock = undoClock("#tree .t-gone .t-ghost, #doc .t-gone .t-ghost", () => ghostSettle(g));
+    const g = { id: d.id, d, here, waiting: waitingRow(d), drawn: false, made: Date.now(), lib: lib && lib.at >= 0 ? lib : null };
+    // Its row is the list's ghost, or, with none on screen, the toast that offers it.
+    g.clock = undoClock("#doc .lb-ghost, #toasts .toast:has(.act)", () => ghostSettle(g));
     g.undo = () => undoGone(g);
-    // On the Inbox page its row there turns into the same ghost, at its place
-    // in its list and at its height; the list's redraws splice it back in.
-    const pr = state.view === "inbox" && docEl.querySelector(`.inbox a[data-id="${d.id}"]`)?.parentElement;
-    docEl.querySelector(".inbox > .t-gone")?.remove();
-    if (pr) { const ul = pr.parentElement; g.page = { sec: ul.classList.contains("waiting") ? "waiting" : "rest", at: [...ul.children].indexOf(pr), h: pr.offsetHeight }; pr.className = "t-gone"; }
     state.queue = state.queue.filter(x => x.id !== d.id);
-    if (state.list) state.list = state.list.filter(x => x.id !== d.id);
     state.waiting = Math.max(0, state.waiting - (g.waiting ? 1 : 0));
     for (const wfs of state.sub.values()) for (const w of wfs) {
       const n = w.docs.length;
@@ -627,7 +564,8 @@
     if (byKey) toUndo();
     const turn = opening;
     try {
-      const r = await fetch(`/api/docs/${d.id}/delete`, { method: "POST" });
+      // Kept, so an Undo pressed before the answer asks after it, not past it.
+      const r = await (g.req = fetch(`/api/docs/${d.id}/delete`, { method: "POST" }));
       if (!r.ok) throw new Error(`${r.status}`);
       // A file sent seven times went with its seven versions: the ghost says so.
       g.versions = (await r.json().catch(() => ({}))).versions || 1;
@@ -636,11 +574,11 @@
       await refreshTree(d.project_id);
       // Off the page it was on -- unless the Undo came first, or the reader
       // opened something else while the daemon was answering.
-      if (here && gone === g && turn === opening) { await showInbox(true); if (byKey) toUndo(); }
+      if (here && gone === g && !g.back && turn === opening) { await showInbox(true); if (byKey) toUndo(); }
       // No row to stand in -- the meta pane's button or Del, with the row not
       // drawn: the offer goes where the toast goes.
-      if (gone === g && !inView(g)) {
-        toast("Removed", { sub: d.title + (g.versions > 1 ? ` · ${g.versions} versions` : ""), action: { label: "Undo", run: g.undo } });
+      if (gone === g && !g.back && !inView(g)) {
+        await toast("Removed", { sub: d.title + (g.versions > 1 ? ` · ${g.versions} versions` : ""), action: { label: "Undo", run: g.undo } });
         g.clock.again();
         if (byKey) $("#toasts .act")?.focus({ preventScroll: true });
       }
@@ -661,6 +599,7 @@
     g.back = true; g.err = "";
     unoffer(g.undo);
     renderTree(); markActive();
+    await g.req?.catch(() => {});
     const r = await post(`/api/docs/${g.id}/undelete`);
     if (!r?.ok) {
       // The offer stands: the ghost says what happened, in its own row, and
@@ -678,54 +617,17 @@
       return;
     }
     try {
-      wash([g.id]);
       if (g.waiting) await refetchQueue();
       await refreshTree(g.d.project_id);
       // The "restored" event puts the row back in every other tab.
       if (g.here) showDoc(g.id);
       // Here, before the ghost goes, so the row is back in its place first.
-      else if (g.page && state.view === "inbox") await showInbox(false);
+      else listAgain();
     } finally {
       g.clock.stop();
       if (gone === g) gone = null;
-      // The row is the reader's to have back, under the pointer or not: the
-      // hold on the list's order (`freeze`) is for what arrives, not this.
-      freeze();
       renderTree(); markActive();
     }
-  }
-
-  /** Take a project out of the sidebar. Nothing is asked for and nothing is
-   *  sent: the library is not touched, so there is nothing to fail and nothing
-   *  to undo on the daemon's side. Whatever is on the page stays on it -- a
-   *  document whose project was just put away is still a document. */
-  function putAway(id) {
-    const key = String(id);
-    away.add(key); saveAway();
-    // The list was showing it alone: it shows every project again.
-    if (see.proj === key) { see.proj = ""; store.set("snyvi.see", ""); }
-    // Only the newest offer stands: two rows both saying Undo cannot both mean
-    // the last thing that happened.
-    awayClock?.stop();
-    awayJust = key;
-    const undo = () => bringBack(key), settle = () => { unoffer(undo); if (awayJust !== key) return; awayClock.stop(); awayJust = null; renderTree(); markActive(); };
-    offer(awayUndo = undo, settle);
-    // The same clock as every ghost: it waits while the hand is on the row.
-    awayClock = undoClock("#tree .t-back", settle);
-    freeze();
-    renderTree(); markActive();
-  }
-
-  /** Put a project back in the sidebar: one by id, or every one of them when
-   *  the row under the tree is the one clicked. */
-  function bringBack(id) {
-    awayClock?.stop();
-    unoffer(awayUndo);
-    awayJust = null;
-    if (id) away.delete(String(id)); else away.clear();
-    saveAway();
-    freeze();
-    renderTree(); markActive();
   }
 
   /** What hangs off a new page. The rail and the reader's place are put right

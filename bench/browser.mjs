@@ -327,8 +327,8 @@ async function sidebar(cdp, env) {
   // asked for anything.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument",
     { source: "try { localStorage.clear(); } catch (e) {}" }, sessionId);
-  const loaded = pageLoad(cdp, sessionId, "the inbox, on a seeded library");
-  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/` }, sessionId);
+  const loaded = pageLoad(cdp, sessionId, "the list, on a seeded library");
+  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${PORT}/library` }, sessionId);
   await loaded;
   const read = await evaluate(cdp, sessionId, call(page.sidebar));
   await cdp.send("Target.closeTarget", { targetId });
@@ -505,12 +505,12 @@ function report({ perf, diagrams, viewport, onDemand, find, findChrome, revisit,
 
   /* Counts, not clocks: what the sidebar puts in the page is a fact about
    * snyvi at any library size, and it is enforced on every machine. */
-  console.log(`\nthe sidebar, on a library of ${seeded.documents} documents`);
+  console.log(`\nthe list of documents, on a library of ${seeded.documents} documents`);
   const sideChecks = [
-    ["rows, first visit", seeded.closed, 30,
-      `the newest, from ${seeded.projects} projects: as many as fit, never the library`],
-    ["rows, one project shown", seeded.opened, 30,
-      `the project alone, fetched whole, ${seeded.offers ? "and the way to the rest under it" : "all of it"}`],
+    ["rows, first visit", seeded.closed, 40,
+      `from ${seeded.projects} projects: the rows in view and six either side, never the library`],
+    ["rows, one project shown", seeded.opened, 40,
+      "the project alone, still only what is in view"],
     ["shell page, KB", Math.round(seeded.shell / 1024), 48,
       "the page carries the projects, not the library"],
     ["renders after it settled", seeded.mutations, 8,

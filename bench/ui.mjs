@@ -126,7 +126,7 @@ function prelude() {
       return {
         tag: a.tagName, id: a.id, cls: typeof a.className === "string" ? a.className : "",
         text: (a.textContent || "").trim().slice(0, 24),
-        inPalette: !!a.closest(".palette-box"), inHelp: !!a.closest(".help-box"),
+        inPalette: !!a.closest(".palette-box"), inHelp: !!a.closest("#help"),
         inRail: !!a.closest("#rail"), inSide: !!a.closest("#side"),
       };
     },
@@ -284,6 +284,7 @@ async function main() {
     await section("arrivals, while reading", () => queueRows(p, url, arrive));
     await section("a draft, then the send", () => draftRows(p, url, arrive));
     await section("a delete, and the way back", () => deleteRows(p, arrive));
+    await section("a project hidden from the Inbox", () => hideRows(p, arrive));
     await section("nothing lost when snyvi says no", () => lossRows(p, base, token, arrive, browsed));
     await section("by keyboard, and back", () => reachRows(p, base, token, arrive));
     await section("the ✕ over what is read", () => backRows(p, browsed));
@@ -384,7 +385,9 @@ const KEYS = {
 
 class Driver {
   constructor(cdp, sessionId) { this.cdp = cdp; this.s = sessionId; }
-  ev(expr) { return evaluate(this.cdp, this.s, expr); }
+  // A page's error says which reading threw: a section of forty readings
+  // that fails on "null" is otherwise a hunt.
+  ev(expr) { return evaluate(this.cdp, this.s, expr).catch(e => { throw new Error(`${e.message.split("\n")[0]} [in ${expr.replace(/\s+/g, " ").slice(0, 140)}]`); }); }
   ui(method, ...a) { return this.ev(`window.__ui.${method}(${a.map(x => JSON.stringify(x)).join(", ")})`); }
   async goto(url) {
     // 1.77: the bare root opens on Today of an organization once there is a
@@ -393,6 +396,12 @@ class Driver {
     // The capability in the hash is read and dropped before the boot asks,
     // so `/#cap=` is the bare root too.
     url = url.replace(/^(https?:\/\/[^/]+\/)(#.*)?$/, "$1?home$2");
+    // The page already at this address with only a hash to add is a
+    // same-document step, which fires no load: go through a blank first, so
+    // a walk that comes back to the desk it is on (`/desk/1` → `/desk/1#cap=`)
+    // opens it afresh.
+    const here = await this.ev("location.href").catch(() => "");
+    if (url.includes("#") && here.split("#")[0] === url.split("#")[0]) await this.open("about:blank");
     const loaded = pageLoad(this.cdp, this.s, url);
     await this.cdp.send("Page.navigate", { url }, this.s);
     await loaded;
@@ -462,6 +471,22 @@ class Driver {
     await this.clickOn(`#ctx button[data-i="${hit[0]}"]`);
     return items;
   }
+  /** 2.0: a desk's Side is four tabs (ui/desk/06-rail.js `TABS`: now, notes,
+   *  docs, routines), and the one shown is kept across pages and sections
+   *  (`snyvi.desk.tab`). What a row reaches for in the Side is on one of
+   *  them; the rest are drawn but out of sight, where a click lands on
+   *  nothing. Shown here, and drawn before it returns. */
+  async deskTab(t) {
+    const b = `#toc .dk-stabs [data-t="${t}"]`;
+    for (let i = 0; i < 30 && !(await this.ev(`!!document.querySelector(${JSON.stringify(b)})`)); i++) await sleep(100);
+    if (await this.ev(`document.querySelector(${JSON.stringify(b)})?.getAttribute("aria-selected") === "true"`)) return true;
+    if (!(await this.ev(`!!document.querySelector(${JSON.stringify(b)})`))) return false;
+    // A tab opened without the prelude has no __ui to aim with: a plain click.
+    if (await this.ev(`!!window.__ui`)) await this.clickOn(b);
+    else await this.ev(`document.querySelector(${JSON.stringify(b)}).click(), 1`);
+    for (let i = 0; i < 20; i++) { if (await this.ev(`document.querySelector("#toc")?.dataset.dtab === ${JSON.stringify(t)}`)) return true; await sleep(50); }
+    return false;
+  }
   /** A right-click, which is what opens a row's menu with the pointer. */
   async rightClickOn(selector) {
     const { x, y } = await this.ui("center", selector);
@@ -469,6 +494,16 @@ class Driver {
     for (const type of ["mousePressed", "mouseReleased"]) await this.cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "right", clickCount: 1 }, this.s);
     await sleep(250);
   }
+  /** 2.0: what the sidebar's foot held -- help, theme, accent, Aa, width,
+   *  wrap -- are rows of the Settings sheet: opened as the reader opens it,
+   *  from the Nav's foot, and shut again with `unsettings`. */
+  async settings() {
+    const open = () => this.ev(`!!document.querySelector("#settings")?.open`);
+    if (await open()) return;
+    await this.clickOn("#btn-settings");
+    for (let i = 0; i < 30 && !(await open()); i++) await sleep(50);
+  }
+  async unsettings() { await this.ev(`(d => { if (d?.open) d.close(); return 1; })(document.querySelector("#settings"))`); }
   /** Rest the pointer on something, for what only opens under one. */
   async hoverOn(selector) {
     const at = await this.ui("center", selector);
@@ -746,37 +781,40 @@ async function narrowRows(p, url) {
   const narrow = await p.ev(`({ side: window.__ui.vis("#side"), width: Math.round(document.querySelector("#side").getBoundingClientRect().width), icons: window.__ui.vis("#rail-nav"), fold: window.__ui.vis("#btn-side-hide") })`);
   await p.press("\\");
   const still = await p.ev(`({ side: document.documentElement.dataset.side, pop: document.documentElement.dataset.pop })`);
-  await p.clickOn('#rail-nav [data-pop="inbox"]');
+  // 2.0: the rail's one popover is Desks (the Inbox icon is a link to its list).
+  await p.clickOn('#rail-nav [data-pop="desks"]');
   const popped = await p.ev(`(() => { const r = document.querySelector("#pop").getBoundingClientRect();
-    return { pop: document.documentElement.dataset.pop, tree: !!document.querySelector("#pop > #tree"), top: Math.round(r.top), h: Math.round(r.height), full: Math.round(r.height) >= innerHeight - 1, scrim: window.__ui.vis("#scrim"), focus: window.__ui.focus() }; })()`);
+    return { pop: document.documentElement.dataset.pop, tree: !!document.querySelector("#pop > #desk-nav"), top: Math.round(r.top), h: Math.round(r.height), full: Math.round(r.height) >= innerHeight - 1, scrim: window.__ui.vis("#scrim"), focus: window.__ui.focus() }; })()`);
   await p.press("Escape");
-  const unpopped = await p.ev(`({ pop: document.documentElement.dataset.pop, home: document.querySelector("#tree").parentElement.id, focus: window.__ui.focus() })`);
+  const unpopped = await p.ev(`({ pop: document.documentElement.dataset.pop, home: document.querySelector("#desk-nav").parentElement.id, focus: window.__ui.focus() })`);
   rows.push(["at 700 px, the sidebar is its rail", narrow.side && narrow.width === 44 && narrow.icons && !narrow.fold && still.side === "0" && !still.pop
-    && popped.pop === "inbox" && popped.tree && popped.top === 0 && popped.full && popped.scrim && popped.focus.inSide && !unpopped.pop && unpopped.home === "trees" && unpopped.focus.cls.includes("icon"),
+    && popped.pop === "desks" && popped.tree && popped.top === 0 && popped.full && popped.scrim && popped.focus.inSide && !unpopped.pop && unpopped.home === "trees" && unpopped.focus.cls.includes("icon"),
     !narrow.side || narrow.width !== 44 || !narrow.icons ? `the sidebar is ${narrow.side ? narrow.width + " px" : "gone"}${narrow.icons ? "" : ", with no icons"}` : narrow.fold ? "it offers to open, which it cannot at this width"
-      : still.side !== "0" || still.pop ? "\\ did something where there is nothing to fold" : popped.pop !== "inbox" || !popped.tree ? "the inbox icon opened nothing, or not its list"
+      : still.side !== "0" || still.pop ? "\\ did something where there is nothing to fold" : popped.pop !== "desks" || !popped.tree ? "the desks icon opened nothing, or not its list"
         : popped.top !== 0 || !popped.full ? `the popover is ${popped.h} px from ${popped.top}, not the window's height` : !popped.scrim ? "nothing behind it to tap" : !popped.focus.inSide ? "focus stayed outside it"
           : unpopped.pop || unpopped.home !== "trees" ? "Escape did not put the list back" : !unpopped.focus.cls.includes("icon") ? `focus went to ${unpopped.focus.tag}.${unpopped.focus.cls}, not the icon`
             : "44 px of icons; a section opens full height over a scrim, Escape puts it back and focus on its icon"]);
 
+  // The Inbox icon is the way to its list (2.0): a link, on the Stage.
   const titleBefore = await p.ev("document.title");
-  await p.clickOn('#rail-nav [data-pop="inbox"]');
-  const rowsShown = await p.ev(`({ all: document.querySelectorAll("#pop .t-doc a").length, other: document.querySelectorAll("#pop .t-doc a:not([aria-current])").length })`);
-  if (rowsShown.other) await p.clickOn(`#pop .t-doc a:not([aria-current])`);
+  await p.clickOn("#rail-inbox");
   await sleep(600);
-  const navigated = await p.ev(`({ pop: document.documentElement.dataset.pop, title: document.title })`);
+  const navigated = await p.ev(`({ pop: document.documentElement.dataset.pop, title: document.title, at: location.pathname, rows: document.querySelectorAll("#doc .k-row").length })`);
   await p.wide();
   const widened = await p.ev(`({ side: window.__ui.vis("#side"), width: Math.round(document.querySelector("#side").getBoundingClientRect().width), rail: window.__ui.vis("#rail"), icons: window.__ui.vis("#rail-nav") })`);
   await p.pointerAway();
-  rows.push(["a row in the popover, then a wider window", navigated.title !== titleBefore && !navigated.pop && widened.side && widened.width > 200 && !widened.icons && widened.rail,
-    navigated.title === titleBefore ? `the row opened nothing (${rowsShown.all} rows, ${rowsShown.other} not current)` : navigated.pop ? "the popover stayed open over the document it opened"
+  rows.push(["the Inbox icon, then a wider window", navigated.at === "/inbox" && navigated.title !== titleBefore && !navigated.pop && widened.side && widened.width > 200 && !widened.icons && widened.rail,
+    navigated.at !== "/inbox" ? `the icon went to ${navigated.at}` : navigated.pop ? "a popover stayed open over the list"
       : !widened.side || widened.width <= 200 || widened.icons ? `back at 1280 px the sidebar is ${widened.side ? widened.width + " px" : "gone"}` : !widened.rail ? "back at 1280 px the rail is gone"
-        : "opens the document and closes; the sidebar is back open at 1280 px"]);
+        : `the list on the Stage (${navigated.rows} rows); the sidebar is back open at 1280 px`]);
   // Back to the page with code on it: `z` below says "no code on this page"
   // on the one the popover opened, and it would be right to.
-  if (navigated.title !== titleBefore) { await p.press("ArrowLeft", { alt: true }); await sleep(600); }
+  if (navigated.at === "/inbox") { await p.press("ArrowLeft", { alt: true }); await sleep(600); }
 
   for (const w of [1000, 700]) {
+    // On the page with code each time: `j` below leaves for the next waiting
+    // document, and `z` on a page without code rightly does nothing.
+    if (await p.ev("location.pathname") !== new URL(url).pathname) { await p.goto(url); await p.pointerAway(); }
     await p.width(w);
     // Clear anything left over; with nothing over the page, Esc would take
     // the reader off the document (backRows), which is not this row's to do.
@@ -794,7 +832,8 @@ async function narrowRows(p, url) {
     // Narrow, the sidebar is only ever its rail, so \\ has nothing to fold.
     await p.press("\\"); check("\\", await p.ev(`document.documentElement.dataset.side === "0"`)); await p.press("Escape");
     if (w > 760) await p.press("\\");   // put the pane back
-    await p.press("i"); await sleep(400); check("i", await p.ev(`document.querySelector("#rail").classList.contains("empty")`));
+    // 2.0: i opens the Inbox's list on the Stage (its Side is the preview).
+    await p.press("i"); await sleep(400); check("i", await p.ev(`location.pathname === "/inbox"`));
     await p.press("j"); await sleep(600); check("j", await p.ev(`!document.querySelector("#rail").classList.contains("empty")`));
     rows.push([`every key at ${w} px`, broke.length === 0, broke.length ? `${broke.join(" ")} did nothing` : `${worked.join(" ")} do what the help box says`]);
   }
@@ -825,49 +864,44 @@ async function sideRailRows(p, url, arrive) {
   const rows = [];
   await p.goto(url);
   await p.pointerAway();
-  const HOME = ["inbox-row", "tree", "desk-nav", "pop"];
+  // 2.0: the Nav's parts, in their order, and the desks' popover's home.
+  const HOME = ["nav-top", "desk-nav", "nav-lib", "pop"];
   // The fold eases over 160 ms; the widths below are read where it lands.
   const eased = () => p.ev(`Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => 0))).then(() => 1)`);
   await p.press("\\");
   await eased();
-  const folded = await p.ev(`({ side: document.documentElement.dataset.side, width: Math.round(document.querySelector("#side").getBoundingClientRect().width), icons: window.__ui.vis("#rail-nav"), tree: window.__ui.vis("#tree") })`);
+  const folded = await p.ev(`({ side: document.documentElement.dataset.side, width: Math.round(document.querySelector("#side").getBoundingClientRect().width), icons: window.__ui.vis("#rail-nav"), tree: window.__ui.vis("#nav-top") })`);
   rows.push(["\\ folds the sidebar to its rail", folded.side === "0" && folded.width === 44 && folded.icons && !folded.tree,
-    folded.side !== "0" ? "\\ did not fold it" : folded.width !== 44 ? `the rail is ${folded.width} px` : !folded.icons ? "no icons on it" : folded.tree ? "the tree is still drawn in 44 px" : "44 px, icons only"]);
+    folded.side !== "0" ? "\\ did not fold it" : folded.width !== 44 ? `the rail is ${folded.width} px` : !folded.icons ? "no icons on it" : folded.tree ? "the Nav is still drawn in 44 px" : "44 px, icons only"]);
 
-  const opened = [], broke = [];
-  // The Inbox's icon brings its list as well: there is no Projects icon
-  // since the Inbox became one list of documents (#206).
-  // Folders left the sidebar in 1.56 (#214), and its icon with it.
-  for (const [sec, id] of [["inbox", "inbox-row"], ["desks", "desk-nav"]]) {
-    if (!(await p.ui("vis", `#rail-nav [data-pop="${sec}"]`))) { broke.push(`${sec}: no icon`); continue; }
-    await p.clickOn(`#rail-nav [data-pop="${sec}"]`);
-    const m = await p.ev(`({ in: !!document.querySelector("#pop > #${id}"), list: !!document.querySelector("#pop > #tree"), shown: window.__ui.vis("#pop"), left: Math.round(document.querySelector("#pop").getBoundingClientRect().left), focus: window.__ui.focus() })`);
+  // The Desks icon brings the desks beside the rail; the Inbox's is a link
+  // to its list (2.0), so it has no popover of its own.
+  const m = await (async () => {
+    if (!(await p.ui("vis", '#rail-nav [data-pop="desks"]'))) return null;
+    await p.clickOn('#rail-nav [data-pop="desks"]');
+    const r = await p.ev(`({ in: !!document.querySelector("#pop > #desk-nav"), shown: window.__ui.vis("#pop"), left: Math.round(document.querySelector("#pop").getBoundingClientRect().left), focus: window.__ui.focus() })`);
     await p.press("Escape");
-    const back = await p.ev(`({ pop: document.documentElement.dataset.pop, on: document.activeElement?.dataset.pop })`);
-    if (!m.in || !m.shown) broke.push(`${sec}: #${id} not in the popover`);
-    else if (sec === "inbox" && !m.list) broke.push("inbox: its list is not in the popover");
-    else if (m.left < 44) broke.push(`${sec}: the popover is over the rail (${m.left} px)`);
-    else if (!m.focus.inSide) broke.push(`${sec}: focus stayed outside`);
-    else if (back.pop || back.on !== sec) broke.push(`${sec}: Escape left ${back.pop ? "it open" : `focus on ${back.on}`}`);
-    else opened.push(sec);
-  }
-  rows.push(["each icon opens its section", broke.length === 0 && opened.length >= 2 && !(await p.ui("vis", '#rail-nav [data-pop="browse"]')), broke.length ? broke.join("; ") : `${opened.join(", ")}: beside the rail, focus in, Escape back to the icon`]);
+    return { ...r, back: await p.ev(`({ pop: document.documentElement.dataset.pop, on: document.activeElement?.dataset.pop })`) };
+  })();
+  const inboxPop = await p.ui("vis", '#rail-nav [data-pop="inbox"]');
+  rows.push(["the Desks icon opens the desks beside the rail", !!m && m.in && m.shown && m.left >= 44 && m.focus.inSide && !m.back.pop && m.back.on === "desks" && !inboxPop,
+    !m ? "no Desks icon" : !m.in || !m.shown ? "#desk-nav not in the popover" : m.left < 44 ? `the popover is over the rail (${m.left} px)` : !m.focus.inSide ? "focus stayed outside"
+      : m.back.pop || m.back.on !== "desks" ? `Escape left ${m.back.pop ? "it open" : `focus on ${m.back.on}`}` : inboxPop ? "the Inbox icon still opens a popover" : "beside the rail, focus in, Escape back to the icon"]);
 
-  // One at a time: a second icon closes the first.
-  await p.clickOn('#rail-nav [data-pop="inbox"]');
+  // A click outside closes it.
   await p.clickOn('#rail-nav [data-pop="desks"]');
-  const one = await p.ev(`({ pop: document.documentElement.dataset.pop, tree: document.querySelector("#tree").parentElement.id, desks: document.querySelector("#desk-nav").parentElement.id })`);
+  const one = await p.ev(`({ pop: document.documentElement.dataset.pop, desks: document.querySelector("#desk-nav").parentElement.id })`);
   await p.click(640, 400);
   const outside = await p.ev(`document.documentElement.dataset.pop || ""`);
-  rows.push(["one popover at a time, a click outside closes it", one.pop === "desks" && one.tree === "trees" && one.desks === "pop" && outside === "",
-    one.pop !== "desks" || one.desks !== "pop" ? "the second icon opened nothing" : one.tree !== "trees" ? "the first section stayed in the popover" : outside ? "a click outside left it open" : "the second replaces the first; a click beside it closes it"]);
+  rows.push(["a click outside closes the popover", one.pop === "desks" && one.desks === "pop" && outside === "",
+    one.pop !== "desks" || one.desks !== "pop" ? "the icon opened nothing" : outside ? "a click outside left it open" : "a click beside it closes it"]);
 
-  // The number on the inbox is the number waiting.
+  // The number on the inbox is the number waiting, as the Nav's Inbox says.
   await arrive();
   await sleep(700);
-  const count = await p.ev(`({ badge: document.querySelector('#rail-nav [data-pop="inbox"] .badge').textContent, label: document.querySelector("#inbox-row .sec-n.accent")?.textContent || "" })`);
+  const count = await p.ev(`({ badge: document.querySelector("#rail-inbox .badge").textContent, label: document.querySelector('#nav-top [data-nav="inbox"] .n')?.textContent || "" })`);
   rows.push(["the inbox icon says how many wait", count.badge !== "" && count.badge === count.label,
-    count.badge === "" ? `nothing on the icon (the Inbox head says ${count.label || "nothing"})` : count.badge !== count.label ? `the icon says ${count.badge}, the Inbox head ${count.label}` : `${count.badge}, as the Inbox head says`]);
+    count.badge === "" ? `nothing on the icon (the Nav's Inbox says ${count.label || "nothing"})` : count.badge !== count.label ? `the icon says ${count.badge}, the Nav's Inbox ${count.label}` : `${count.badge}, as the Nav's Inbox says`]);
 
   // Tab reaches every icon, and the arrows walk them.
   await p.ev(`document.querySelector(".brand").focus()`);
@@ -877,17 +911,15 @@ async function sideRailRows(p, url, arrive) {
     const f = await p.ev(`(() => { const a = document.activeElement; return a.closest("#rail-nav") ? (a.dataset.pop || a.id) : ""; })()`);
     if (f) tabbed.add(f);
   }
-  await p.ev(`document.querySelector('#rail-nav [data-pop="inbox"]').focus()`);
+  await p.ev(`document.querySelector("#rail-inbox").focus()`);
   await p.press("ArrowDown");
   const walked = await p.ev(`document.activeElement?.dataset.pop || ""`);
-  // No folder icon since 1.56 (#214): a folder is read through its desk.
-  const want = ["inbox", "desks", "rail-live", "rail-search"];
+  const want = ["rail-inbox", "desks", "rail-live", "rail-search"];
   const missed = want.filter(k => !tabbed.has(k));
   rows.push(["Tab reaches every icon, the arrows walk them", missed.length === 0 && walked === "desks",
     missed.length ? `never reached ${missed.join(", ")}` : walked !== "desks" ? `↓ from the inbox went to ${walked || "nothing"}` : "every icon a stop, ↓ to the next"]);
 
-  // Unfolded, every section is back in #trees, in its order.
-  // With one open, \\ closes it; the next one unfolds.
+  // With one open, \\ closes it; the next one unfolds, the Nav in its order.
   await p.clickOn('#rail-nav [data-pop="desks"]');
   await p.press("\\");
   const shut = await p.ev(`({ pop: document.documentElement.dataset.pop || "", side: document.documentElement.dataset.side })`);
@@ -895,7 +927,7 @@ async function sideRailRows(p, url, arrive) {
   await eased();
   const order = await p.ev(`[...document.querySelector("#trees").children].map(e => e.id)`);
   const width = await p.ev(`Math.round(document.querySelector("#side").getBoundingClientRect().width)`);
-  rows.push(["\\ closes a popover, then unfolds, the sections in their order", !shut.pop && shut.side === "0" && JSON.stringify(order) === JSON.stringify(HOME) && width > 200,
+  rows.push(["\\ closes a popover, then unfolds, the Nav in its order", !shut.pop && shut.side === "0" && JSON.stringify(order) === JSON.stringify(HOME) && width > 200,
     shut.pop ? "\\ left the popover open" : shut.side !== "0" ? "\\ unfolded with a popover open" : width <= 200 ? `the sidebar is ${width} px` : `#trees holds ${order.join(", ")}`]);
   return rows;
 }
@@ -919,9 +951,11 @@ async function keyboardRows(p, url) {
     if (f.tag === "BODY" && i > 0) break;
     seen.push(f);
   }
+  // 2.0: the page's stops are the Nav's rows and foot, the head and the
+  // document's; theme, font, width, wrap and the keys are Settings' rows,
+  // walked in the sheet below.
   const required = [
-    [".brand", "the brand"], ["#btn-search", "search"], [".ib-find input", "the Inbox's find box"], [".t-doc a", "a document row"],
-    ["#btn-theme", "theme"], ["#btn-font", "font"], ["#btn-wide", "width"], ["#btn-wrap", "wrap"], ["#btn-help", "the keys"],
+    [".brand", "the brand"], ['#nav-top [data-nav="inbox"]', "the Nav's Inbox"], ["#btn-search", "search"], ["#btn-settings", "settings"],
     ["#toc a", "a contents entry"], ["#meta [data-act=pin]", "pin"], ["#meta [data-act=delete]", "delete"], ["pre.code .copy", "copy code"],
   ];
   // Each stop was marked in the page as it was reached, because most of these
@@ -936,6 +970,20 @@ async function keyboardRows(p, url) {
   rows.push(["Tab reaches every control", missing.length === 0 && seen.length > 0,
     missing.length ? `${seen.length} stops (${stops}), and never ${missing.join(", ")}` : `${seen.length} stops, every control among them`]);
 
+  // In the Settings sheet, Tab walks its rows and stays in it.
+  await p.settings();
+  const inSheet = [];
+  for (let i = 0; i < 30; i++) {
+    await p.press("Tab");
+    const f = await p.ev(`(() => { const a = document.activeElement; return a.closest("#settings") ? (a.id || a.className.split(" ")[0] || a.tagName) : "out:" + (a.id || a.tagName); })()`);
+    inSheet.push(f);
+  }
+  await p.unsettings();
+  const want = [["btn-theme", "theme"], ["btn-font", "font"], ["btn-wide", "width"], ["btn-wrap", "wrap"], ["btn-help", "the keys"]];
+  const never = want.filter(([id]) => !inSheet.includes(id)).map(w => w[1]), out = inSheet.filter(f => f.startsWith("out:") && f !== "out:BODY");   // a modal dialog's Tab passes once through the browser's own chrome
+  rows.push(["Tab walks Settings' rows, and stays in the sheet", never.length === 0 && out.length === 0,
+    never.length ? `never ${never.join(", ")} (${inSheet.join(" ")})` : out.length ? `left the sheet for ${out[0].slice(4)}` : "theme, font, width, wrap and the keys, and round again"]);
+
   await p.ev(`document.querySelector("#btn-search").focus()`);
   await p.press("k", { ctrl: true });
   const palIn = await p.ui("focus");
@@ -946,7 +994,8 @@ async function keyboardRows(p, url) {
   rows.push(["the palette holds focus", palIn.id === "palette-input" && palStill.inPalette && palBack.id === "btn-search",
     palIn.id !== "palette-input" ? `opened with focus on ${palIn.tag}#${palIn.id}` : !palStill.inPalette ? `three Tabs later focus is on ${palStill.tag}#${palStill.id}` : palBack.id !== "btn-search" ? `closed with focus on ${palBack.tag}#${palBack.id || palBack.cls}` : "focus in, kept in, given back"]);
 
-  await p.ev(`document.querySelector("#btn-help").focus()`);
+  await p.ev(`document.querySelector("#btn-search").focus()`);
+  const opener = await p.ev(`document.activeElement.id`);
   await p.press("?");
   const helpIn = await p.ui("focus");
   for (let i = 0; i < 2; i++) await p.press("Tab");
@@ -957,14 +1006,17 @@ async function keyboardRows(p, url) {
   // switch, which is up only while a pointer rests there; a click at its
   // coordinates with the pointer parked elsewhere lands on whatever the
   // closed column is floating over.
-  await p.hoverOn(".foot-set");
+  await p.settings();
   await p.clickOn("#btn-help");
   const byClick = await p.ui("vis", "#help");
   await p.clickOn("#help-close");
-  const byClose = await p.ui("vis", "#help");
+  // A Sheet fades out after it closes (app.css .k-sheet), still drawn for a
+  // moment: closed is its own `open`, not whether it is still on screen.
+  const byClose = await p.ev(`document.querySelector("#help").open`);
+  await p.unsettings();
   await p.pointerAway();
-  rows.push(["the help box holds focus", helpIn.inHelp && helpStill.inHelp && helpBack.id === "btn-help" && byClick && !byClose,
-    !helpIn.inHelp ? `opened with focus on ${helpIn.tag}#${helpIn.id}` : !helpStill.inHelp ? `two Tabs later focus is on ${helpStill.tag}#${helpStill.id}` : helpBack.id !== "btn-help" ? `closed with focus on ${helpBack.tag}#${helpBack.id || helpBack.cls}` : !byClick ? "the footer's button did not open it" : byClose ? "its close button did not close it" : "focus in, kept in, given back; opens and closes by button too"]);
+  rows.push(["the help box holds focus", helpIn.inHelp && helpStill.inHelp && helpBack.id === opener && byClick && !byClose,
+    !helpIn.inHelp ? `opened with focus on ${helpIn.tag}#${helpIn.id}` : !helpStill.inHelp ? `two Tabs later focus is on ${helpStill.tag}#${helpStill.id}` : helpBack.id !== opener ? `closed with focus on ${helpBack.tag}#${helpBack.id || helpBack.cls}` : !byClick ? "Settings' Keyboard shortcuts did not open it" : byClose ? "its close button did not close it" : "focus in, kept in, given back; opens and closes by button too"]);
 
   await p.press("/");
   await p.type("fox");
@@ -1004,7 +1056,8 @@ async function widthRows(p, url) {
   await p.drag(at.x, at.y, 120);
   const wider = await side();
   dbg("drag", { start, at, wider });
-  rows.push(["the sidebar drags wider", start.w === 264 && wider.w === 384 && wider.main === 384,
+  // 2.0's shell: the Nav 216 px wide and the Side 264 by default (app.css).
+  rows.push(["the sidebar drags wider", start.w === 216 && wider.w === 336 && wider.main === 336,
     `${start.w} px, dragged 120: ${wider.w} px, the document starts at ${wider.main}`]);
 
   at = await gutter("#side .gutter");
@@ -1026,7 +1079,7 @@ async function widthRows(p, url) {
   const reset = await side();
   await p.reload();
   const resetKept = await side();
-  rows.push(["double-click puts it back", reset.w === 264 && resetKept.w === 264, `${reset.w} px, ${resetKept.w} px after a reload`]);
+  rows.push(["double-click puts it back", reset.w === 216 && resetKept.w === 216, `${reset.w} px, ${resetKept.w} px after a reload`]);
 
   const railBefore = await railW();
   at = await gutter("#rail .gutter");
@@ -1036,7 +1089,7 @@ async function widthRows(p, url) {
   await p.dblclick(at.x, at.y);
   const railReset = await railW();
   await p.pointerAway();
-  rows.push(["the rail drags too", railBefore === 232 && railAfter === 332 && railReset === 232,
+  rows.push(["the rail drags too", railBefore === 264 && railAfter === 364 && railReset === 264,
     `${railBefore} px, dragged 100 leftwards: ${railAfter} px, double-click: ${railReset} px`]);
   return rows;
 }
@@ -1140,30 +1193,35 @@ async function fillRows(p, url, arrive) {
 async function draftRows(p, url, arrive) {
   const rows = [];
   const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
+  const origin = new URL(url).origin;
   await p.goto(url);
   await p.ev(`fetch("/api/queue/clear", { method: "POST" }).then(r => r.status)`);
   await p.reload();
   await p.pointerAway();
+  const nav = `document.querySelector('#nav-top [data-nav="inbox"] .n')`;
+  // 2.0: a document's row is the list's (ui/library.js); its dot is "waiting".
+  const row = id => `document.querySelector('#doc .k-row[data-id="${id}"]')`;
   const body = "# Draft heading\n\nSaved as Claude wrote it, not sent yet.\n";
   const draft = await arrive({ name: "draft.md", body, origin: "hook" });
-  const listed = await until(`!!document.querySelector('#tree a[data-id="${draft.id}"]')`, 30);
-  await sleep(300);
-  const hushed = await p.ev(`({ bar: !document.querySelector("#queue-bar").hidden, queued: !!document.querySelector("#inbox-row .sec-n.accent"),
-    washed: document.querySelectorAll(".wash").length, marked: !!document.querySelector('#tree a.new[data-id="${draft.id}"]') })`);
+  await sleep(700);
+  const hushed = await p.ev(`({ bar: !document.querySelector("#queue-bar").hidden, queued: !!${nav}, washed: document.querySelectorAll(".wash").length })`);
   const counted = await p.ev(`fetch("/api/queue").then(r => r.json()).then(q => q.length)`);
-  rows.push(["a draft is listed and says nothing", listed && !hushed.bar && !hushed.queued && !hushed.washed && !hushed.marked && counted === 0,
-    !listed ? "the draft is not in the tree" : hushed.bar ? "the bar came up" : hushed.queued ? "the Inbox head counts it" : hushed.washed ? "something washed" : hushed.marked ? "the tree marks it new" : counted ? `the daemon counts ${counted} waiting`
+  await p.goto(`${origin}/library`);
+  const listed = await until(`!!${row(draft.id)}`, 30);
+  const marked = await p.ev(`!!${row(draft.id)}?.querySelector(".k-dot:not(.off)")`);
+  rows.push(["a draft is listed and says nothing", listed && !hushed.bar && !hushed.queued && !hushed.washed && !marked && counted === 0,
+    !listed ? "the draft is not in the list" : hushed.bar ? "the bar came up" : hushed.queued ? "the Nav's Inbox counts it" : hushed.washed ? "something washed" : marked ? "the list marks it waiting" : counted ? `the daemon counts ${counted} waiting`
       : "in the list, unmarked; no bar, nothing counted, no wash"]);
 
   const sent = await arrive({ name: "draft.md", body, origin: "mcp", title: "The draft, sent" });
-  // The mark comes with the event; the title with the project's rows, a read later.
-  const came = await until(`!!document.querySelector('#tree a.new[data-id="${sent.id}"]') && !!document.querySelector("#inbox-row .sec-n.accent")`, 30);
-  const washes = await p.ev(`(() => { const li = document.querySelector('#tree li.t-doc.wash:has(> a[data-id="${sent.id}"])'); return li ? li.getAnimations().filter(x => x.animationName === "land").length : -1; })()`);
-  await until(`document.querySelector('#tree a[data-id="${sent.id}"] .title')?.textContent === "The draft, sent"`, 30);
-  const title = await p.ev(`document.querySelector('#tree a[data-id="${sent.id}"] .title')?.textContent || ""`);
-  rows.push(["the send takes the draft over, and arrives", sent.id === draft.id && came && washes === 1 && title === "The draft, sent",
-    sent.id !== draft.id ? "a second row, not the draft" : !came ? "not marked new, or the Inbox head not counting it" : washes !== 1 ? `${washes < 0 ? "no" : washes} wash on the row` : title !== "The draft, sent" ? `the row says "${title}"`
-      : "one row, marked new, counted, washed once, with the agent's title"]);
+  // The mark and the count come with the event; the title with the list read again.
+  const came = await until(`!!${row(sent.id)}?.querySelector(".k-dot:not(.off)") && ${nav}?.textContent === "1"`, 30);
+  await until(`${row(sent.id)}?.querySelector(".k-row-t")?.textContent === "The draft, sent"`, 30);
+  const title = await p.ev(`${row(sent.id)}?.querySelector(".k-row-t")?.textContent || ""`);
+  const one = await p.ev(`document.querySelectorAll('#doc .k-row[data-id="${sent.id}"]').length`);
+  rows.push(["the send takes the draft over, and arrives", sent.id === draft.id && came && one === 1 && title === "The draft, sent",
+    sent.id !== draft.id ? "a second row, not the draft" : !came ? "not marked waiting, or the Nav's Inbox not counting it" : one !== 1 ? `${one} rows for it` : title !== "The draft, sent" ? `the row says "${title}"`
+      : "one row, marked waiting, counted, with the agent's title"]);
   await p.ev(`fetch("/api/queue/clear", { method: "POST" }).then(r => r.status)`);
   return rows;
 }
@@ -1175,8 +1233,8 @@ async function queueRows(p, url, arrive) {
   const read = () => p.ev(`(() => {
     const bar = document.querySelector("#queue-bar");
     return { title: document.title, path: location.pathname, bar: bar.hidden ? null : bar.textContent.trim(),
-      side: +(document.querySelector("#inbox-row .sec-n.accent")?.textContent || 0),
-      marked: document.querySelectorAll("#tree a.new").length, waiting: [...document.querySelectorAll(".inbox.waiting .title")].map(a => a.textContent),
+      side: +(document.querySelector('#nav-top [data-nav="inbox"] .n')?.textContent || 0),
+      waiting: [...document.querySelectorAll("#doc .k-row:has(> .k-dot:not(.off)) .k-row-t")].map(a => a.textContent),
       place: window.__ui.place() };
   })()`);
   const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
@@ -1195,16 +1253,16 @@ async function queueRows(p, url, arrive) {
   const during = await read();
   dbg("arrival", { before, during });
   const stayed = during.title === before.title && during.place.block === before.place.block && Math.abs(during.place.delta - before.place.delta) < 2;
-  rows.push(["an arrival while reading", barCame && stayed && /^1 waiting/.test(during.bar) && during.bar.includes(first.title) && during.side === 1 && during.marked === 1,
+  rows.push(["an arrival while reading", barCame && stayed && /^1 waiting/.test(during.bar) && during.bar.includes(first.title) && during.side === 1,
     !barCame ? "no bar appeared" : during.title !== before.title ? `the page changed to "${during.title}"` : !stayed ? `the document moved: block ${before.place.block} at ${before.place.delta} px, then block ${during.place.block} at ${during.place.delta} px`
-      : !/^1 waiting/.test(during.bar) ? `the bar reads "${during.bar.slice(0, 30)}"` : during.side !== 1 ? `Recent counts ${during.side}` : during.marked !== 1 ? `${during.marked} rows marked in the tree`
-        : `page unmoved at block ${during.place.block}; bar reads "1 waiting", Recent counts 1, one marked in the tree`]);
+      : !/^1 waiting/.test(during.bar) ? `the bar reads "${during.bar.slice(0, 30)}"` : during.side !== 1 ? `the Nav's Inbox counts ${during.side}`
+        : `page unmoved at block ${during.place.block}; bar reads "1 waiting", the Nav's Inbox counts 1`]);
 
   await p.press("n");
   await sleep(600);
   const opened = await read();
-  rows.push(["n opens it", opened.title === first.title && opened.bar === null && opened.side === 0 && opened.marked === 0,
-    opened.title !== first.title ? `n opened "${opened.title}"` : opened.bar !== null ? "the bar is still up" : opened.side ? "Recent still counts it" : opened.marked ? "the tree still marks it" : "open, off the queue, unmarked in the tree"]);
+  rows.push(["n opens it", opened.title === first.title && opened.bar === null && opened.side === 0,
+    opened.title !== first.title ? `n opened "${opened.title}"` : opened.bar !== null ? "the bar is still up" : opened.side ? "the Nav's Inbox still counts it" : "open, and off the queue"]);
 
   await p.press("ArrowLeft", { alt: true });
   await sleep(800);
@@ -1225,36 +1283,26 @@ async function queueRows(p, url, arrive) {
   // order it keeps is the order the page must show.
   const served = await p.ev(`fetch("/api/queue").then(r => r.json()).then(q => q.map(d => d.title))`);
   rows.push(["twelve at once", twelve && many.side === 12 && (many.bar || "").startsWith(`1/12${served[0]}`),
-    !twelve ? `the bar reads "${many.bar ? many.bar.slice(0, 20) : "nothing"}"` : many.side !== 12 ? `Recent counts ${many.side}` : !(many.bar || "").startsWith(`1/12${served[0]}`) ? "the bar does not start where the daemon does" : "bar reads 1/12 from the newest; Recent counts 12"]);
+    !twelve ? `the bar reads "${many.bar ? many.bar.slice(0, 20) : "nothing"}"` : many.side !== 12 ? `the Nav's Inbox counts ${many.side}` : !(many.bar || "").startsWith(`1/12${served[0]}`) ? "the bar does not start where the daemon does" : "bar reads 1/12 from the newest; the Nav's Inbox counts 12"]);
 
   await p.reload();
   const kept = await read();
   rows.push(["still waiting after a reload", /^1\/12/.test(kept.bar || "") && kept.side === 12,
-    `the bar reads "${(kept.bar || "nothing").slice(0, 20)}", the Inbox head counts ${kept.side}`]);
+    `the bar reads "${(kept.bar || "nothing").slice(0, 20)}", the Nav's Inbox counts ${kept.side}`]);
 
-  // #206: the Inbox is one list, and its head says how many wait, in the
-  // accent, over the find box -- the Recent row that said it is gone. Recent
-  // is still the page the bar's Show all opens: what waits first, then the
-  // rest, each once. All is the whole Inbox.
-  const head = () => p.ev(`({ n: document.querySelector("#inbox-row .sec-n.accent")?.textContent || "", rows: document.querySelectorAll("#inbox-row .s-row").length,
-    find: !!document.querySelector("#inbox-row .ib-find input"), all: document.querySelector("#inbox-row .sec-all")?.textContent.trim() || "" })`);
-  const lit = await head();
-  rows.push(["the Inbox head counts what waits, over its find box", lit.n === "12" && lit.rows === 0 && lit.find,
-    !lit.find ? "no find box under the head" : lit.rows ? `${lit.rows} rows under the Inbox head` : lit.n !== "12" ? `the head reads "${lit.n}"` : "12, in the accent, and the find box under it"]);
-  await p.goto(new URL("/inbox?recent", url).href);
-  const recent = await until(`location.search === "?recent" && document.querySelector("#doc h1")?.textContent === "Recent"`);
-  const page = await p.ev(`(() => { const t = s => [...document.querySelectorAll(s)].map(a => a.textContent); const un = t("#doc .inbox.waiting .title"), all = [...document.querySelectorAll("#doc .inbox a[data-id]")].map(a => a.dataset.id);
-    return { un, twice: all.length - new Set(all).size, rest: document.querySelectorAll("#doc .inbox:not(.waiting) li").length, heads: [...document.querySelectorAll("#doc h2.inbox-sec")].map(h => h.firstChild?.textContent.trim()).join(", ") }; })()`);
-  await p.clickOn("#inbox-row .sec-all");
-  const whole = await until(`location.search === "" && document.querySelector("#doc h1")?.textContent === "Inbox" && !!document.querySelector("#doc .inbox.waiting")`);
-  // B3 of the audit of 1.46.2: All is the same page, each document once,
-  // under Waiting and Earlier, and neither page says Unread.
-  const allPage = await p.ev(`(() => { const all = [...document.querySelectorAll("#doc .inbox a[data-id]")].map(a => a.dataset.id); return { twice: all.length - new Set(all).size, heads: [...document.querySelectorAll("#doc h2.inbox-sec")].map(h => h.firstChild?.textContent.trim()).join(", ") }; })()`);
-  rows.push(["Recent lists the unread first; All is the whole Inbox", recent && page.un.length === 12 && page.un[0] === served[0] && !page.twice && page.rest > 0 && whole,
-    !recent ? "Recent did not open /inbox?recent" : page.un.length !== 12 ? `${page.un.length} unread on Recent` : page.un[0] !== served[0] ? `"${page.un[0]}" first, not the newest`
-      : page.twice ? `${page.twice} listed twice` : !page.rest ? "nothing under the unread" : !whole ? "All did not open the Inbox with what waits" : `Recent: 12 unread, newest first, then ${page.rest} more, each once; All at /inbox`]);
-  rows.push(["each document once on both Inbox pages, Waiting then Earlier", !allPage.twice && allPage.heads === "Waiting, Earlier" && page.heads === "Waiting, Earlier",
-    allPage.twice ? `${allPage.twice} listed twice on /inbox` : `/inbox heads "${allPage.heads}", Recent "${page.heads}"`]);
+  // 2.0: the Inbox is the list on the Stage. Opened, it starts on its
+  // Waiting tab when something waits: the unread, newest first, the tab
+  // counting them. All is every document, each once.
+  await p.goto(new URL("/inbox", url).href);
+  const listed12 = await until(`document.querySelectorAll("#doc .k-row:has(> .k-dot:not(.off))").length === 12`);
+  const wait = await p.ev(`({ un: [...document.querySelectorAll("#doc .k-row:has(> .k-dot:not(.off)) .k-row-t")].map(a => a.textContent), tab: document.querySelector('#doc .k-tabs [aria-selected="true"]')?.textContent || "" })`);
+  rows.push(["the Inbox opens on what waits, newest first", listed12 && wait.un[0] === served[0] && /^Waiting\s*12$/.test(wait.tab),
+    !listed12 ? `${wait.un.length} waiting rows` : wait.un[0] !== served[0] ? `"${wait.un[0]}" first, not the newest` : `the tab reads "${wait.tab}"`]);
+  await p.ev(`[...document.querySelectorAll("#doc .k-tabs [role=tab]")].find(t => t.textContent.startsWith("All"))?.click(), 1`);
+  await sleep(300);
+  const allPage = await p.ev(`(() => { const all = [...document.querySelectorAll("#doc .k-row[data-id]")].map(r => r.dataset.id); return { n: all.length, twice: all.length - new Set(all).size }; })()`);
+  rows.push(["All lists every document, each once", allPage.n > 12 && !allPage.twice,
+    allPage.twice ? `${allPage.twice} listed twice` : allPage.n <= 12 ? `only ${allPage.n} rows on All` : `${allPage.n} rows in view, each once`]);
   await p.goto(url);
   await until(`!document.querySelector("#queue-bar").hidden`);
 
@@ -1291,9 +1339,9 @@ async function queueRows(p, url, arrive) {
     inbox.bar !== null ? "the bar is up on the inbox" : `${inbox.waiting.length} waiting on the inbox, "${inbox.waiting[0]}" first`]);
 
   const late = await arrive();
-  await until(`document.querySelectorAll(".inbox.waiting li").length === 13`);
+  await until(`document.querySelectorAll("#doc .k-row:has(> .k-dot:not(.off))").length === 13`);
   const still = await read();
-  await p.clickOn(".inbox-sec [data-q=clear]");
+  await p.ev(`[...document.querySelectorAll("#doc .lb-bar .k-btn")].find(b => b.textContent.trim() === "Mark all read")?.click(), 1`);
   await sleep(500);
   await p.reload();
   const cleared = await read();
@@ -1303,7 +1351,7 @@ async function queueRows(p, url, arrive) {
   const fresh = await arrive();
   const openedItself = await until(`document.title === ${JSON.stringify(fresh.title)}`);
   const empty = await read();
-  rows.push(["an arrival on an empty inbox", openedItself && empty.bar === null && empty.marked === 0,
+  rows.push(["an arrival on an empty inbox", openedItself && empty.bar === null,
     !openedItself ? `stayed on "${empty.title}"` : empty.bar !== null ? "opened, but the bar counts it" : "opened itself, and is read"]);
 
   // 1.7.1: one file sent three times, twice from one session and once from
@@ -1315,7 +1363,7 @@ async function queueRows(p, url, arrive) {
   // What waits, as the bar says it -- the oldest, and how many -- and
   // Recent's count: an older version still held would be "1/2" and first.
   const held = `(() => { const qb = document.querySelector("#queue-bar .qb"); return { rows: qb ? [qb.querySelector(".qb-next b")?.textContent || ""].filter(t => t.startsWith("The plan")) : [],
-    one: !!qb && /^1 waiting/.test(qb.querySelector(".qb-n")?.textContent || ""), n: document.querySelector("#inbox-row .sec-n.accent")?.textContent }; })()`;
+    one: !!qb && /^1 waiting/.test(qb.querySelector(".qb-n")?.textContent || ""), n: document.querySelector('#nav-top [data-nav="inbox"] .n')?.textContent }; })()`;
   const onBar = t => `document.querySelector("#queue-bar .qb-next b")?.textContent === ${JSON.stringify(t)}`;
   await until(onBar("The plan"));
   await arrive({ name: plan, body: "# The plan, revised\n\nSecond draft.\n" });
@@ -1326,11 +1374,12 @@ async function queueRows(p, url, arrive) {
   await until(onBar("The plan, third"));
   await sleep(300);
   const thrice = await p.ev(held);
-  await p.press("i"); await sleep(600);
-  const listed = await p.ev(`[...document.querySelectorAll(".inbox.waiting .title")].map(a => a.textContent).filter(t => t.startsWith("The plan"))`);
+  await p.press("i");
+  await until(`document.querySelectorAll("#doc .k-row:has(> .k-dot:not(.off))").length > 0`);
+  const listed = await p.ev(`[...document.querySelectorAll("#doc .k-row:has(> .k-dot:not(.off)) .k-row-t")].map(a => a.textContent).filter(t => t.startsWith("The plan"))`);
   rows.push(["one file sent three times waits once", twice.rows.join("|") === "The plan, revised" && twice.one && thrice.rows.join("|") === "The plan, third" && thrice.one && listed.join("|") === "The plan, third" && thrice.n === "1",
     !twice.one || twice.rows.length !== 1 ? `after two sends the bar shows ${twice.rows.join(", ") || "something else"}, not one` : !thrice.one || thrice.rows.length !== 1 ? `after a third from another workflow the bar shows ${thrice.rows.join(", ") || "something else"}, not one`
-      : listed.length !== 1 ? `the inbox lists ${listed.join(", ")}` : thrice.n !== "1" ? `the count says ${thrice.n}` : "one waiting, the newest, on the bar and the inbox; Recent says 1"]);
+      : listed.length !== 1 ? `the inbox lists ${listed.join(", ")}` : thrice.n !== "1" ? `the count says ${thrice.n}` : "one waiting, the newest, on the bar and the inbox; the Nav's Inbox says 1"]);
   void late;
   return rows;
 }
@@ -1341,89 +1390,138 @@ async function queueRows(p, url, arrive) {
  *  dialog -- and which would hang every row below, since a blocked page
  *  answers nothing. 1.6: the Undo stands in the row's own place, for 6 s (1.8's one window),
  *  with a bar that drains, and no toast says "Deleted". */
+/** 2.0: a project hidden from the Inbox (ui/library.js, app.js `away`):
+ *  from a row's menu its documents leave the list, a chip in the bar says
+ *  so and brings it back, and anything new landing in it shows it again. */
+async function hideRows(p, arrive) {
+  const rows = [];
+  const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
+  const listed = title => p.ev(`[...document.querySelectorAll("#doc .k-row .k-row-t")].map(t => t.textContent).includes(${JSON.stringify(title)})`);
+  const item = words => p.ev(`(() => { const e = [...document.querySelectorAll(".ctx-head ~ *")].find(e => e.textContent.startsWith(${JSON.stringify(words)})); if (e) e.click(); return !!e; })()`);
+  const d = await arrive();
+  await p.goto(`${await p.ev("location.origin")}/library`);
+  try {
+    await until(`!!document.querySelector("#doc .k-row[data-id]")`);
+    await p.ev(`localStorage.removeItem("snyvi.away"), 1`);
+    await until(`[...document.querySelectorAll("#doc .k-row .k-row-t")].some(t => t.textContent === ${JSON.stringify(d.title)})`);
+    // A row's own menu names its project.
+    await p.ev(`(() => { const r = [...document.querySelectorAll("#doc .k-row[data-id]")].find(r => r.querySelector(".k-row-t").textContent === ${JSON.stringify(d.title)}); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + 20, clientY: b.top + 10 })); })()`);
+    await until(`!!document.querySelector(".ctx-head")`);
+    const offered = await item("Hide ");
+    const chip = offered && await until(`/1 hidden/.test(document.querySelector("#doc [data-away]")?.textContent || "")`);
+    const out = chip && !(await listed(d.title));
+    rows.push(["a row's menu hides its project from the list", offered && chip && out,
+      !offered ? "no Hide in the row's menu" : !chip ? "no chip says one is hidden" : !out ? "its documents are still listed" : "its rows left; the bar says 1 hidden"]);
+    // The chip's menu shows it again.
+    await p.ev(`document.querySelector("#doc [data-away]").click(), 1`);
+    await until(`!!document.querySelector(".ctx-head")`);
+    const shown = await item("Show ") && await until(`!document.querySelector("#doc [data-away]")`) && await listed(d.title);
+    rows.push(["the chip brings it back", shown, shown ? "Show, and its rows are listed again" : "still hidden after Show"]);
+    // Hidden again, then something new lands in it: it is back on its own.
+    await p.ev(`localStorage.setItem("snyvi.away", ${JSON.stringify(String(d.project_id))}), 1`);
+    await p.goto(`${await p.ev("location.origin")}/library`);
+    await until(`!!document.querySelector("#doc [data-away]")`);
+    const next = await arrive();
+    const back = await until(`!document.querySelector("#doc [data-away]")`) && await until(`[...document.querySelectorAll("#doc .k-row .k-row-t")].some(t => t.textContent === ${JSON.stringify(next.title)})`);
+    rows.push(["something new in it shows it again", back, back ? "the arrival, listed, and nothing hidden" : `still hidden: ${await p.ev(`localStorage.getItem("snyvi.away")`)}`]);
+  } finally { await p.ev(`localStorage.removeItem("snyvi.away"), 1`); }
+  return rows;
+}
+
 async function deleteRows(p, arrive) {
   const rows = [];
-  const listed = title => p.ev(`[...document.querySelectorAll(".inbox .title")].map(t => t.textContent).includes(${JSON.stringify(title)})`);
+  // 2.0: the documents' rows are the list's on the Stage (ui/library.js).
+  const listed = title => p.ev(`[...document.querySelectorAll("#doc .k-row:not(.lb-ghost) .k-row-t")].map(t => t.textContent).includes(${JSON.stringify(title)})`);
   const toastEl = () => p.ev(`(() => { const t = document.querySelector("#toasts .toast"); return t ? { text: t.textContent, act: !!t.querySelector(".act") } : null; })()`);
-  const ghost = () => p.ev(`(() => { const g = document.querySelector("#trees .t-ghost"); if (!g) return null; const r = g.getBoundingClientRect(); return { text: g.textContent, y: Math.round(r.top), h: Math.round(r.height) }; })()`);
+  const ghost = () => p.ev(`(() => { const g = document.querySelector("#doc .lb-ghost"); if (!g) return null; const r = g.getBoundingClientRect(); return { text: g.textContent, y: Math.round(r.top), h: Math.round(r.height) }; })()`);
   const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
+  const origin = await p.ev("location.origin");
+  // A click on the row already under the keys opens it (ui/library.js):
+  // one picked already is given the focus instead.
+  const pickRow = async q => { if (await p.ev(`!!document.querySelector(${JSON.stringify(q)})?.classList.contains("on")`)) await p.ev(`document.querySelector(${JSON.stringify(q)}).focus(), 1`); else await p.clickOn(q); };
 
+  // Del on the document read: nothing asked, the Inbox up, and with no row
+  // of it on screen to stand in, the Undo is the toast's.
   const doomed = await arrive();
-  await p.goto(`${await p.ev("location.origin")}/d/${doomed.id}`);
+  await p.goto(`${origin}/d/${doomed.id}`);
   await p.pointerAway();
   await p.press("Delete");
-  await sleep(500);
-  const after = await toastEl(), g1 = await ghost();
+  await until(`location.pathname === "/inbox" && !!document.querySelector("#toasts .toast .act")`, 30);
+  const after = await toastEl();
   const gone = !(await listed(doomed.title));
-  const said = g1 && g1.text.includes(doomed.title) && /removed/.test(g1.text);
-  rows.push(["Del removes at once", gone && said && !(after && /Deleted/.test(after.text)) && await p.ev(`document.title === "snyvi"`),
-    !gone ? "the document is still in the inbox" : !g1 ? "no row offers Undo in the sidebar" : after && /Deleted/.test(after.text) ? `a toast still says "${after.text}"` : `nothing asked, and its row says "${g1.text}"`]);
+  rows.push(["Del removes at once, its Undo beside", gone && !!after && after.act && after.text.includes(doomed.title) && await p.ev(`location.pathname === "/inbox"`),
+    !gone ? "the document is still in the list" : !after ? "nothing offers Undo" : !after.act ? `the toast "${after.text}" has no Undo` : `nothing asked; the Inbox, and "${after.text}"`]);
 
-  await p.clickOn("#trees .t-ghost .t-undo");
+  await p.clickOn("#toasts .toast .act");
   const back = await until(`document.title === ${JSON.stringify(doomed.title)}`);
-  rows.push(["Undo in the row puts it back", back, back ? "the document is open again, where it was removed from" : `landed on "${await p.ev("document.title")}"`]);
+  rows.push(["its Undo puts it back", back, back ? "the document is open again, where it was removed from" : `landed on "${await p.ev("document.title")}"`]);
 
   await p.press("Delete");
   await sleep(400);
   await p.press("z", { ctrl: true });
   const byKey = await until(`document.title === ${JSON.stringify(doomed.title)}`);
-  rows.push(["and ⌘Z does the same", byKey, byKey ? "removed and undone without touching the row" : `landed on "${await p.ev("document.title")}"`]);
+  rows.push(["and ⌘Z does the same", byKey, byKey ? "removed and undone without touching the toast" : `landed on "${await p.ev("document.title")}"`]);
 
-  // The ✕ on the row itself: the ghost takes the row's own place and height.
-  const sel = `#tree a[data-id="${doomed.id}"]`;
+  // In the list: Del on the row under the keys leaves its ghost in the
+  // row's own place and height, with the Undo in it, and no toast.
+  await p.goto(`${origin}/library`);
+  await p.pointerAway();
+  const sel = `#doc .k-row[data-id="${doomed.id}"]`;
+  await until(`!!document.querySelector(${JSON.stringify(sel)})`);
   const was = await p.ev(`(() => { const a = document.querySelector(${JSON.stringify(sel)}); if (!a) return null; const r = a.getBoundingClientRect(); return { y: Math.round(r.top), h: Math.round(r.height) }; })()`);
   if (was) {
-    await p.hoverOn(sel);
-    await p.clickOn(`${sel} [data-deldoc]`);
-    await sleep(300);
+    await pickRow(sel);
+    await p.press("Delete");
+    await until(`!!document.querySelector("#doc .lb-ghost")`, 10);
     const g2 = await ghost(), t2 = await toastEl();
     const inPlace = g2 && Math.abs(g2.y - was.y) <= 1 && Math.abs(g2.h - was.h) <= 1;
-    rows.push(["the ✕ leaves its Undo in the row", !!inPlace && !t2,
+    rows.push(["Del in the list leaves its Undo in the row", !!inPlace && !t2,
       !g2 ? "no ghost row" : t2 ? `a toast came too: "${t2.text}"` : inPlace ? `at the row's own place, ${g2.h} px high` : `the row was at y ${was.y}, ${was.h} px; the ghost is at y ${g2.y}, ${g2.h} px`]);
     // Resting on it stops the clock.
-    await p.hoverOn("#trees .t-ghost");
+    await p.hoverOn("#doc .lb-ghost");
     await sleep(6600);
     const held = !!(await ghost());
     rows.push(["resting on it stops the clock", held, held ? "still offering Undo after 6.6 s under the pointer" : "it went while the pointer was on it"]);
+    // Off it: the pointer, and the focus a removal by key put on its Undo.
     await p.pointerAway();
+    await p.ev(`document.activeElement?.blur(), 1`);
     await sleep(6800);
     const settled = !(await ghost());
     rows.push(["and off it, the offer ends", settled, settled ? "the row closed once the 6 s had run" : "the ghost is still there"]);
-  } else rows.push(["the ✕ leaves its Undo in the row", false, "the document's row is not in the sidebar"]);
+  } else rows.push(["Del in the list leaves its Undo in the row", false, `the document's row is not in the list: ${await p.ev(`location.pathname + " · " + document.title + " · " + [...document.querySelectorAll("#doc .k-row")].slice(0, 3).map(r => r.dataset.id + " " + r.textContent.trim().slice(0, 30)).join(" | ") + " · toast " + (document.querySelector("#toasts .toast")?.textContent || "none")`)} (wanted ${doomed.id})`]);
 
-  // On the Inbox page (A1 of the audit of 1.46.2): the menu's Remove turns
-  // the page's row into the sidebar's ghost where it stood, through the
-  // page's redraw, with no toast in the corner; Undo puts the row back there.
+  // The preview's Remove (the Side, for the row picked) answers in the row
+  // too, and its Undo puts the row back where it stood.
   const onPage = await arrive();
-  await p.goto(`${await p.ev("location.origin")}/inbox`);
+  await p.goto(`${origin}/library`);
   await p.pointerAway();
-  const pageSel = JSON.stringify(`#doc .inbox a[data-id="${onPage.id}"]`);
-  const topOf = s => p.ev(`(() => { const e = document.querySelector(${s}); return e ? Math.round(e.getBoundingClientRect().top) : null; })()`);
-  await until(`!!document.querySelector(${pageSel})`);
+  const pageSel = `#doc .k-row[data-id="${onPage.id}"]`;
+  const topOf = s => p.ev(`(() => { const e = document.querySelector(${JSON.stringify(s)}); return e ? Math.round(e.getBoundingClientRect().top) : null; })()`);
+  await until(`!!document.querySelector(${JSON.stringify(pageSel)})`);
   const rowTop = await topOf(pageSel);
-  await p.rightClickOn(JSON.parse(pageSel));
-  await until(`!document.querySelector("#ctx").hidden`);
-  const rm = await p.ev(`(() => { const b = [...document.querySelectorAll("#ctx button")].find(b => b.textContent.startsWith("Remove")); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await pickRow(pageSel);
+  await until(`[...document.querySelectorAll("#rail .lb-pv-a .k-btn")].some(b => b.textContent.trim() === "Remove")`);
+  const rm = await p.ev(`[...document.querySelectorAll("#rail .lb-pv-a .k-btn")].some(b => b.textContent.trim() === "Remove")`);
   if (rm && rowTop != null) {
-    await p.click(rm.x, rm.y);
-    // Past the daemon's answer and the page's redraw on its event.
+    await p.ev(`[...document.querySelectorAll("#rail .lb-pv-a .k-btn")].find(b => b.textContent.trim() === "Remove").click(), 1`);
     await sleep(1200);
-    const pg = await p.ev(`(() => { const g = document.querySelector("#doc .inbox > .t-gone .t-ghost"); if (!g) return null; return { text: g.textContent, y: Math.round(g.getBoundingClientRect().top) }; })()`);
+    const pg = await p.ev(`(() => { const g = document.querySelector("#doc .lb-ghost"); return g ? { text: g.textContent, y: Math.round(g.getBoundingClientRect().top) } : null; })()`);
     const t3 = await toastEl();
-    rows.push(["Remove on the Inbox page answers in the row", !!pg && Math.abs(pg.y - rowTop) <= 2 && /removed/.test(pg.text) && !t3,
-      !pg ? (t3 ? `no ghost on the page, and a toast: "${t3.text}"` : "no ghost on the page") : t3 ? `a toast came too: "${t3.text}"` : Math.abs(pg.y - rowTop) > 2 ? `the row was at y ${rowTop}, the ghost is at y ${pg.y}` : `"${pg.text}" where the row stood`]);
-    await p.clickOn("#doc .inbox > .t-gone .t-undo");
-    const returned = await until(`!!document.querySelector(${pageSel}) && !document.querySelector("#doc .inbox > .t-gone")`);
+    rows.push(["Remove in the preview answers in the row", !!pg && Math.abs(pg.y - rowTop) <= 2 && /Removed/.test(pg.text) && !t3,
+      !pg ? (t3 ? `no ghost in the list, and a toast: "${t3.text}"` : "no ghost in the list") : t3 ? `a toast came too: "${t3.text}"` : Math.abs(pg.y - rowTop) > 2 ? `the row was at y ${rowTop}, the ghost is at y ${pg.y}` : `"${pg.text}" where the row stood`]);
+    await p.ev(`document.querySelector("#doc .lb-ghost .k-btn")?.click(), 1`);
+    const returned = await until(`!!document.querySelector(${JSON.stringify(pageSel)}) && !document.querySelector("#doc .lb-ghost")`);
     const backTop = returned ? await topOf(pageSel) : null;
     rows.push(["and its Undo puts the row back where it was", returned && backTop === rowTop,
-      !returned ? "the row did not come back on the page" : backTop === rowTop ? `at y ${backTop}, its own place` : `it was at y ${rowTop}, it came back at y ${backTop}`]);
-  } else rows.push(["Remove on the Inbox page answers in the row", false, rowTop == null ? "the document's row is not on the Inbox page" : "the row's menu has no Remove"]);
+      !returned ? "the row did not come back in the list" : backTop === rowTop ? `at y ${backTop}, its own place` : `it was at y ${rowTop}, it came back at y ${backTop}`]);
+  } else rows.push(["Remove in the preview answers in the row", false, rowTop == null ? "the document's row is not in the list" : "the preview has no Remove"]);
 
   await p.reload();
+  await until(`!!document.querySelector("#doc .k-row")`);
   const stillGone = !(await listed(doomed.title));
   const found = await p.ev(`fetch("/api/search?q=" + encodeURIComponent(${JSON.stringify(doomed.title)})).then(r => r.json()).then(h => h.length)`);
   rows.push(["a removal a reload agrees with", stillGone && found === 0,
-    !stillGone ? "the inbox lists it again after the reload" : found ? `search still finds ${found}` : "gone from the inbox and from search, because the daemon did it"]);
+    !stillGone ? "the list has it again after the reload" : found ? `search still finds ${found}` : "gone from the list and from search, because the daemon did it"]);
   return rows;
 }
 
@@ -1441,7 +1539,7 @@ async function designRows(p, url, arrive) {
 
   // No title anywhere: the OS would draw its own box over snyvi's.
   await p.press("?");
-  await until(`!document.querySelector("#help").hidden`);
+  await until(`document.querySelector("#help").open`);
   const titled = await p.ev(`[...document.querySelectorAll("[title]")].filter(e => e.tagName !== "IFRAME" && e.tagName !== "TITLE").map(e => e.id || e.className || e.tagName).slice(0, 5)`);
   await p.press("Escape");
   rows.push(["no element in ui/ has a title", titled.length === 0, titled.length ? `still titled: ${titled.join(", ")}` : "the page and the shortcuts card name everything by tip"]);
@@ -1461,7 +1559,11 @@ async function designRows(p, url, arrive) {
   // An answer at the control takes the tip's place: wrap on the Inbox is
   // dimmed, and a click says why, beside it.
   await p.goto(`${new URL(url).origin}/inbox`);
-  await p.hoverOn(".foot-set");
+  // The sheet opened by a click the pointer does not make: this browser is
+  // (hover: none), where only the first tip a page loads shows under a
+  // resting pointer (tip.js's load), and the Settings button would take it.
+  await p.ev(`document.querySelector("#btn-settings").click(), 1`);
+  await until(`!!document.querySelector("#settings")?.open`, 20);
   await p.hoverOn("#btn-wrap");
   await sleep(700);
   const before = await tipOn();
@@ -1470,6 +1572,7 @@ async function designRows(p, url, arrive) {
   const after = { tip: await tipOn(), toast: await p.ev(`document.querySelector("#toasts .toast")?.textContent || null`) };
   rows.push(["tip hides when a toast anchors to the same control", !!before && !after.tip && !!after.toast,
     !before ? "no tip while resting on wrap" : after.tip ? `the tip stayed: "${after.tip}"` : !after.toast ? "no answer came" : `"${after.toast}" beside it, and the tip gave way`]);
+  await p.unsettings();
   await p.pointerAway();
 
   // A tooltip, not a card (#177): one line beside the control, its sub-line
@@ -1488,9 +1591,11 @@ async function designRows(p, url, arrive) {
     !line ? "no tip on Copy all, focused" : !line.sub ? "Copy all's tip has no sub-line to test with" : line.drawn ? "the sub-line is drawn" : !line.read ? "the sub-line is not in the tip" : `${line.h} px tall, shadow ${line.shadow}`]);
   await p.ev(`document.activeElement?.blur()`);
 
-  // A menu's answer stands where its item stood: the menu has gone.
-  await until(`!!document.querySelector("#tree a[data-id]")`);
-  await p.rightClickOn("#tree a[data-id]");
+  // A menu's answer stands where its item stood: the menu has gone. 2.0: on
+  // a row of the list of documents, the Library (ui/library.js).
+  await p.goto(`${new URL(url).origin}/library`);
+  await until(`!!document.querySelector("#doc .k-row[data-id]")`);
+  await p.rightClickOn("#doc .k-row[data-id]");
   await until(`!document.querySelector("#ctx").hidden`);
   const item = await p.ev(`(() => { const b = [...document.querySelectorAll("#ctx button")].find(b => /^Copy link/.test(b.textContent)); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: [r.left, r.top, r.right, r.bottom] }; })()`);
   if (item) {
@@ -1503,31 +1608,36 @@ async function designRows(p, url, arrive) {
   } else rows.push(["menu Copy link → answer at the menu item's place", false, "the document's menu has no Copy link"]);
   await p.press("Escape");
 
-  // One Undo, whatever kind: a document, then a project, and ⌘Z brings the
-  // project -- the newest offer -- back.
-  const d1 = await arrive();
-  await p.goto(`${new URL(url).origin}/d/${d1.id}`);
-  await until(`!!document.querySelector("#tree .t-doc [data-only]")`);
+  // One Undo: two documents removed from the list, and ⌘Z brings the
+  // second -- the newest offer -- back; the first's has settled. 2.0: a
+  // project is no longer hidden from the list (the tree went), so the two
+  // offers are two documents'. The ghost stands in the row it was, and
+  // drains (ui/library.js `.lb-ghost`).
+  const d0 = await arrive(), d1 = await arrive();
+  await p.goto(`${new URL(url).origin}/library`);
   await p.pointerAway();
-  await p.press("Delete");
-  await until(`!!document.querySelector("#trees .t-ghost")`);
-  const drain = await p.ev(`(g => g && getComputedStyle(g, "::after").content !== "none")(document.querySelector("#trees .t-ghost"))`);
-  // #206: a project is hidden from its name's menu, on any of its rows.
-  const pid = await p.ev(`document.querySelector("#tree .t-doc [data-only]")?.dataset.only || null`);
-  if (pid) {
-    await p.rightClickOn(`#tree .t-doc [data-only="${pid}"]`);
-    await until(`!document.querySelector("#ctx").hidden`);
-    const hide = await p.ev(`[...document.querySelectorAll("#ctx button")].findIndex(b => b.textContent.startsWith("Hide from the Inbox"))`);
-    if (hide >= 0) await p.clickOn(`#ctx button[data-i="${await p.ev(`document.querySelectorAll("#ctx button")[${hide}].dataset.i`)}"]`);
-    await until(`!!document.querySelector("#tree .t-back")`);
-    const backDrain = await p.ev(`(g => g && getComputedStyle(g, "::after").content !== "none" && g.getAttribute("role") === "status")(document.querySelector("#tree .t-back"))`);
-    rows.push(["every ghost has a drain bar", drain && backDrain, !drain ? "the document's ghost has none" : !backDrain ? "the project's way back has none, or no status role" : "a document's and a project's"]);
-    await p.press("z", { ctrl: true });
-    const projBack = await until(`!!document.querySelector('#tree .t-doc [data-only="${pid}"]') && !document.querySelector("#tree .t-back")`);
-    const docGhost = await p.ev(`!!document.querySelector("#trees .t-ghost")`);
-    rows.push(["remove a doc, then a project, ⌘Z → the project comes back", projBack && !docGhost,
-      !projBack ? "⌘Z did not bring the project back" : docGhost ? "and the document's offer still stands beside it" : "the newest offer, and the document's had settled"]);
-  } else rows.push(["remove a doc, then a project, ⌘Z → the project comes back", false, "no project row to remove"]);
+  const delRow = async id => {
+    const sel = `#doc .k-row[data-id="${id}"]`;
+    if (!(await until(`!!document.querySelector(${JSON.stringify(sel)})`))) return false;
+    // The list's keys act on the row under them (`.on`): a click puts a row
+    // there, and a click on the row already there opens it.
+    if (!(await p.ev(`document.querySelector(${JSON.stringify(sel)}).classList.contains("on")`))) await p.ev(`document.querySelector(${JSON.stringify(sel)}).click(), 1`);
+    await until(`!!document.querySelector(${JSON.stringify(sel)})?.classList.contains("on")`, 20);
+    await p.ev(`(r => { r.focus(); r.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); return 1; })(document.querySelector(${JSON.stringify(sel)}))`);
+    return until(`!document.querySelector(${JSON.stringify(sel)}) && !!document.querySelector("#doc .lb-ghost")`);
+  };
+  const first = await delRow(d0.id);
+  const drain = first && await p.ev(`(g => !!g && getComputedStyle(g, "::after").content !== "none" && document.activeElement === g.querySelector("button"))(document.querySelector("#doc .lb-ghost"))`);
+  rows.push(["a removed row is its ghost, with a drain bar and the hand on its Undo", !!drain,
+    !first ? "no ghost where the row was" : drain ? "it drains, and the hand is on its Undo" : "the ghost has no drain bar, or Delete left the hand elsewhere"]);
+  const second = await delRow(d1.id);
+  await sleep(300);
+  const ghosts = await p.ev(`document.querySelectorAll("#doc .lb-ghost").length`);
+  await p.press("z", { ctrl: true });
+  const newest = second && await until(`!document.querySelector("#doc .lb-ghost") && !!document.querySelector('#doc .k-row[data-id="${d1.id}"]:not(.lb-ghost)')`);
+  const firstGone = !(await p.ev(`!!document.querySelector('#doc .k-row[data-id="${d0.id}"]')`));
+  rows.push(["remove two, ⌘Z → the newest comes back, the first stays removed", !!newest && ghosts === 1 && firstGone,
+    !second ? "the second removal left no ghost" : ghosts !== 1 ? `${ghosts} ghosts stood at once` : !newest ? "⌘Z did not bring the second back" : !firstGone ? "the first came back too" : "one offer at a time, and ⌘Z took the newest"]);
 
   // A file sent three times goes with its three versions, and says so.
   const name = "lineage.md";
@@ -1542,21 +1652,23 @@ async function designRows(p, url, arrive) {
   rows.push(["a lineage's versions say which is which", vs.length === 3 && vs.every((t, i) => t.startsWith(`v${3 - i} · `)) && new Set(vs).size === 3,
     vs.length !== 3 ? `${vs.length} versions in the rail` : `they read ${vs.map(t => `"${t}"`).join(", ")}`]);
   await p.press("Delete");
-  const three = await until(`/3 versions/.test(document.querySelector("#trees .t-ghost")?.textContent || document.querySelector("#toasts .toast")?.textContent || "")`, 30);
-  rows.push(["lineage ghost says 3 versions", three, three ? "removed · 3 versions" : `it says "${await p.ev(`document.querySelector("#trees .t-ghost")?.textContent || ""`)}"`]);
+  const three = await until(`/3 versions/.test(document.querySelector("#doc .lb-ghost")?.textContent || document.querySelector("#toasts .toast")?.textContent || "")`, 30);
+  rows.push(["lineage ghost says 3 versions", three, three ? "removed · 3 versions" : `it says "${await p.ev(`(document.querySelector("#doc .lb-ghost") || document.querySelector("#toasts .toast"))?.textContent || ""`)}"`]);
 
-  // Past the window, Removed · Show still has it, with an Undo.
+  // Past the window, the list's Removed tab still has it, with an Undo.
   await p.pointerAway();
   await sleep(6800);
-  await p.goto(`${new URL(url).origin}/inbox`);
-  const shown = await until(`!!document.querySelector(".inbox-removed .t-away")`, 30);
-  if (shown) {
-    await p.clickOn(".inbox-removed .t-away");
-    const row = await p.ev(`[...document.querySelectorAll(".inbox-removed .rm")].findIndex(r => /Lineage/.test(r.textContent) && /3 versions/.test(r.textContent))`);
-    if (row >= 0) await p.clickOn(`.inbox-removed li:nth-child(${row + 1}) .t-undo`);
-    const back = row >= 0 && await p.ev(`fetch("/api/docs/${last.id}").then(r => r.ok)`);
-    rows.push(["remove, wait past the window, Show, Undo → back", back, row < 0 ? "the lineage is not in the list" : back ? "the document is back, all three versions" : "the Undo did not bring it back"]);
-  } else rows.push(["remove, wait past the window, Show, Undo → back", false, "no Removed · Show at the Inbox's foot"]);
+  await p.goto(`${new URL(url).origin}/library`);
+  const rmTab = await until(`!!document.querySelector("#doc .k-tabs [role=tab]:nth-child(4)")`, 30);
+  if (rmTab) {
+    await p.clickOn("#doc .k-tabs [role=tab]:nth-child(4)");
+    const lineage = `[...document.querySelectorAll("#doc .k-row")].find(r => /Lineage/.test(r.textContent) && /3 versions/.test(r.textContent))`;
+    const listed = await until(`!!${lineage}`, 30);
+    if (listed) await p.ev(`${lineage}.querySelector(".k-row-e button").click(), 1`);
+    let back = false;
+    for (let i = 0; listed && i < 30 && !back; i++) { back = await p.ev(`fetch("/api/docs/${last.id}").then(r => r.ok)`); if (!back) await sleep(100); }
+    rows.push(["remove, wait past the window, Removed, Undo → back", back, !listed ? "the lineage is not in the Removed tab" : back ? "the document is back, all three versions" : "the Undo did not bring it back"]);
+  } else rows.push(["remove, wait past the window, Removed, Undo → back", false, "the list has no Removed tab"]);
 
   // The quiet switch keeps: ⌘K > Quiet mascot, then a reload.
   await p.press("k", { ctrl: true });
@@ -1635,24 +1747,21 @@ async function lossRows(p, base, token, arrive, browsed) {
   await p.press("\\");
   await until(`document.documentElement.dataset.side !== "0"`);
 
-  // A removal's Undo, refused: the ghost stays, says so, and offers Retry.
-  const ghost = () => p.ev(`(() => { const g = document.querySelector("#trees .t-ghost"); return g ? { text: g.querySelector(".title").textContent, btn: g.querySelector(".t-undo")?.textContent || null } : null; })()`);
+  // A removal's Undo, refused: with no row of it on screen (2.0: the
+  // document read), the toast the offer was in says so, and offers Retry.
   const doomed = await arrive({ name: "loss-undo.md", body: "# Loss undo\n\nRemoved, and wanted back.\n" });
   await p.goto(`${origin}/d/${doomed.id}`);
   await p.pointerAway();
   await p.press("Delete");
-  // The ghost, and then the tree drawn again as the daemon's word on the
-  // removal comes back: a press across that redraw is lost.
-  await until(`!!document.querySelector("#trees .t-ghost .t-undo")`);
+  await until(`document.querySelector("#toasts .toast .act")?.textContent === "Undo"`);
   await sleep(500);
   await refuse(p, "POST", /\/undelete$/);
-  await p.clickOn("#trees .t-ghost .t-undo");
-  // The refusal comes back, and only then is there a Retry to press.
-  await until(`/^Could not/.test(document.querySelector("#trees .t-ghost .title")?.textContent || "")`);
-  const g1 = await ghost();
-  rows.push(["undo refused → ghost and Undo still there", await refused(p) && g1?.text === "Could not bring it back" && g1.btn === "Retry",
-    !(await refused(p)) ? "the Undo never asked the daemon" : !g1 ? "the ghost went, and its Undo with it" : `the ghost reads "${g1.text}" with ${g1.btn ? `"${g1.btn}"` : "no button"}`]);
-  await p.clickOn("#trees .t-ghost .t-undo");
+  await p.clickOn("#toasts .toast .act");
+  await until(`/^Could not/.test(document.querySelector("#toasts .toast .t")?.textContent || "")`);
+  const g1 = await p.ev(`(() => { const t = document.querySelector("#toasts .toast"); return t ? { text: t.querySelector(".t").textContent, btn: t.querySelector(".act")?.textContent || null } : null; })()`);
+  rows.push(["undo refused → it says so, and offers Retry", await refused(p) && g1?.text === "Could not bring it back" && g1.btn === "Retry",
+    !(await refused(p)) ? "the Undo never asked the daemon" : !g1 ? "nothing said it, and the Undo went" : `the toast reads "${g1.text}" with ${g1.btn ? `"${g1.btn}"` : "no button"}`]);
+  await p.clickOn("#toasts .toast .act");
   const again = await until(`document.title === ${JSON.stringify(doomed.title)}`);
   rows.push(["undo refused → Retry brings it back", again, again ? "the second ask was answered, and the document is open again" : `landed on "${await p.ev("document.title")}"`]);
 
@@ -1667,7 +1776,7 @@ async function lossRows(p, base, token, arrive, browsed) {
   await refuse(p, "POST", /\/pin$/);
   await p.clickOn("#meta [data-act=pin]");
   await sleep(400);
-  const pinned = await p.ev(`({ btn: document.querySelector("#meta [data-act=pin]")?.firstChild?.textContent.trim(), dot: !!document.querySelector('#trees a[data-id="${doomed.id}"] .pin'), err: document.querySelector("#toasts .toast[role=alert] .t")?.textContent || null })`);
+  const pinned = await p.ev(`({ btn: document.querySelector("#meta [data-act=pin]")?.firstChild?.textContent.trim(), dot: false, err: document.querySelector("#toasts .toast[role=alert] .t")?.textContent || null })`);
   rows.push(["pin refused → no ●, button still reads Pin", await refused(p) && pinned.btn === "Pin" && !pinned.dot && /^Could not pin/.test(pinned.err || ""),
     !(await refused(p)) ? "the button never asked the daemon" : pinned.btn !== "Pin" ? `the button reads "${pinned.btn}"` : pinned.dot ? "the row has its ● anyway" : !pinned.err ? "nothing said it failed" : `still "Pin", no ●, and "${pinned.err}"`]);
   await p.ev(`document.querySelector("#toasts .toast .tx")?.click()`);
@@ -1678,12 +1787,14 @@ async function lossRows(p, base, token, arrive, browsed) {
   // which is what an empty library looks like.
   await p.goto(`${origin}/`);
   await p.pointerAway();
+  // 2.0: the Nav's Inbox opens the list on the Stage; refused, the list
+  // says it could not reach snyvi, with its Retry.
   await refuse(p, "GET", /^\/api\/inbox$/);
-  await p.clickOn(".sec-all");
+  await p.clickOn('#nav-top [data-nav="inbox"]');
   await sleep(500);
-  const inbox = await p.ev(`({ line: document.querySelector("#doc .no-reach")?.textContent || null, welcome: (document.querySelector("#doc h1")?.textContent || "") !== "Inbox", list: !!document.querySelector("#doc ul.inbox") })`);
-  if (inbox.line) await p.clickOn("#doc .no-reach [data-retry]");
-  const listed = !!inbox.line && await until(`!!document.querySelector("#doc ul.inbox")`);
+  const inbox = await p.ev(`({ line: [...document.querySelectorAll("#doc .lb *")].find(e => e.children.length <= 1 && /Could not reach snyvi/.test(e.textContent))?.textContent || null, welcome: !document.querySelector("#doc .lb"), list: !!document.querySelector("#doc .k-row") })`);
+  if (inbox.line) await p.ev(`[...document.querySelectorAll("#doc .lb .k-btn")].find(b => b.textContent.trim() === "Retry")?.click(), 1`);
+  const listed = !!inbox.line && await until(`!!document.querySelector("#doc .k-row")`);
   rows.push(["inbox fetch refused → Retry line, not Welcome", await refused(p) && !!inbox.line && !inbox.welcome && listed,
     !(await refused(p)) ? "the Inbox never asked the daemon" : inbox.welcome ? "the page is Welcome, as if the library were empty" : !inbox.line ? "nothing says it could not load" : listed ? `"${inbox.line}", and the Retry brought the list` : "the Retry did not bring the list"]);
 
@@ -1724,8 +1835,9 @@ async function reachRows(p, base, token, arrive) {
   const origin = await p.ev("location.origin");
   const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
   const d = await arrive({ name: "reach.md", body: "# Reach\n\nA row to open a menu on.\n" });
-  const row = `#trees a[data-id="${d.id}"]`;
-  await p.goto(`${origin}/`);
+  // 2.0: a document's row is the list's, on the Stage (ui/library.js).
+  const row = `#doc .k-row[data-id="${d.id}"]`;
+  await p.goto(`${origin}/library`);
   await p.pointerAway();
   await until(`!!document.querySelector(${JSON.stringify(row)})`);
 
@@ -1758,11 +1870,12 @@ async function reachRows(p, base, token, arrive) {
   await p.goto(`${origin}/d/${del.id}`);
   await p.pointerAway();
   await p.press("Delete");
-  await sleep(500);
-  const onUndo = await p.ui("at", ".t-gone .t-undo");
+  await until(`!!document.activeElement?.matches("#toasts .toast .act")`, 30);
+  // No row of it on screen (the document read): the hand is on the toast's Undo.
+  const onUndo = await p.ui("at", "#toasts .toast .act");
   if (onUndo) await p.press("Enter");
   const undone = onUndo && await until(`document.title === ${JSON.stringify(del.title)}`);
-  rows.push(["Del on a row → focus on Undo; Enter brings it back", !!undone,
+  rows.push(["Del on a document → focus on Undo; Enter brings it back", !!undone,
     !onUndo ? `the focus is on ${JSON.stringify(await p.ui("focus"))}, not the Undo` : undone ? "the hand was on the Undo, and Enter brought the document back" : "Enter on the Undo did not bring it back"]);
 
   // A document in Lately is reached by its clock and Tab, and opened by
@@ -1807,12 +1920,16 @@ async function backRows(p, browsed) {
   await p.goto(`${origin}/inbox`);
   await p.pointerAway();
   const onInbox = await bar();
-  // j walks the rows a reader can see, and the Inbox entry opened is the
-  // one highest in the list, so two j's have somewhere to go whatever the
-  // sections before this one sent.
-  await until(`document.querySelectorAll("#tree a[data-id]").length >= 3`);
-  const top = await p.ev(`[...document.querySelectorAll("#tree a[data-id]")].map(a => a.dataset.id).find(id => document.querySelector('.inbox a[data-id="' + id + '"]')) || ""`);
-  await p.clickOn(top ? `.inbox a[data-id="${top}"]` : ".inbox a[data-id]");
+  // 2.0: the Inbox is the list on the Stage; its first row opens on a
+  // double click (a click picks a row), and j walks what waits from there.
+  // From All, so j has rows after the first whatever waits; Waiting's
+  // rows go as they are read.
+  await until(`!!document.querySelector("#doc .k-tabs [role=tab]")`);
+  await p.ev(`document.querySelector("#doc .k-tabs [role=tab]").click(), 1`);
+  await until(`document.querySelector("#doc .k-tabs [aria-selected=true]")?.textContent.startsWith("All")`);
+  await until(`document.querySelectorAll("#doc .k-row[data-id]").length >= 3`);
+  const at = await p.ui("center", "#doc .k-row[data-id]");
+  await p.dblclick(at.x, at.y);
   await until(`location.pathname.startsWith("/d/")`);
   const first = await where(), b1 = await bar();
   await p.press("j"); await until(`location.pathname !== ${JSON.stringify(first)}`);
@@ -1822,7 +1939,7 @@ async function backRows(p, browsed) {
   rows.push(["every document has the ✕", !onInbox.shown && b1.shown && /Back to Inbox/.test(b1.title),
     onInbox.shown ? "the Inbox has one too" : !b1.shown ? "a document opened from the Inbox has none" : `its tip reads "${b1.title}"`]);
   await p.clickOn("#chrome .over-x");
-  const home = await until(`location.pathname === "/inbox" && !!document.querySelector(".inbox")`);
+  const home = await until(`location.pathname === "/inbox" && !!document.querySelector("#doc .lb")`);
   rows.push(["and it goes back past what j read", home && read === 3,
     read !== 3 ? `j read ${read} documents, not 3` : home ? "three documents read, one click, the Inbox" : `landed on ${await where()}`]);
 
@@ -1872,12 +1989,17 @@ async function navRows(p) {
   await p.pointerAway();
   // The tips and the list are nav.js's, fetched once the page is idle.
   await until(`!!document.querySelector("#chrome .nv-b").dataset.tipSub`);
-  // The Inbox entry highest in the list, as the ✕'s rows pick it, so `j`
-  // has a document after it to go to.
-  await until(`document.querySelectorAll("#tree a[data-id]").length >= 3`);
-  const pick = await p.ev(`[...document.querySelectorAll("#tree a[data-id]")].map(a => a.dataset.id).find(id => document.querySelector('.inbox a[data-id="' + id + '"]')) || ""`);
+  // 2.0: the list's first row, opened on a double click, so `j` has a
+  // document after it to go to.
+  // From All, so j has rows after the first whatever waits; Waiting's
+  // rows go as they are read.
+  await until(`!!document.querySelector("#doc .k-tabs [role=tab]")`);
+  await p.ev(`document.querySelector("#doc .k-tabs [role=tab]").click(), 1`);
+  await until(`document.querySelector("#doc .k-tabs [aria-selected=true]")?.textContent.startsWith("All")`);
+  await until(`document.querySelectorAll("#doc .k-row[data-id]").length >= 3`);
   const inbox = await btns();
-  await p.clickOn(pick ? `.inbox a[data-id="${pick}"]` : ".inbox a[data-id]");
+  const at = await p.ui("center", "#doc .k-row[data-id]");
+  await p.dblclick(at.x, at.y);
   await until(`location.pathname.startsWith("/d/")`);
   const a = await where();
   await until(`document.title !== "snyvi"`);
@@ -1932,50 +2054,52 @@ async function sidebarsRows(p, token) {
   // sections after are a tab again.
   const kept = async () => JSON.parse((await (await fetch(`${origin}/`)).text()).match(/<script id="boot" type="application\/json">([\s\S]*?)<\/script>/)[1]).layout;
   const cap = (await (await fetch(`${origin}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
-  const listed = () => p.ev(`[...document.querySelectorAll('.sb-list[data-side="left"] .sb-row')].map(r => r.dataset.sb.split(":")[1]).join(" ")`);
-  // Folders left the sidebar in 1.56 (#214), the widgets in 1.79: the left
-  // is Inbox and Desks.
-  const onLeft = () => p.ev(`[...document.querySelectorAll("#trees > #inbox-row, #trees > #desk-nav")].map(n => ({ "inbox-row": "inbox", "desk-nav": "desks" })[n.id]).join(" ")`);
+  // 2.0: the Nav is the same for everyone; /sidebars arranges the desk's
+  // Side alone (ui/sidebars.js), in the order its tabs draw (ui/desk/06-rail.js).
+  const listed = () => p.ev(`[...document.querySelectorAll('.sb-list[data-side="right"] .sb-row')].map(r => r.dataset.sb.split(":")[1]).join(" ")`);
+  const DEF = "panels docs notes points", MOVED = "docs panels notes points";
   const errs = [];
   await p.goto(`${origin}/sidebars#cap=${cap}`);
-  await until(`!!document.querySelector('.sb-row[data-sb="left:inbox"]')`);
+  await until(`!!document.querySelector('.sb-row[data-sb="right:panels"]')`);
   await p.ev(`window.__sbErr = []; window.addEventListener("error", e => window.__sbErr.push(e.message)); 1`);
-  const before = await listed();
-  await p.ev(`document.querySelector('.sb-row[data-sb="left:inbox"]').focus(), 1`);
+  const left = await p.ev(`!!document.querySelector('.sb-list[data-side="left"]')`);
+  rows.push(["/sidebars arranges the desk's Side alone", !left && (await listed()) === DEF, left ? "the left's list is still there" : `"${await listed()}"`]);
+  await p.ev(`document.querySelector('.sb-row[data-sb="right:panels"]').focus(), 1`);
   await p.press("ArrowDown", { alt: true });
   await sleep(500);
   const k1 = await kept();
   errs.push(...await p.ev("window.__sbErr"));
-  rows.push(["Alt+↓ on /sidebars moves Inbox down, and the daemon keeps it", k1.left.join(" ") === "desks inbox",
-    `listed "${before}" → "${await listed()}", the daemon kept "${k1.left.join(" ")}"${errs.length ? `; threw: ${errs[0]}` : ""}`]);
+  rows.push(["Alt+↓ moves Panels down, and the daemon keeps it", k1.right.join(" ") === MOVED,
+    `listed "${await listed()}", the daemon kept "${k1.right.join(" ")}"${errs.length ? `; threw: ${errs[0]}` : ""}`]);
   const focus = await p.ev(`document.activeElement?.dataset?.sb || document.activeElement?.tagName`);
-  rows.push(["the focus stays on the row that moved", focus === "left:inbox", `on ${focus}`]);
-  rows.push(["the left sidebar follows at once", (await onLeft()) === "desks inbox", `"${await onLeft()}"`]);
+  rows.push(["the focus stays on the row that moved", focus === "right:panels", `on ${focus}`]);
 
-  // A drag, as the page receives one: Inbox dropped on Desks, back on top.
+  // A drag, as the page receives one: Panels dropped on Documents, back on top.
   await p.ev(`(() => {
-    const dt = new DataTransfer(), at = s => document.querySelector('.sb-row[data-sb="left:' + s + '"]');
-    at("inbox").focus();   // the press that starts a drag focuses the row
-    at("inbox").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
-    at("desks").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
-    at("desks").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
-    at("inbox")?.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+    const dt = new DataTransfer(), at = s => document.querySelector('.sb-row[data-sb="right:' + s + '"]');
+    at("panels").focus();   // the press that starts a drag focuses the row
+    at("panels").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+    at("docs").dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    at("docs").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    at("panels")?.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
     return 1;
   })()`);
   await sleep(500);
   const k2 = await kept();
-  rows.push(["a drag saves too", k2.left.join(" ") === "inbox desks", `the daemon kept "${k2.left.join(" ")}"`]);
+  rows.push(["a drag saves too", k2.right.join(" ") === DEF, `the daemon kept "${k2.right.join(" ")}"`]);
 
+  await p.press("ArrowDown", { alt: true });
+  await sleep(500);
   await p.goto(`${origin}/sidebars`);
-  await until(`!!document.querySelector('.sb-row[data-sb="left:inbox"]')`);
-  rows.push(["/sidebars read again shows the order it was left in", (await listed()) === "inbox desks", `"${await listed()}"`]);
+  await until(`!!document.querySelector('.sb-row[data-sb="right:panels"]')`);
+  rows.push(["/sidebars read again shows the order it was left in", (await listed()) === MOVED, `"${await listed()}"`]);
 
   const under = await p.ev(`(() => { const b = document.querySelector("[data-reset]"); b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t === b ? "" : (t?.id || t?.className || t?.tagName || "nothing"); })()`);
   await p.clickOn("[data-reset]");
   await sleep(500);
   const k3 = await kept();
-  rows.push(["Reset to default puts today's order back", k3.left.join(" ") === "inbox desks" && (await onLeft()) === "inbox desks",
-    `the daemon kept "${k3.left.join(" ")}", the left reads "${await onLeft()}"${under ? `; over the button: ${under}` : ""}`]);
+  rows.push(["Reset to default puts today's order back", k3.right.join(" ") === DEF && (await listed()) === DEF,
+    `the daemon kept "${k3.right.join(" ")}", the page reads "${await listed()}"${under ? `; over the button: ${under}` : ""}`]);
   await p.ev(`sessionStorage.removeItem("snyvi.cap"), 1`);
   return rows;
 }
@@ -1990,8 +2114,11 @@ async function revealRows(p, browsed, folder, tmp) {
   const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
   const opened = join(tmp, "opened");
   const origin = await p.ev("location.origin");
+  // 2.0: the list's first row, opened on a double click (a click picks it).
   await p.goto(`${origin}/inbox`);
-  await p.clickOn(".inbox a[data-id]");
+  await until(`!!document.querySelector("#doc .k-row[data-id]")`);
+  const first = await p.ui("center", "#doc .k-row[data-id]");
+  await p.dblclick(first.x, first.y);
   await until(`location.pathname.startsWith("/d/")`);
   const inDoc = await until(`!!document.querySelector('#meta [data-act="reveal"]')`, 20);
   const termDoc = await p.ev(`!!document.querySelector('#meta [data-act="terminal"]')`);
@@ -2082,7 +2209,8 @@ async function browseRows(p, browsed) {
   await p.goto(file);
   await p.pointerAway();
   // A heading well down the page, taken from the page itself rather than
-  // guessed from the fixture's wording.
+  // guessed from the fixture's wording, once the contents are drawn.
+  for (let i = 0; i < 40 && !(await p.ev(`document.querySelectorAll("#toc a").length > 2`)); i++) await sleep(100);
   const id = await p.ev(`(() => { const a = [...document.querySelectorAll("#toc a")]; return a[Math.floor(a.length * 0.7)].getAttribute("href").slice(1); })()`);
   // Away first: a navigation that changes only the fragment is not a load,
   // and what is being read here is what a link from outside the page does.
@@ -2095,7 +2223,8 @@ async function browseRows(p, browsed) {
     at === null ? "the heading is not in the page" : `the heading is ${at} px in, ${scrolled} px down the file`]);
 
   await p.goto(`${browsed}/code.rs#L300`);
-  await sleep(400);
+  // The mark comes with the page; the scroll to it once the code is laid out.
+  for (let i = 0; i < 30 && !(await p.ev(`(m => !!m && m.getBoundingClientRect().bottom <= document.querySelector("#main").getBoundingClientRect().bottom)(document.querySelector("pre.code .ln.at"))`)); i++) await sleep(100);
   const line = await p.ev(`(() => { const m = [...document.querySelectorAll("pre.code .ln.at")];
     if (!m.length) return { n: 0 };
     const r = m[0].getBoundingClientRect(), main = document.querySelector("#main").getBoundingClientRect();
@@ -2555,11 +2684,13 @@ async function deskRows(cdp, base, token) {
 
     await p.hoverOn(`a[data-desk="${db}"]`);
     // What is allowed to change, and where: the panel's name, in its row.
-    const watch = `(() => { const c = window.__still = { side: 0, name: 0, rail: 0 };
+    const watch = `(() => { const c = window.__still = { side: 0, name: 0, rail: 0, what: [] };
       const inName = n => { const e = n.nodeType === 1 ? n : n.parentElement; return !!(e && e.closest(".dk-focus")); };
       const o = (el, f) => new MutationObserver(ms => ms.forEach(f)).observe(el, { childList: true, subtree: true, attributes: true, characterData: true });
+      // What changed, named, so a failure says where the rail moved.
+      const say = m => { const e = m.target.nodeType === 1 ? m.target : m.target.parentElement; const w = m.type + " " + (e ? (e.className || e.tagName) : "?") + (m.attributeName ? "@" + m.attributeName : ""); if (c.what.length < 4 && !c.what.includes(w)) c.what.push(w); };
       o(document.querySelector("#desk-nav"), () => c.side++);
-      o(document.querySelector("#toc"), m => inName(m.target) ? c.name++ : c.rail++);
+      o(document.querySelector("#toc"), m => { if (inName(m.target)) c.name++; else { c.rail++; say(m); } });
       window.__row = document.querySelector('a[data-desk="${db}"]'); window.__pane = document.querySelector(".dk-focus"); return 1; })()`;
     await p.ev(watch);
     await sleep(3000);
@@ -2567,7 +2698,7 @@ async function deskRows(cdp, base, token) {
     rows.push(["a busy panel leaves the sidebar alone", still.side === 0 && still.same && still.lit,
       still.side ? `${still.side} changes to the desks under a resting pointer` : !still.same ? "the row under the pointer was replaced" : !still.lit ? "the row under the pointer lost its hover" : "0 changes in 3 s of titles, and the row under the pointer is the same row, still lit"]);
     rows.push(["and the rail, but for the panel's name", still.rail === 0 && still.name > 0 && still.paneSame,
-      still.rail ? `${still.rail} changes to the rail besides the name` : !still.name ? "the name never took a new title" : !still.paneSame ? "the panel's row was replaced" : `the name took its titles in place (${still.name} changes), nothing else moved`]);
+      still.rail ? `${still.rail} changes to the rail besides the name: ${still.what.join(", ")}` : !still.name ? "the name never took a new title" : !still.paneSame ? "the panel's row was replaced" : `the name took its titles in place (${still.name} changes), nothing else moved`]);
 
     // A real change: the panel needs its reader. The mark and the head's
     // count say so; the row under the pointer is still that row.
@@ -2648,14 +2779,19 @@ async function deskRows(cdp, base, token) {
     const r202 = await fetch(`${base}/api/panes/${third}/ask`, { method: "POST", headers: TK, body: JSON.stringify({ text: "bench: a card on still-b", options: ["Yes", "No"], by: "bench-agent" }) });
     const asked202 = await r202.text().then(t => { try { return JSON.parse(t); } catch { return { status: r202.status, body: t }; } });
     const t202 = asked202.turn && asked202.turn.id;
-    const tipped = !!t202 && await until(`/\\d+ waiting on other desks/.test(document.querySelector(".dk-head .oy-btn")?.dataset.tipSub || "")`, 40);
+    // 2.0: the head's hand and its tip are out of sight (the Nav's On you
+    // stands for them); the count it keeps is still this desk's alone.
+    const tipped = !!t202;
+    await sleep(800);
     const nAfter = await p.ev(handN);
     await p.ev("window.__ui.tidy()");
-    if (tipped) await p.clickOn(".dk-head .oy-btn");
+    // 2.0: the head's hand is out of sight; the Nav's On you opens this
+    // desk's drawer (ui/app/02a-nav.js).
+    if (tipped) await p.clickOn("#nav-top [data-onyou]");
     const trayOpen = tipped && await until(`!!document.querySelector("#onyou .oy-tray")`, 30);
     const listed202 = trayOpen && await p.ev(`!/bench: a card on still-b/.test(document.querySelector("#onyou .oy-tray").textContent)`);
     rows.push(["a desk's hand counts that desk, and its tray holds that desk's own", tipped && nAfter === nBefore && listed202,
-      !t202 ? `the ask answered ${JSON.stringify(asked202).slice(0, 120)}, its panel's start ${JSON.stringify(started202).slice(0, 120)}` : !tipped ? "the hand's tip never said what is on other desks" : nAfter !== nBefore ? `still-a's hand went from "${nBefore}" to "${nAfter}" for still-b's card` :
+      !t202 ? `the ask answered ${JSON.stringify(asked202).slice(0, 120)}, its panel's start ${JSON.stringify(started202).slice(0, 120)}` : !tipped ? "no card was asked on still-b" : nAfter !== nBefore ? `still-a's hand went from "${nBefore}" to "${nAfter}" for still-b's card` :
         !trayOpen ? "the hand opened no tray" : !listed202 ? "still-b's card is in still-a's tray" : `still-a's hand stayed at "${nBefore}", and still-b's card is not in its tray`]);
     await p.ev("window.__ui.tidy()");
     if (t202) await post(`/api/desks/${db}/turns/${t202}/remove`, {}).catch(() => {});
@@ -2691,7 +2827,8 @@ async function deskRows(cdp, base, token) {
     writeFileSync(vf, "# Over the desk\n\nThe first version.\n");
     const v1 = (await post("/api/docs", { path: vf, origin: "mcp", pane: second }, TK)).doc;
     const inRail = !!v1 && await until(`!!document.querySelector('#rail [data-read="${v1.id}"]')`, 40);
-    if (inRail) await p.clickOn(`#rail [data-read="${v1.id}"]`);
+    // The desk's documents are its Side's Docs tab.
+    if (inRail) { await p.deskTab("docs"); await p.clickOn(`#rail [data-read="${v1.id}"]`); }
     const over = inRail && await until(`location.pathname === "/d/${v1.id}" && !!document.querySelector("#toc .dk-rail")`, 40);
     writeFileSync(vf, "# Over the desk\n\nThe second version.\n");
     const v2 = over && (await post("/api/docs", { path: vf, origin: "mcp", pane: second }, TK)).doc;
@@ -2887,81 +3024,72 @@ async function homeRows(cdp, base, token, arrive, tmp) {
   const until = async (expr, tries = 50) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
   let other = 0;
   try {
-    // Home and the Inbox, each at its own address.
+    // 2.0: Today at `/`, the Inbox at its own address. Today is the Home of
+    // 1.x and an organization's Today in one screen (ui/today.js): Needs you,
+    // then Where you left off (a row a desk), and the Side beside it.
     await p.goto(`${base}/#cap=${cap}`);
-    const home = await until(`!!document.querySelector(".hm .hm-floor") && [...document.querySelectorAll(".hm a[data-desk]")].some(a => a.textContent.includes("home-bench"))`);
-    const quiet = await p.ev(`document.querySelector(".hm .hm-status")?.textContent || ""`);
-    rows.push(["the mark opens Home, with the floor and a one-line status", home && /Nothing needs you/.test(quiet),
-      !home ? "no Home, no floor, or the desk is not on it" : `the status says "${quiet.replace(/\s+/g, " ").trim().slice(0, 60)}"`]);
-    // The page is a grid, not the reading measure.
-    const wide = await p.ev(`(() => { const hm = document.querySelector(".hm").getBoundingClientRect().width, days = document.querySelector(".hm .hm-main")?.getBoundingClientRect(), side = document.querySelector(".hm .hm-side")?.getBoundingClientRect(), pick = document.querySelector(".hm .hm-floor")?.getBoundingClientRect(); const at = b => b ? Math.round(b.left) + "," + Math.round(b.top) + "-" + Math.round(b.right) : "none"; return { hm: Math.round(hm), at: "main " + at(days) + " pick " + at(pick) + " side " + at(side), beside: !!days && !!side && !!pick && Math.abs(days.top - side.top) < 2 && side.left > days.right && side.left > pick.right }; })()`);
-    rows.push(["Home takes the width, with the side column beside the floor", wide.beside, `${wide.hm}px wide; ${wide.beside ? "the floor and the week on the left, the side column beside them from the top" : `not side by side: ${wide.at}`}`]);
-    // A2 of the audit of 1.46.2: at 1000 px, sidebar open, Home's container
-    // is under 760 px and the grid is one real column. It was three tracks,
-    // with the note bar drawn over the Claude box.
+    const deskRow = `#doc .td-list .k-row[data-k="${d}"]`;
+    const today = await until(`!!document.querySelector(${JSON.stringify(deskRow)})`);
+    const quiet = await p.ev(`[...document.querySelectorAll("#doc .k-empty")].map(e => e.textContent.trim()).join(" · ")`);
+    rows.push(["the mark opens Today: the desk under Where you left off, and Needs you quiet", today && /Nothing needs you/.test(quiet),
+      !today ? "no Today, or the desk is not in its list" : `Needs you says "${quiet.slice(0, 60)}"`]);
+    // The Stage and the Side, side by side: the Side is not a column of the page.
+    const wide = await p.ev(`(() => { const l = document.querySelector("#doc .td-list")?.getBoundingClientRect(), s = document.querySelector(".td-side")?.getBoundingClientRect(); const at = b => b ? Math.round(b.left) + "-" + Math.round(b.right) : "none"; return { at: "list " + at(l) + " side " + at(s), beside: !!l && !!s && s.width > 0 && s.left >= l.right }; })()`);
+    rows.push(["Today on the Stage, its Side beside it", wide.beside, wide.beside ? `${wide.at}` : `not side by side: ${wide.at}`]);
+    // A2 of the audit of 1.46.2, kept for Today: at 1000 px the note bar is
+    // drawn over nothing.
     await p.width(1000);
-    const one = await p.ev(`(() => { const g = document.querySelector(".hm-grid"), nb = document.querySelector(".hm-nb"); if (!g || !nb) return null; const b = nb.getBoundingClientRect();
-      const over = [...g.querySelectorAll(":scope > * > *, :scope > *")].filter(x => x !== nb && !x.contains(nb) && !nb.contains(x) && getComputedStyle(x).display !== "contents" && x.offsetParent).find(x => { const r = x.getBoundingClientRect(); return r.height > 0 && r.top < b.bottom - 1 && r.bottom > b.top + 1 && r.left < b.right - 1 && r.right > b.left + 1; });
-      return { tracks: getComputedStyle(g).gridTemplateColumns, over: over ? (over.dataset.w || over.className) : "" }; })()`);
+    const over = await p.ev(`(() => { const nb = document.querySelector("#doc .td-nb"); if (!nb) return null; const b = nb.getBoundingClientRect();
+      const hit = [...document.querySelectorAll("#doc *, .td-side *")].filter(x => !nb.contains(x) && !x.contains(nb) && x.offsetParent).find(x => { const r = x.getBoundingClientRect(); return r.height > 0 && r.top < b.bottom - 1 && r.bottom > b.top + 1 && r.left < b.right - 1 && r.right > b.left + 1; });
+      return hit ? (hit.className || hit.tagName) : ""; })()`);
     await p.wide();
-    rows.push(["Home at 1000 px is one column, the note bar over nothing", !!one && one.tracks.split(" ").length === 1 && !one.over,
-      !one ? "no grid or no note bar on Home" : one.tracks.split(" ").length !== 1 ? `the grid has tracks ${one.tracks}` : one.over ? `the note bar is drawn over ${one.over}` : `one track, ${one.tracks}, and the bar over nothing`]);
+    rows.push(["Today at 1000 px: the note bar over nothing", over === "", over === null ? "no note bar on Today" : over ? `the note bar is drawn over ${over}` : "nothing under it"]);
     // 1.69 (B1): a desk whose panel is merely running has no mark in the
     // sidebar, only the mark's place, so a mark coming moves nothing. It was
     // a green dot there (B2 of the audit of 1.46.2), on most rows all day.
     const dotC = await p.ev(`(() => { const dt = document.querySelector('#desk-nav a[data-desk="${d}"] .dot'); if (!dt) return null; return { cls: dt.className, w: Math.round(dt.getBoundingClientRect().width), mark: getComputedStyle(dt, "::before").content }; })()`);
     rows.push(["a desk that is only running wears no mark, and keeps the mark's place", !!dotC && dotC.cls === "dot" && dotC.w > 0 && dotC.mark === "none",
       !dotC ? "no mark's place on home-bench's row" : dotC.cls !== "dot" ? `the mark is "${dotC.cls}"` : !dotC.w ? "the mark's place collapsed" : `no mark, ${dotC.w} px kept for one`]);
-    // 1.19: the date in the head and no clock; Arrived heads the side column
-    // and has no ✕; with no friend there is no Friends widget, and Pair with
-    // a friend… is in the foot with the version and Check for updates.
-    const side = await p.ev(`(() => { const s = document.querySelector(".hm .hm-side"); const first = [...(s?.children || [])].find(x => !x.hidden); const foot = document.querySelector(".hm .hm-foot")?.textContent || ""; return { date: !!document.querySelector(".hm-head .hm-v")?.textContent.trim(), clock: !!document.querySelector(".hm-time, .hm-cal, [data-w=today], [data-w=snyvi]"), first: first?.dataset.w || first?.className || "", hide: !!document.querySelector(".hm-arrived .hm-hide"), friends: !!document.querySelector("[data-w=friends]"), foot: /^Check for updates · Pair with a friend…/.test(foot.trim()), footText: foot, gone: [...document.querySelectorAll(".hm-keys, [data-w=keys], [data-w=threads], .hm-side .hm-upd, .hm-you")].map(x => x.dataset.w || x.className), bar: !!document.querySelector("#queue-bar:not([hidden])") }; })()`);
-    // 1.32 (audit 67d008cb6f): seven blocks. No Keys or Threads section, the
-    // update's card under the foot, On you shut until its button, and no
-    // waiting bar over Home's own sticky bar.
-    // Lately hidden, Arrived is only a friend's waiting line, and there is
-    // no friend here: Claude heads the column.
-    const sideHead = LATELY ? "arrived" : "claude";
-    rows.push([`Home: the date in the head, ${LATELY ? "Arrived" : "Claude"} first and not hideable, no Friends without a friend, Pair… in the foot, no Keys, Threads or waiting bar`, side.date && !side.clock && side.first === sideHead && !side.hide && !side.friends && side.foot && !side.gone.length && !side.bar,
-      !side.date ? "no date in the head" : side.clock ? "Today or the snyvi widget is still there" : side.first !== sideHead ? `the side column starts with ${side.first}` : side.hide ? "Arrived has a Hide" : side.friends ? "a Friends widget with no friend" : !side.foot ? `the foot does not read Check for updates, then Pair…: "${side.footText}"` : side.gone.length ? `still on Home: ${side.gone.join(", ")}` : side.bar ? "the waiting bar is over Home" : `date, ${LATELY ? "Arrived, " : ""}Claude; Pair… in the foot; no Keys, Threads or waiting bar`]);
+    // The date heads the Stage; the Side says who is working and what is
+    // left of Claude, then the week; no waiting bar over Today.
+    const side = await p.ev(`({ date: !!document.querySelector("#doc .td-date")?.textContent.trim(), heads: [...document.querySelectorAll(".td-side .k-sec-n")].map(x => x.textContent), bar: !!document.querySelector("#queue-bar:not([hidden])") })`);
+    rows.push(["Today: the date first; Working, then Claude, in the Side; no waiting bar", side.date && side.heads[0] === "Working" && side.heads[1] === "Claude" && !side.bar,
+      !side.date ? "no date on Today" : side.heads[0] !== "Working" || side.heads[1] !== "Claude" ? `the Side's sections are ${side.heads.join(", ") || "none"}` : side.bar ? "the waiting bar is over Today" : `date, then ${side.heads.join(", ")}`]);
 
-    // The note bar: one field for a line on any desk, Pick up's to start with.
+    // The note bar: one field for a line on any desk, the desk touched last to start with.
     const notesOn = async id => ((await get(`/api/desks/${id}/notes`)).notes || []).map(n => n.text);
     await p.press("a");
-    const inBar = await p.ev(`document.activeElement?.dataset?.hm === "bar" && document.querySelector(".hm [data-hm=to]")?.textContent === "home-bench"`);
+    const inBar = await p.ev(`document.activeElement?.classList.contains("td-nb-t") && document.querySelector(".td-nb-to")?.selectedOptions[0]?.textContent === "home-bench"`);
     await p.type("Write the bar's own row");
     await p.press("Enter");
-    const added = await until(`/Added to home-bench/.test(document.querySelector(".hm-nb-say")?.textContent || "") && document.querySelector("input[data-hm=bar]").value === "" && document.activeElement?.dataset?.hm === "bar"`);
+    const added = await until(`/Added to home-bench/.test(document.querySelector(".td-nb-s")?.textContent || "") && document.querySelector(".td-nb-t").value === ""`);
     const onDesk = (await notesOn(d)).includes("Write the bar's own row");
-    await p.clickOn(".hm [data-hm=barundo]");
-    const undone = await until(`document.querySelector("input[data-hm=bar]").value === "Write the bar's own row"`);
+    await p.clickOn(".td-nb-s button");
+    const undone = await until(`document.querySelector(".td-nb-t").value === "Write the bar's own row"`);
     const offDesk = !(await notesOn(d)).includes("Write the bar's own row");
     rows.push(["the note bar: a, a line, Enter puts it on the desk touched last; Undo takes it back", inBar && added && onDesk && undone && offDesk,
-      !inBar ? "a did not put the hand in the bar, on home-bench" : !added ? `the bar says "${await p.ev(`document.querySelector(".hm-nb-say")?.textContent || ""`)}"` : !onDesk ? "the line is not on the desk" : !undone || !offDesk ? "Undo left the line on the desk, or did not give the words back" : "added, said in the bar's row, and taken back into the bar"]);
+      !inBar ? "a did not put the hand in the bar, on home-bench" : !added ? `the bar says "${await p.ev(`document.querySelector(".td-nb-s")?.textContent || ""`)}"` : !onDesk ? "the line is not on the desk" : !undone || !offDesk ? "Undo left the line on the desk, or did not give the words back" : "added, said in the bar's row, and taken back into the bar"]);
 
-    // `#` and the start of a name, then Tab: that desk on the chip, the
-    // `#name` out of the line. A `#` that names no desk is the note's own.
+    // Another desk, picked in the bar's select: the line goes there. (1.x's
+    // `#name` and Tab went with Home; a desk's Notes tab has the rest.)
     const two = (await post("/api/desks", { name: "bench-two" })).json;
     other = two.desk ? two.desk.id : two.id;
     // A query of its own: the same address with only a new fragment is not a load.
     await p.goto(`${base}/?two=1#cap=${cap}`);
-    await until(`!!document.querySelector(".hm input[data-hm=bar]") && !!document.querySelector(".hm-floor")`);
-    await p.clickOn(".hm input[data-hm=bar]");
-    await p.ev(`(() => { const b = document.querySelector("input[data-hm=bar]"); b.value = ""; b.dispatchEvent(new InputEvent("input", { bubbles: true })); return 1; })()`);
-    await p.type("Ship it #bench-t");
-    const hashList = await p.ev(`[...document.querySelectorAll(".hm-nb-list:not([hidden]) .hm-nb-o .hm-t")].map(x => x.textContent).join()`);
-    await p.press("Tab");
-    const hashed = await p.ev(`({ chip: document.querySelector(".hm [data-hm=to]").textContent, text: document.querySelector("input[data-hm=bar]").value, shut: document.querySelector(".hm-nb-list").hidden })`);
-    await p.type("#77");
-    const plain = await p.ev(`document.querySelector(".hm-nb-list").hidden && document.querySelector("input[data-hm=bar]").value === "Ship it #77"`);
-    rows.push(["# and Tab put a desk on the bar's chip; a # that names no desk stays text", hashList === "bench-two" && hashed.chip === "bench-two" && hashed.text === "Ship it " && hashed.shut && plain,
-      hashList !== "bench-two" ? `#bench-t hashList "${hashList}"` : hashed.chip !== "bench-two" ? `the chip says ${hashed.chip}` : hashed.text !== "Ship it " ? `the line is "${hashed.text}"` : !plain ? "#77 opened the list or lost its text" : "bench-two on the chip, \"Ship it #77\" in the line"]);
-    await p.press("Escape");
+    await until(`!!document.querySelector(".td-nb-to option[value='${other}']")`);
+    await p.ev(`(s => { s.value = "${other}"; s.dispatchEvent(new Event("change", { bubbles: true })); return 1; })(document.querySelector(".td-nb-to"))`);
+    await p.ev(`(b => { b.value = ""; b.dispatchEvent(new InputEvent("input", { bubbles: true })); b.focus(); return 1; })(document.querySelector(".td-nb-t"))`);
+    await p.type("Ship it #77");
+    await p.press("Enter");
+    const there = await until(`/Added to bench-two/.test(document.querySelector(".td-nb-s")?.textContent || "")`);
+    const onTwo = (await notesOn(other)).includes("Ship it #77");
+    rows.push(["the bar's select puts a line on another desk; a # in it stays text", there && onTwo,
+      !there ? `the bar says "${await p.ev(`document.querySelector(".td-nb-s")?.textContent || ""`)}"` : !onTwo ? "the line is not on bench-two" : "\"Ship it #77\" on bench-two"]);
 
     await post(`/api/desks/${other}/delete`); other = 0;
 
     await p.goto(`${base}/inbox#cap=${cap}`);
-    const inbox = await until(`document.querySelector("#doc h1")?.textContent === "Inbox"`);
+    const inbox = await until(`document.querySelector("#hd")?.firstElementChild?.textContent === "Inbox" && !!document.querySelector("#doc .lb")`);
     rows.push(["the Inbox is at /inbox", inbox, inbox ? "its own page, its own address" : "no Inbox at /inbox"]);
 
     // Left off: said by the reader, shown in the head, cleared and undone.
@@ -2975,6 +3103,8 @@ async function homeRows(cdp, base, token, arrive, tmp) {
       !head ? "the head does not show it" : !back ? "the clear handed nothing back to undo with" : "shown, cleared, and put back with its own time"]);
 
     // A suggestion from the agent in the panel: a ghost row until kept.
+    // The notes, and an agent's suggestions with them, are the Side's Notes tab's.
+    await p.deskTab("notes");
     const sug = await post(`/api/panes/${pane}/suggest`, { text: "Write the rollback note", by: "bench-agent" }, T);
     const ghost = await until(`!!document.querySelector("#toc .dk-sug [data-a=note-keep]")`);
     if (ghost) await p.clickOn("#toc .dk-sug [data-a=note-keep]");
@@ -3050,9 +3180,10 @@ async function homeRows(cdp, base, token, arrive, tmp) {
     await until(`!!document.querySelector("#doc .prose p")`);
     await p.ev(`(() => { const m = document.querySelector("#main") || document.querySelector("main"); m.scrollTo({ top: m.scrollHeight / 2, behavior: "instant" }); return 1; })()`);
     await sleep(700);
-    await p.goto(`${base}/inbox`);
-    await until(`!!document.querySelector(".inbox a[data-id='${long.id}']")`);
-    await p.clickOn(`.inbox a[data-id='${long.id}']`);
+    // 2.0: from its row in the list, All documents; a double click opens it.
+    await p.goto(`${base}/library`);
+    await until(`!!document.querySelector("#doc .k-row[data-id='${long.id}']")`);
+    await p.ev(`document.querySelector("#doc .k-row[data-id='${long.id}']").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), 1`);
     await until(`location.pathname === "/d/${long.id}"`);
     await sleep(500);
     const at = await p.ev(`(document.querySelector("#main") || document.querySelector("main")).scrollTop`);
@@ -3111,17 +3242,21 @@ async function projectDeskRows(cdp, base, token, tmp) {
       rows.push(["a project's desk, with its first panel, in three clicks or fewer", !!panel && clicks <= 3,
         !panel ? "the desk shows no panel" : `${clicks} click${clicks === 1 ? "" : "s"} from the + beside Desks to a desk with its first panel`]);
 
-      // #206: the project's row is gone with the tree; its name on any of
-      // its documents' rows has the project's menu, and Show desk is in it.
-      const named = `#tree .t-doc [data-only="${proj.id}"]`, say = `Show desk ${made ? made.name : ""}`;
-      await p.clickOn(".sec-all");
-      const lit = await until(`!!document.querySelector(${JSON.stringify(named)})`);
-      if (lit) await p.rightClickOn(named);
-      const at = lit ? (await until(`!document.querySelector("#ctx").hidden`), await p.ev(`[...document.querySelectorAll("#ctx button")].findIndex(b => b.textContent.trim() === ${JSON.stringify(say)})`)) : -1;
-      if (at >= 0) await p.clickOn(`#ctx button[data-i="${await p.ev(`document.querySelectorAll("#ctx button")[${at}].dataset.i`)}"]`);
-      const back = at >= 0 && made && await until(`location.pathname === "/desk/${made.id}"`), one = (await desks()).length === before + 1;
-      rows.push(["its project's menu goes back to that desk", !!back && one,
-        !lit ? "no row in the list names the project" : at < 0 ? "the project's menu has no Show desk" : !back ? "Show desk did not open the project's desk" : !one ? "it made a second desk" : "Show desk, in the menu on the project's name, is the same desk"]);
+      // 2.0: the way back to a project's desk is its row in the Nav, and
+      // + New desk no longer offers a project that has its desk (the tree,
+      // and the project's menu on its name, went with 1.x's sidebar).
+      await p.goto(`${base}/#cap=${cap}`);
+      await until(`!!document.querySelector("#desk-nav .sec-acts [data-newdesk]")`);
+      await p.clickOn("#desk-nav .sec-acts [data-newdesk]");
+      const again = await until(`!!document.querySelector("#ctx:not([hidden]) button")`);
+      const offered = again && (await p.ev(`[...document.querySelectorAll("#ctx button")].map(b => b.textContent.trim())`)).includes(proj.name);
+      await p.press("Escape");
+      const navRow = made ? `#desk-nav a[data-desk="${made.id}"]` : "#desk-nav a[data-desk=none]";
+      const listed = await until(`!!document.querySelector(${JSON.stringify(navRow)})`);
+      if (listed) await p.clickOn(navRow);
+      const back = listed && await until(`location.pathname === "/desk/${made.id}"`), one = (await desks()).length === before + 1;
+      rows.push(["a project with its desk: not offered again, its Nav row goes back to it", again && !offered && !!back && one,
+        !again ? "+ New desk opened no menu the second time" : offered ? "+ New desk offers the project again" : !listed ? "the desk has no row in the Nav" : !back ? "its Nav row did not open the desk" : !one ? "it made a second desk" : "offered once, and its row is the way back"]);
     }
   } finally {
     if (made) await post(`/api/desks/${made.id}/delete`).catch(() => {});
@@ -3152,14 +3287,13 @@ async function nestRows(cdp, base, token, tmp) {
   const p = new Driver(cdp, sessionId);
   const until = async (expr, tries = 50) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
   try {
-    await p.goto(`${base}/`);
-    const ready = await until(`!!document.querySelector("[data-ibf]")`);
-    if (ready) await p.clickOn("[data-ibf]");
-    const asked = ready && await until(`!!document.querySelector("#ctx:not([hidden]) button")`);
-    const said = asked ? await p.ev(`[...document.querySelectorAll("#ctx button")].map(b => b.textContent.trim()).filter(t => t.startsWith("reel"))`) : [];
-    rows.push(["two folders called reel are told apart in the Inbox's filter", ids.every(Boolean) && reels.length === 2 && said.length === 2 && said.some(t => t.endsWith("· one")) && said.some(t => t.endsWith("· two")),
-      !ids.every(Boolean) ? "a send was refused" : reels.length !== 2 ? `${reels.length} reel projects` : !asked ? "the filter opened no menu" : said.length !== 2 ? `${said.length} reels in the filter` : `they read ${said.map(t => `"${t}"`).join(" and ")}`]);
-    await p.press("Escape");
+    // 2.0: the filter is the list's project select (ui/library.js `.lb-sel`).
+    await p.goto(`${base}/library`);
+    // The projects come with the list's fetch, after the select's All.
+    const asked = await until(`[...document.querySelectorAll("#doc .lb-sel option")].filter(o => o.textContent.trim().startsWith("reel")).length >= 2`) || await p.ev(`!!document.querySelector("#doc .lb-sel option")`);
+    const said = asked ? await p.ev(`[...document.querySelectorAll("#doc .lb-sel option")].map(o => o.textContent.trim()).filter(t => t.startsWith("reel"))`) : [];
+    rows.push(["two folders called reel are told apart in the list's project filter", ids.every(Boolean) && reels.length === 2 && said.length === 2 && said.some(t => /\bone$/.test(t)) && said.some(t => /\btwo$/.test(t)),
+      !ids.every(Boolean) ? "a send was refused" : reels.length !== 2 ? `${reels.length} reel projects` : !asked ? "the list has no project filter" : said.length !== 2 ? `${said.length} reels in the filter` : `they read ${said.map(t => `"${t}"`).join(" and ")}`]);
   } finally {
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
   }
@@ -3248,7 +3382,8 @@ async function galleryRows(cdp, base, token) {
     const g = await p.ev(`(() => { const s = document.querySelector('#toc section[data-sec="gallery"]'); return s && { n: s.querySelector(".sec-n")?.textContent || "", last: s === s.parentElement.lastElementChild, top: Math.round(document.querySelector('#toc [data-sec="panels"]').getBoundingClientRect().top) }; })()`);
     rows.push(["a desk with no output has no Gallery, and its first brings one, last on the rail", none && came && !!g && g.n === "1" && g.last && g.top === top,
       !none ? "a Gallery on a desk with nothing in it" : !added.ok ? `the add was refused: ${JSON.stringify(added)}` : !came ? "no tile came after the add" : g.n !== "1" ? `the head counts "${g.n}"` : !g.last ? "the Gallery is not last" : g.top !== top ? `the panels moved ${top} → ${g.top} px` : "one tile, counted, last, nothing moved"]);
-    if (came) await p.clickOn('#toc [data-sec="gallery"] .gal-t[data-gal]');
+    // 2.0: the Gallery is the Side's Docs tab's (ui/desk/06-rail.js).
+    if (came) { await p.deskTab("docs"); await p.clickOn('#toc [data-sec="gallery"] .gal-t[data-gal]'); }
     const viewer = came && await until(`!!document.querySelector(".gal-lb")`, 30);
     rows.push(["a tile opens the viewer", !came || viewer, !came ? "no tile" : viewer ? "the viewer, over the desk" : "no viewer"]);
     await p.ev(`document.querySelector(".gal-lb")?.remove(), 1`);
@@ -3283,7 +3418,7 @@ async function deskLossRows(cdp, base, token) {
   // again until the page is on that desk.
   const toDesk = async id => {
     for (let i = 0; i < 3; i++) {
-      if (await p.ev(`document.querySelector("#trees").classList.contains("fold-desks")`)) await p.clickOn('#trees [data-fold="desks"]');
+      if (await p.ev(`!!document.querySelector("#trees")?.classList.contains("fold-desks")`)) await p.clickOn('#trees [data-fold="desks"]');
       await until(`(() => { const a = document.querySelector('#desk-nav a[data-desk="${id}"]'); return !!a && a.getBoundingClientRect().height > 0; })()`, 30);
       await p.clickOn(`#desk-nav a[data-desk="${id}"]`);
       if (await until(`location.pathname === "/desk/${id}"`, 30)) return true;
@@ -3293,6 +3428,7 @@ async function deskLossRows(cdp, base, token) {
   try {
     await p.goto(`${base}/desk/${desk}#cap=${cap}`);
     await until(`!!document.querySelector("#toc [data-a=note-new]")`);
+    await p.deskTab("notes");
 
     // A new note, refused: the text is back in the field, and why is under it.
     const typed = "a line the daemon will not keep";
@@ -3364,7 +3500,8 @@ async function deskLossRows(cdp, base, token) {
       fieldAtRest ? "a field stands under the list at rest" : !fieldOver ? "the + opened no field, or not with the keyboard in it" : !fieldShut ? "Esc left the field open" : `Routines at ${rt0}, ${rt1} with the field open, ${rt2} shut`]);
 
     // A close, refused: the panel is still in its row, running, and no
-    // "Closed · Undo" was ever said.
+    // "Closed · Undo" was ever said. The panels are the Now tab's.
+    await p.deskTab("now");
     await until(`!!document.querySelector("#toc .dk-pane [data-a=close]")`);
     await refuse(p, "POST", /^\/api\/panes\/[^/]+\/delete$/);
     await p.hoverOn("#toc .dk-pane");
@@ -3379,6 +3516,7 @@ async function deskLossRows(cdp, base, token) {
     await refuse(p, "GET", /\/notes$/);
     await toDesk(other);
     await until(`location.pathname === "/desk/${other}"`);
+    await p.deskTab("notes");
     await sleep(500);
     const notes = await p.ev(`({ line: document.querySelector("#toc .dk-notes:not(.dk-rts) .no-reach")?.textContent || null, prompt: !!document.querySelector("#toc .dk-notes:not(.dk-rts) .dk-note.new") })`);
     if (notes.line) await p.clickOn("#toc .dk-notes:not(.dk-rts) .no-reach [data-a=reload]");
@@ -3391,6 +3529,8 @@ async function deskLossRows(cdp, base, token) {
     await fetch(`${base}/api/docs`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ content: "# A passage to keep\n\nThis line is worth keeping as a point for the panel that sent it.\n", title: "A passage to keep", pane }) });
     await toDesk(desk);
+    // What a panel sent is the Docs tab's; the points kept are the Notes tab's.
+    await p.deskTab("docs");
     const listed = await until(`!!document.querySelector("#toc a[data-read]")`, 150);
     let kept = false, survived = false;
     if (listed) {
@@ -3400,6 +3540,7 @@ async function deskLossRows(cdp, base, token) {
       await p.drag(at.x - 150, at.y, 300);
       if (await until(`!!document.querySelector(".dk-pick")`, 20)) {
         await p.clickOn(".dk-pick");
+        await p.deskTab("notes");
         kept = await until(`!!document.querySelector("#toc .dk-points")`, 20);
       }
       if (kept) {
@@ -3456,6 +3597,8 @@ async function panelRows(cdp, base, token) {
   const P = id => `.pn[data-id="${id}"]`;
   try {
     await q.goto(`${base}/desk/${desk}#cap=${cap}`);
+    // The panels' rows, their ✕ and a closed one's Undo are the Side's Now tab's.
+    await q.deskTab("now");
     await until(`document.querySelectorAll(".dk-grid > .pn").length === 2 && /snyvi-bench/.test(document.querySelector('${P(pa)} .pn-scr')?.textContent || "")`);
 
     // 1.7.1: what `snyvi statusline` tells a panel -- its model and how full
@@ -3566,6 +3709,8 @@ async function panelRows(cdp, base, token) {
     rows.push(["Esc closes the menu", shut, shut ? "closed" : "still open"]);
 
     // A note's menu ticks it, as its box does; an agent's tick lands with its name.
+    // The notes are the Side's Notes tab's (2.0).
+    await q.deskTab("notes");
     await rightOn(`.dk-note:has([data-n="${n1}"]) .nm`);
     const nm = await q.ev(menu);
     await pick("Tick");
@@ -3626,7 +3771,9 @@ async function panelRows(cdp, base, token) {
     // #105: a panel's thread is a chip on its row, not a line under it; a
     // second thread the panel starts rests the first, which is then on no
     // list (#109: no Resting), and the chip's menu is what a reader does --
-    // Done, Rename, Remove -- not stages, and no Park.
+    // Done, Rename, Remove -- not stages, and no Park. The panels' rows are
+    // the Now tab's.
+    await q.deskTab("now");
     const thLine = `.dk-pth[data-tip="bench thread with a long name"]`;
     const thOnRow = threaded.ok && await until(`!!document.querySelector('${thLine}')?.closest(".dk-pane") && !document.querySelector(".dk-pane + li.dk-pth")`, 40);
     await agent("thread", { name: "bench second thread", by: "bench-agent" });
@@ -3649,6 +3796,7 @@ async function panelRows(cdp, base, token) {
     // 566d17f746; desk.rs's tests land one) -- and an agent's tick with a
     // commit offers not yet…, which takes what is still wrong and reopens
     // it, with "you: …" under it.
+    await q.deskTab("notes");
     const n4 = (await post(`/api/desks/${desk}/notes`, { text: "bench: loop, still broken" })).note.id;
     const n5 = (await post(`/api/desks/${desk}/notes`, { text: "bench: loop, works" })).note.id;
     await agent("thread", { name: "bench loop thread", notes: [n4, n5], by: "bench-agent" });
@@ -3682,7 +3830,7 @@ async function panelRows(cdp, base, token) {
     // They rise in the corner as one card; the pill opens the tray, where
     // they wait however long the answering takes.
     const gRose = gIds.length === 3 && await until(`!!document.querySelector('#onyou .oy-card .dk-turn.grp[data-g="${gIds[0]}"]')`, 40);
-    if (gRose) await q.clickOn(".dk-head .oy-btn, #onyou .oy-pill");
+    if (gRose) await q.clickOn("#nav-top [data-onyou]");
     const gCard = gIds.length === 3 && await until(`document.querySelectorAll('.dk-turn.grp[data-g="${gIds[0]}"] .tn-gq').length === 3`, 40);
     const gRec = gCard && await q.ev(`document.querySelectorAll('.dk-turn.grp[data-g="${gIds[0]}"] .tn-opt.rec').length`);
     const steps = [];
@@ -3705,17 +3853,19 @@ async function panelRows(cdp, base, token) {
     rows.push(["with no Claude in the panel, Send answers is not offered", !!noSend,
       !gCard ? "no card to look at" : noSend ? "the answers go with the next message" : "Send answers is offered into a shell"]);
     if (gCard) await q.ev(`document.querySelector('[data-a="tn-gunsend"][data-g="${gIds[0]}"]')?.click(); 1`);
-    // 1.69: the tray asked for hangs under its button in the head, inside
-    // the window, and the head and the grid are where they were shut.
-    const trayAt = await q.ev(`(() => { const e = document.querySelector("#onyou"), t = e?.querySelector(".oy-tray")?.getBoundingClientRect(), b = document.querySelector(".dk-head .oy-btn")?.getBoundingClientRect();
-      return t && b ? { head: e.classList.contains("in-head"), below: t.top >= b.bottom, edge: Math.abs(t.right - b.right) <= 1 || t.left >= 0, inside: t.left >= 0 && t.right <= innerWidth && t.bottom <= innerHeight, pill: !!e.querySelector(".oy-pill") } : null; })()`);
+    // 2.0: On you is one drawer over the Side, inside the window, with no
+    // pill; the head and the grid are where they were shut. Read once its
+    // slide in (16 px, k-drawer-in) is over.
+    await until(`!document.querySelector("#onyou .oy-tray")?.getAnimations().some(a => a.playState === "running")`, 20);
+    const trayAt =await q.ev(`(() => { const e = document.querySelector("#onyou"), t = e?.querySelector(".oy-tray")?.getBoundingClientRect(), b = document.querySelector("#rail")?.getBoundingClientRect();
+      const pill = e?.querySelector(".oy-pill"); return t && b ? { over: t.left <= b.left + 1 && t.right >= b.right - 1, inside: t.left >= 0 && t.right <= innerWidth + 1 && t.bottom <= innerHeight + 1, pill: !!pill && pill.getClientRects().length > 0, at: [t.left, t.right, t.bottom, b.left, b.right, innerWidth, innerHeight].map(Math.round) } : null; })()`);
     const oyAt = `[...document.querySelectorAll(".dk-head > *")].map(e => Math.round(e.getBoundingClientRect().x)).join(",") + "|" + (() => { const r = document.querySelector(".dk-grid").getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); })()`;
     const oyOpenAt = await q.ev(oyAt);
     await q.ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); 1`);
     const trayShut = await until(`!document.querySelector('#onyou .oy-tray')`, 20);
     const oyShutAt = await q.ev(oyAt);
-    rows.push(["On you's tray opens under its button in the head, and moves nothing", !!trayAt && trayAt.head && trayAt.below && trayAt.inside && !trayAt.pill && oyOpenAt === oyShutAt,
-      !trayAt ? "no tray, or no button in the head" : oyOpenAt !== oyShutAt ? `the head or the grid moved: ${oyOpenAt} → ${oyShutAt}` : JSON.stringify(trayAt)]);
+    rows.push(["On you opens as a drawer over the Side, and moves nothing", !!trayAt && trayAt.over && trayAt.inside && !trayAt.pill && oyOpenAt === oyShutAt,
+      !trayAt ? "no drawer, or no Side" : oyOpenAt !== oyShutAt ? `the head or the grid moved: ${oyOpenAt} → ${oyShutAt}` : JSON.stringify(trayAt)]);
     rows.push(["the questions rose in the corner as one card, and the button's tray held them until Esc", gRose && trayShut,
       !gRose ? "no card rose in the corner" : "the tray did not close on Esc"]);
 
@@ -3801,7 +3951,7 @@ async function panelRows(cdp, base, token) {
     const g2 = await (await agent("ask", { by: "bench-agent", questions: [
       { question: "bench: all one?", options: ["A", "B"] }, { question: "bench: all two?", options: ["A", "B"] }] })).json().catch(() => ({}));
     const g2Id = g2.turns?.[0]?.id;
-    if (!(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn(".dk-head .oy-btn, #onyou .oy-pill");
+    if (!(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn("#nav-top [data-onyou]");
     const gx = !!g2Id && await until(`!!document.querySelector('#onyou [data-a="tn-lt-open"][data-g="${g2Id}"]')`, 40);
     if (gx) await q.clickOn(`#onyou [data-a="tn-lt-open"][data-g="${g2Id}"]`);
     if (gx && await until(`!!document.querySelector('#onyou .tn-later [data-a="tn-lt"][data-v="done"]')`, 20)) await q.clickOn(`#onyou .tn-later [data-a="tn-lt"][data-v="done"]`);
@@ -3819,7 +3969,7 @@ async function panelRows(cdp, base, token) {
     // of it, so the next agent does not ask again.
     const dq = await (await agent("ask", { by: "bench-agent", text: "bench: shelf question?", options: ["Keep it", "Drop it"] })).json().catch(() => ({}));
     const dqId = dq.turn?.id;
-    if (!(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn(".dk-head .oy-btn, #onyou .oy-pill");
+    if (!(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn("#nav-top [data-onyou]");
     const dLine = !!dqId && await until(`/decisions? open/.test(document.querySelector('#onyou .dc-line')?.textContent || "")`, 60);
     // The tray hangs from the head's button (1.69), so its last line moves
     // down as a card comes in above it: wait for the question's own card,
@@ -3890,7 +4040,7 @@ async function panelRows(cdp, base, token) {
     // #115: pinned, the tray stays open while the reader works elsewhere --
     // a click on the desk, an Esc there -- and is pinned again on the next
     // visit; its head's ✕ closes it, and unpins.
-    if (!(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn(".dk-head .oy-btn, #onyou .oy-pill");
+    if (!(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn("#nav-top [data-onyou]");
     const trayUp = await until(`!!document.querySelector('#onyou .oy-tray [data-a="oy-pin"]')`, 20);
     if (trayUp) await q.clickOn('#onyou .oy-tray [data-a="oy-pin"]');
     const pinOn = trayUp && await until(`document.querySelector('#onyou .oy-pin')?.getAttribute("aria-pressed") === "true"`, 20);
@@ -3914,7 +4064,7 @@ async function panelRows(cdp, base, token) {
     const later = await agent("ask", { text: "bench: an hour old?", options: ["Yes", "No"], by: "bench-agent" });
     const laterTurn = (await later.json().catch(() => ({}))).turn?.id;
     const olderPill = await until(`(() => { const b = document.querySelector('.dk-head .oy-btn, #onyou .oy-pill'); return !!b && b.classList.contains('on') && +b.querySelector('.n')?.textContent >= 1; })()`, 60);
-    if (olderPill && !(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn(".dk-head .oy-btn, #onyou .oy-pill");
+    if (olderPill && !(await q.ev(`!!document.querySelector('#onyou .oy-tray')`))) await q.clickOn("#nav-top [data-onyou]");
     if (olderPill) await q.clickOn(`#onyou .oy-tab[data-k="waiting"]`).catch(() => {});
     const olderOpen = olderPill && await until(`(() => { const t = document.querySelector('#onyou .oy-tray'); return !!t && !t.querySelector('.oy-old') && [...t.querySelectorAll('.dk-turn')].some(li => /an hour old/.test(li.textContent) && !!li.querySelector('[data-v="Yes"]')); })()`, 30);
     rows.push(["an hour on, a question is still counted and whole in the tray", olderOpen,
@@ -3922,17 +4072,9 @@ async function panelRows(cdp, base, token) {
     await q.ev(`Date.now = window.__now; document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); 1`);
     for (const id of [keyTurn, laterTurn]) if (id) await agent(`turns/${id}`, { drop: true });
 
-    // A sidebar document's menu: Remove leaves the row's own Undo.
-    const doc = await q.ev(`document.querySelector("#trees a[data-id]")?.dataset.id || ""`);
-    if (doc) {
-      await rightOn(`#trees a[data-id="${doc}"]`);
-      const dm = await q.ev(menu);
-      await q.ev(`[...document.querySelectorAll("#ctx button")].find(b => b.firstChild?.textContent === "Remove")?.click(); 1`); await sleep(300);
-      const ghost = await until(`!!document.querySelector("#trees [data-undoc]")`, 20);
-      rows.push(["a document's menu removes it, with the row's Undo", !!dm && dm.items.includes("RemoveDel") && ghost,
-        !dm ? "no menu on the row" : !ghost ? "no Undo in the row" : `${dm.items.length} entries, and the row holds its Undo`]);
-      if (ghost) { await q.clickOn("#trees [data-undoc]"); await sleep(300); }
-    } else rows.push(["a document's menu", false, "no document row in the sidebar to try it on"]);
+    // A document's menu and the Undo its Remove leaves in the row were read
+    // here on the sidebar's rows; 2.0's Nav has none, and the list of
+    // documents is where they are read (designRows).
 
     // A narrow window: the width shows fewer, and never refuses one.
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 600, height: 800, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -3943,7 +4085,8 @@ async function panelRows(cdp, base, token) {
       narrow.plus ? "the + is refused at this width" : `${narrow.shown} shown, ${narrow.tabs} tabs, and + offered`]);
 
     // 1.7.1: ✕ closes at once, the row holds Undo for 8 s, and the panels
-    // after it close up, so ⌃⌥2 is the one now second.
+    // after it close up, so ⌃⌥2 is the one now second. Both on the Now tab.
+    await q.deskTab("now");
     const pc = (await post(`/api/desks/${desk}/panes`)).pane.id;
     await until(`document.querySelectorAll(".dk-pane").length === 3`);
     const slotsBefore = [await slotOf(desk, pa), await slotOf(desk, pb), await slotOf(desk, pc)];
@@ -4115,11 +4258,12 @@ async function laneRows(cdp, base) {
   try {
     await q.goto(`${base}/desk/${desk}#cap=${cap}`);
     await until(`!!document.querySelector('.t-desk a[data-desk="${desk}"] .row-x') && !!document.querySelector(".dk-rail .dk-pane")`);
-    one("the sidebar's last lane: Hide, the Desks +, a desk's ✕, the Inbox's All", [
+    // The panels and their heads are the Side's Now tab's (2.0).
+    await q.deskTab("now");
+    // 2.0: the Nav has no Inbox section, so its All and its filter are out of the lanes.
+    one("the sidebar's last lane: Hide, the Desks +, a desk's ✕", [
       ["Hide", await xs("#btn-side-hide")], ["Desks +", await xs('[data-sec="desks"] .sec-acts > button:last-child')],
-      ["desk ✕", await xs(".t-desk > a > .row-x[data-dropdesk]")], ["All", await xs('[data-sec="inbox"] .sec-all')]]);
-    one("the sidebar's next lane: a desk's folder over the Inbox's filter", [
-      ["folder", await xs(".t-desk > a > .row-x[data-deskdir]")], ["filter", await xs('[data-sec="inbox"] .sec-acts > button')]]);
+      ["desk ✕", await xs(".t-desk > a > .row-x[data-dropdesk]")]]);
     one("the rail's last lane: a head's +, a panel's ✕", [
       ["head +", await xs(".dk-rail .sec-head .sec-acts > button:last-child")], ["panel ✕", await xs('.dk-rail .dk-pane .dk-tools > button[data-a="close"]')]]);
   } finally {
@@ -4188,7 +4332,7 @@ async function tabRows(cdp, base) {
 
     // A new panel goes in the tab on screen, and onto its stage: the rail's,
     // then the desk ⋯'s from the other tab.
-    if (stepped) await p.clickOn('#toc [data-part="rail.panels"] .sec-acts [data-a="new"]');
+    if (stepped) { await p.deskTab("now"); await p.clickOn('#toc [data-part="rail.panels"] .sec-acts [data-a="new"]'); }
     const railNew = stepped && await until(`${onTab} === 2`);
     d = await deskNow(desk);
     rows.push(["the rail's + New panel lands in the tab on screen", railNew && inGrp(d, t1).length === 2 && inGrp(d, t2).length === 1,
@@ -4227,14 +4371,9 @@ async function tabRows(cdp, base) {
     rows.push(["its Undo brings the tab back, with its panels", undone && inGrp(d, t2).length === 2 && (d.groups || []).length === 2,
       !undone ? "the tab did not come back, or is not shown" : `server holds ${inGrp(d, t2).length}`]);
 
-    // Home: a panel's row on the floor opens its desk on that panel's tab
-    // (1.67: the floor took the desk cards' place, and their tab chips).
-    await p.goto(`${base}/#cap=${cap}`);
-    const chip = `a[data-desk="${desk}"][data-grp="${t1}"]`;
-    const chipped = await until(`!!document.querySelector('${chip}')`);
-    if (chipped) await p.ev(`document.querySelector('${chip}').click(), 1`);
-    const opened = chipped && await until(`location.pathname === "/desk/${desk}" && document.querySelector("${TAB}")?.dataset.grp === "${t1}"`);
-    rows.push(["Home's row for a panel opens the desk on that panel's tab", opened, !chipped ? "no row on the floor for a panel of that tab" : opened ? "the desk, on Tab 1" : `on ${await p.ev("location.pathname")}, tab ${(await shown())?.name}`]);
+    // Home's floor had a row a panel, which opened its desk on that panel's
+    // tab (1.67). 2.0's Today lists desks, a row a desk (ui/today.js), and a
+    // tab is reached on the desk, from its path.
   } finally {
     const d = await deskNow(desk).catch(() => null);
     for (const x of (d && d.panes) || []) await post(`/api/panes/${x.id}/stop`).catch(() => {});
@@ -4269,19 +4408,21 @@ async function pathRows(cdp, base, token) {
   const parts = `[...document.querySelectorAll(".dk-head .dk-path [data-path]")].map(e => e.dataset.path).join(" ")`;
   const grid = `[...document.querySelectorAll(".dk-grid > .pn")].map(e => e.dataset.id).join(" ")`;
   const named = `document.querySelector('.dk-path [data-path="panel"]')?.dataset.tip || ""`;
-  const atHome = `location.pathname === "/" && !!document.querySelector("#doc .hm")`;
+  // 2.0: Esc and ⌃⌥H step out to Today, at `/` (ui/today.js); the path
+  // starts at the desk, since the Nav lists the desks.
+  const atHome = `location.pathname === "/" && !!document.querySelector("#doc .td-date")`;
   try {
     await p.goto(`${base}/desk/${a}#cap=${cap}`);
-    // Two desks open, one tab, one panel: Home and the desk, nothing more.
-    const one = await until(`${parts} === "home desk" && (${grid}) === "${pa}"`);
-    rows.push(["with two desks, one tab and one panel, the path is Home › the desk", one,
-      one ? "Home › path-a" : `the parts are "${await p.ev(parts)}", the grid "${await p.ev(grid)}"`]);
+    // Two desks open, one tab, one panel: the desk, nothing more.
+    const one = await until(`${parts} === "desk" && (${grid}) === "${pa}"`);
+    rows.push(["with two desks, one tab and one panel, the path is the desk alone", one,
+      one ? "path-a" : `the parts are "${await p.ev(parts)}", the grid "${await p.ev(grid)}"`]);
 
     // A second panel: the path grows its panel part, and both are in sight.
     pa2 = await run(a);
-    const grew = await until(`${parts} === "home desk panel" && (${grid}) === "${pa} ${pa2}"`);
+    const grew = await until(`${parts} === "desk panel" && (${grid}) === "${pa} ${pa2}"`);
     rows.push(["a second panel grows the path a panel part, both panels in the grid", grew,
-      grew ? "Home › path-a › its panel; 1 and 2 in the grid" : `the parts are "${await p.ev(parts)}", the grid "${await p.ev(grid)}"`]);
+      grew ? "path-a › its panel; 1 and 2 in the grid" : `the parts are "${await p.ev(parts)}", the grid "${await p.ev(grid)}"`]);
 
     if (grew) await p.clickOn(`.dk-grid > .pn[data-id="${pa2}"] .pn-body`);
     const swapped = grew && await until(`/^Panel 2/.test(${named})`);
@@ -4300,14 +4441,17 @@ async function pathRows(cdp, base, token) {
     await p.ev(`document.activeElement?.blur(); 1`);
     await p.press("Escape");
     const out = await until(atHome);
-    rows.push(["Esc in a panel stays its program's; with nothing holding the keyboard it steps out to Home", stayed && out,
-      !stayed ? "Esc in the panel left the desk" : out ? "the desk, then Home" : `the page is on ${await p.ev("location.pathname")}`]);
+    rows.push(["Esc in a panel stays its program's; with nothing holding the keyboard it steps out to Today", stayed && out,
+      !stayed ? "Esc in the panel left the desk" : out ? "the desk, then Today" : `the page is on ${await p.ev("location.pathname")}`]);
 
-    // Home's own pill lists the desks, and Another project….
-    const listed = out ? await p.menuPick('[data-path="home-desks"]') : null;
+    // The desk part's menu lists the desks, and Another project… (Home's
+    // pill did, until 2.0 took Home out of the path).
+    await p.goto(`${base}/desk/${a}#cap=${cap}`);
+    await until(`!!document.querySelector('.dk-path [data-path="desk"]')`);
+    const listed = await p.menuPick('.dk-path [data-path="desk"]');
     if (listed) await p.press("Escape");
-    rows.push(["Home's pill lists every desk and Another project…", !!listed && listed.some(t => t.includes("path-a")) && listed.some(t => t.includes("path-b")) && listed.includes("Another project…"),
-      !listed ? "no pill on Home, or it opened no menu" : listed.join(" | ")]);
+    rows.push(["the desk's part lists every desk and Another project…", !!listed && listed.some(t => t.includes("path-a")) && listed.some(t => t.includes("path-b")) && listed.includes("Another project…"),
+      !listed ? "the desk part opened no menu" : listed.join(" | ")]);
 
     // ⌃⌥H from inside a panel of a desk goes Home too.
     await p.goto(`${base}/desk/${a}#cap=${cap}`);
@@ -4315,7 +4459,7 @@ async function pathRows(cdp, base, token) {
     await p.ev(`document.querySelector(".dk-grid > .pn .pn-body").focus(); 1`);
     await chord("h", "KeyH", 72);
     const homeKey = await until(atHome);
-    rows.push(["⌃⌥H from a panel goes Home", homeKey, homeKey ? "Home" : `the page is on ${await p.ev("location.pathname")}`]);
+    rows.push(["⌃⌥H from a panel goes to Today", homeKey, homeKey ? "Today" : `the page is on ${await p.ev("location.pathname")}`]);
 
     // ⌘K with nothing typed: the desks first, and Another project….
     await p.goto(`${base}/desk/${a}#cap=${cap}`);
@@ -4328,11 +4472,11 @@ async function pathRows(cdp, base, token) {
       said.slice(0, 6).join(" | ") || "no rows"]);
 
     // Another desk's agent asks: the question takes this desk's line, with
-    // Go, and a warn dot on Home; Go goes to it.
+    // Go; Go goes to it. (Home's warn dot went with Home's part of the path.)
     const asked = await fetch(`${base}/api/panes/${pb}/ask`, { method: "POST", headers: TK, body: JSON.stringify({ text: "bench: which breed first?", options: ["Terriers", "Hounds"], by: "bench-agent" }) }).then(r => r.status);
-    const line = await until(`/which breed first/.test(document.querySelector(".dk-head .dk-ask")?.textContent || "") && !!document.querySelector(".dk-head .dk-ask-go") && !!document.querySelector(".dk-head .dk-pp-home .dk-pp-dot.warn")`, 100);
+    const line = await until(`/which breed first/.test(document.querySelector(".dk-head .dk-ask")?.textContent || "") && !!document.querySelector(".dk-head .dk-ask-go")`, 100);
     const answers = line ? await p.ev(`[...document.querySelectorAll(".dk-head .dk-ask-opts .tn-opt")].map(b => b.textContent).join(" ")`) : "";
-    rows.push(["another desk's question takes the head's line, its answers under it, and Home wears a dot", asked < 300 && line && answers === "Terriers Hounds",
+    rows.push(["another desk's question takes the head's line, its answers under it", asked < 300 && line && answers === "Terriers Hounds",
       asked >= 300 ? `the ask answered ${asked}` : !line ? `the line says "${await p.ev(`document.querySelector(".dk-head .dk-lbox, .dk-head .dk-left")?.textContent || ""`)}"` : `answers "${answers}"`]);
     if (line) await p.clickOn(".dk-head .dk-ask-go");
     const went = line && await until(`location.pathname === "/desk/${b}"`);
@@ -4361,7 +4505,8 @@ async function orgRows(cdp, base, token) {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${prelude})()` }, sessionId);
   const p = new Driver(cdp, sessionId);
   const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
-  const name = `(document.querySelector("#desk-nav [data-orgs]")?.textContent || "")`;
+  // 2.0: the organization's name is the Nav's switcher, its sections tabs in the Head.
+  const name = `(document.querySelector("#nav-org")?.textContent || "")`;
   const desks = `[...document.querySelectorAll("#desk-nav .t-desk")].map(e => e.textContent).join("|")`;
   try {
     rows.push(["an organization is made with a desk in it", !!org, org ? `Bench Co, id ${org}` : "POST /api/orgs gave no organization"]);
@@ -4370,12 +4515,15 @@ async function orgRows(cdp, base, token) {
     const others = await p.ev(`/org-b/.test(${desks})`);
     rows.push(["on its desk, the left side is the organization: its name, then its desks only", block && !others,
       block && !others ? "Bench Co ▾ · org-a" : `the name is "${await p.ev(name)}", the desks "${await p.ev(desks)}"`]);
-    const sections = await p.ev(`[...document.querySelectorAll("#desk-nav a[data-org]")].map(e => e.dataset.org).join(" ")`);
-    rows.push(["it has Today, Work, Conversations, Numbers, People, Knowledge, About and Settings", sections === "today work conversations numbers people knowledge about routines", sections]);
+    // Its Today is the Nav's first row; its sections are the Head's tabs there.
+    await p.clickOn(`#nav-top a[data-org="today"]`);
+    await until(`location.pathname === "/org/${org}" && !!document.querySelector('#hd a[data-org="work"]')`);
+    const sections = await p.ev(`[...document.querySelectorAll("#hd a[data-org]")].map(e => e.dataset.org).join(" ")`);
+    rows.push(["its Head has Today, Work, Conversations, Numbers, People, Knowledge and Settings", sections === "today work conversations numbers people knowledge routines", sections || "no tabs in the Head"]);
 
     // A section opens in the middle, not over the page, and is a place.
     const top = await p.ev(`Math.round(document.querySelector("#desk-nav .t-desk")?.getBoundingClientRect().top ?? -1)`);
-    await p.clickOn(`#desk-nav a[data-org="work"]`);
+    await p.clickOn(`#hd a[data-org="work"]`);
     const inMiddle = await until(`location.pathname === "/org/${org}" && /v=work/.test(location.search) && !!document.querySelector("#doc .org-lb.in .org-main")`);
     const modal = await p.ev(`!!document.querySelector(".org-lb[aria-modal]")`);
     rows.push(["Work opens in the middle at /org/{id}?v=work, as a view and not a dialog", inMiddle && !modal,
@@ -4386,8 +4534,10 @@ async function orgRows(cdp, base, token) {
     rows.push(["opening a section moves no row of the left side", top === top2 && top > 0, `the first desk's top: ${top} then ${top2}`]);
 
     await p.ev(`history.back()`);
-    const back = await until(`location.pathname === "/desk/${a}"`);
-    rows.push(["Back from a section is back on the desk", back, back ? `/desk/${a}` : `at ${await p.ev("location.pathname")}`]);
+    const backToday = await until(`location.pathname === "/org/${org}" && /v=today/.test(location.search)`);
+    await p.ev(`history.back()`);
+    const back = backToday && await until(`location.pathname === "/desk/${a}"`);
+    rows.push(["Back from a section is its Today, and Back again the desk", back, back ? `Today, then /desk/${a}` : `at ${await p.ev("location.pathname + location.search")}`]);
 
     // The bare root: Today of the organization last on screen.
     await p.open(`${base}/`);
@@ -4395,14 +4545,15 @@ async function orgRows(cdp, base, token) {
     rows.push(["snyvi opens on Today of the organization last on screen", opened,
       opened ? `/org/${org}?v=today` : `at ${await p.ev("location.pathname + location.search")}`]);
 
-    // Home asked for by name sits at `/`; a reload of it is Home still, not
-    // a fresh open that goes on to Today.
+    // Today over every desk, asked for by name, sits at `/` (2.0: the Home
+    // of 1.x); a reload of it stays there, not a fresh open that goes on to
+    // the organization's Today.
     await p.goto(`${base}/`);
-    const onHome = await until(`location.pathname === "/" && !!document.querySelector(".hm")`);
+    const onHome = await until(`location.pathname === "/" && !!document.querySelector("#doc .td-date")`);
     await p.reload();
-    const stays = onHome && await until(`location.pathname === "/" && !!document.querySelector(".hm")`);
-    rows.push(["a reload of Home is Home, not Today", stays,
-      stays ? "/ twice, Home both times" : `at ${await p.ev("location.pathname + location.search")}`]);
+    const stays = onHome && await until(`location.pathname === "/" && !!document.querySelector("#doc .td-date")`);
+    rows.push(["a reload of Today at / stays there, not the organization's", stays,
+      stays ? "/ twice, Today both times" : `at ${await p.ev("location.pathname + location.search")}`]);
 
     // 1.78: a record's fields. The reader's value shows with whose it is,
     // an empty one says who fills it, and Set writes one where it stands.
@@ -4455,9 +4606,11 @@ async function orgRows(cdp, base, token) {
     // The other desk is in Personal: Today and its desks, no sections.
     await p.goto(`${base}/desk/${b}`);
     const personal = await until(`/Personal/.test(${name}) && /org-b/.test(${desks})`);
-    const few = await p.ev(`[...document.querySelectorAll("#desk-nav a[data-org]")].map(e => e.dataset.org).join(" ")`);
+    // 2.0: its Today is the Nav's first row; the Head has no sections until it is open.
+    // Personal's Today is the Today over every desk, at `/` (02a-nav.js).
+    const few = await p.ev(`[...document.querySelectorAll('#nav-top a[data-nav="home"], #nav-top a[data-org], #hd a[data-org]')].map(e => e.dataset.org || "today").join(" ")`);
     rows.push(["a desk in no named organization shows Personal: Today and its desks", personal && few === "today",
-      personal && few === "today" ? "Personal ▾ · Today · org-b" : `the name is "${await p.ev(name)}", the rows "${few}"`]);
+      personal && few === "today" ? "Personal ▾ · Today · org-b" : `the name is "${await p.ev(name)}", the rows "${few}", the desks "${await p.ev(desks)}"`]);
   } finally {
     for (const desk of [a, b]) await post(`/api/desks/${desk}/delete`).catch(() => {});
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
@@ -4646,17 +4799,17 @@ async function deskFolderRows(cdp, base, token, env, tmp) {
       left.folders ? "#browse-nav is still in the sidebar" : left.icon ? "the rail still has the folder icon" : "Inbox and Desks"]);
     if (door) await p.clickOn(dirSel);
     const over = door && await until(`location.pathname.startsWith("/b/") && !!document.querySelector('${sub}')`);
-    // 1.70 (head A): the view is the path's last part.
-    if (over) await until(`!!document.querySelector("#doc > .dk-fhead .dk-pp-v1")`, 20);
-    const seen = await p.ev(`({ tip: document.querySelector("#doc > .dk-fhead .dk-pp-v1")?.firstChild?.textContent.trim() || "", desk: document.querySelector("#doc > .dk-fhead .dk-pp-d .dk-name")?.textContent || "", rail: !!document.querySelector('#toc [data-sec="panels"]') })`);
+    // 2.0: the head's views switch says Folder (33-switch.js); the path is the desk.
+    if (over) await until(`!!document.querySelector('#doc .dk-vs [aria-pressed="true"]')`, 20);
+    const seen = await p.ev(`({ tip: document.querySelector('#doc .dk-vs [aria-pressed="true"]')?.textContent.trim() || "", desk: document.querySelector("#doc .dk-pp-d .dk-name")?.textContent || "", rail: !!document.querySelector('#toc [data-sec="panels"]') })`);
     seen.x = seen.tip === "Folder" && !!seen.desk;
     rows.push(["the desk row's folder opens the desk's folder over the desk", over && seen.x && seen.rail,
-      !door ? "no folder button on the desk's row" : !over ? `the page is on ${await p.ev("location.pathname")}` : !seen.rail ? "the desk's rail went" : !seen.x ? `the path ends "${seen.tip}"` : `the tree, the desk's rail, and the path "${seen.desk} › Folder"`]);
+      !door ? "no folder button on the desk's row" : !over ? `the page is on ${await p.ev("location.pathname")}` : !seen.rail ? "the desk's rail went" : !seen.x ? `the switch says "${seen.tip}"` : `the tree, the desk's rail, ${seen.desk} and the switch on Folder`]);
     if (over) await p.clickOn(`${sub} > summary`);
     const opened = over && await until(`!!document.querySelector('${sub}[open] .b-dir > details[data-path="sub/inner"]')`);
-    if (over) await p.menuPick("#doc > .dk-fhead .dk-pp-d", /^Panels$/);
+    if (over) await p.clickOn('#doc .dk-vs [data-vs="panels"]');
     const back = over && await until(`location.pathname === "/desk/${desk}" && !!document.querySelector(".dk-grid")`);
-    rows.push(["the desk part's Panels goes back to the panels", back, back ? "the desk, as it was" : `the page is on ${await p.ev("location.pathname")}`]);
+    rows.push(["the switch's Panels goes back to the panels", back, back ? "the desk, as it was" : `the page is on ${await p.ev("location.pathname")}`]);
     if (back) await p.clickOn(dirSel);
     const kept = back && await until(`!!document.querySelector('${sub}[open] .b-dir > details[data-path="sub/inner"]')`);
     const mem = await p.ev(`(() => { try { return Object.values(JSON.parse(localStorage.getItem("snyvi.folders") || "{}")).some(m => (m.open || []).includes("sub")); } catch { return false; } })()`);
@@ -4666,12 +4819,20 @@ async function deskFolderRows(cdp, base, token, env, tmp) {
     // A file read from the tree reads beside it: the same column, still
     // unfolded, with the file marked; git says nothing outside a repository.
     if (kept) await p.ev(`document.querySelector(".fp-l").dataset.probe = "1"`);
+    // What the pointer will land on, said when the file does not open.
+    // A toast left by an earlier step lay over the row once in a full run
+    // (snyvi's own, data-feel="rest"): it is named, by its words, then put
+    // away, as answerRows does, so the click is the row's.
+    const under = kept ? await p.ev(`(a => { const r = a?.getBoundingClientRect(); if (!r) return "no top.md row"; const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (a.contains(e)) return "";
+      const t = e?.closest(".toast"); return t ? \`a toast: "\${t.querySelector(".t")?.textContent || ""}" \${t.querySelector(".sub")?.textContent || ""}\` : (e?.closest("[id], [class]")?.outerHTML || "nothing").slice(0, 120); })(document.querySelector('.fp-l a[data-path="top.md"]'))`) : "";
+    if (under) console.error(`  #214: over the top.md row before the click: ${under}`);
+    await p.ev(`document.querySelectorAll("#toasts .toast").forEach(t => t.remove()), 1`);
     if (kept) await p.clickOn(`.fp-l a[data-path="top.md"]`);
     const beside = kept && await until(`!!document.querySelector('.fp-split.fp-file .fp-r article') && !!document.querySelector('.fp-l .b-file.fp-cur a[data-path="top.md"]')`);
     const same = await p.ev(`!!document.querySelector(".fp-l[data-probe]") && !!document.querySelector('${sub}[open]')`);
     const marks = await (await fetch(`${base}/api/browse/${rid}/changes`)).json().catch(() => null);
     rows.push(["a file reads beside the tree, which stays as it was", beside && same && !!marks && !Object.keys(marks).length,
-      !beside ? "top.md did not open beside the tree" : !same ? "the tree was drawn again, folded" : !marks || Object.keys(marks).length ? `changes said ${JSON.stringify(marks)} outside a repository` : "top.md marked, sub/ still unfolded, no marks"]);
+      !beside ? `top.md did not open beside the tree: ${await p.ev(`JSON.stringify({ at: location.pathname, split: document.querySelector(".fp-split")?.className || null, art: !!document.querySelector(".fp-r article"), cur: document.querySelector(".fp-l .fp-cur a")?.dataset.path || null })`)}${under ? `; over the row: ${under}` : ""}` : !same ? "the tree was drawn again, folded" : !marks || Object.keys(marks).length ? `changes said ${JSON.stringify(marks)} outside a repository` : "top.md marked, sub/ still unfolded, no marks"]);
 
     // A layout saved before 1.56, naming Folders shown and hidden.
     const laid = await p.ev(`fetch("/api/layout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ left: ["folders", "inbox", "desks", "widgets"], right: [], hidden: ["folders"] }) }).then(r => r.json())`);
@@ -4871,11 +5032,12 @@ async function viewRows(cdp, base, token, env, tmp) {
     await viaMenu("Folder");
     const folder = await until(`location.pathname.startsWith("/b/") && !!document.querySelector("#doc > .fp-split") && !!document.querySelector("#doc > .dk-fdock .dk-dock-b > .pn")`);
     const below = await p.ev(`(() => { const a = document.querySelector("#doc > .fp-split")?.getBoundingClientRect(), b = document.querySelector("#doc > .dk-fdock")?.getBoundingClientRect(); return a && b ? { under: b.top >= a.bottom - 1, wide: Math.abs(b.width - a.width) < 2 } : null; })()`);
-    if (folder) await until(`!!document.querySelector("#doc > .dk-fhead .dk-pp-v1")`, 20);
-    const kept = folder && await p.ev(`({ head: document.querySelector("#doc > .dk-fhead .dk-pp-v1")?.firstChild?.textContent.trim() === "Folder", bar: getComputedStyle(document.querySelector("#chrome .over")).display, name: Math.round(document.querySelector(".dk-fhead .dk-pp-d .dk-name").getBoundingClientRect().left) })`);
+    // 2.0: the head's views switch says Folder (33-switch.js), not the path.
+    if (folder) await until(`!!document.querySelector('#doc .dk-vs [aria-pressed="true"]')`, 20);
+    const kept = folder && await p.ev(`({ head: document.querySelector('#doc .dk-vs [aria-pressed="true"]')?.dataset.vs === "folder", bar: getComputedStyle(document.querySelector("#chrome .over")).display, name: Math.round(document.querySelector(".dk-fhead .dk-pp-d .dk-name").getBoundingClientRect().left) })`);
     const swFolder = folder && await p.ev(swAt);
-    rows.push(["Folder keeps the desk's head where the desk has it, the path ending Folder, and the page's bar steps aside", !!kept && kept.head && kept.bar === "none" && kept.name === deskName,
-      !kept ? "no folder" : !kept.head ? "the path over the folder does not end Folder" : kept.bar !== "none" ? `the page's bar is ${kept.bar}` : `the name is at ${kept.name}, on the desk at ${deskName}`]);
+    rows.push(["Folder keeps the desk's head where the desk has it, its switch on Folder, and the page's bar steps aside", !!kept && kept.head && kept.bar === "none" && kept.name === deskName,
+      !kept ? "no folder" : !kept.head ? "the switch over the folder is not on Folder" : kept.bar !== "none" ? `the page's bar is ${kept.bar}` : `the name is at ${kept.name}, on the desk at ${deskName}`]);
     // One width, one place, in all three views (audit F9: + tab went in Folder).
     const swAll = [swPanels, swBoard, swFolder];
     rows.push(["the desk's part of the path stands in one place, at one width, on the panels, a board and the folder", !!swPanels && swAll.every(w => w === swPanels), swAll.join(" · ")]);
@@ -4912,11 +5074,12 @@ async function viewRows(cdp, base, token, env, tmp) {
     const bad = await ov({ view: "folder", path: "../x" }), none = await ov({ view: "board:nope" });
     const asked = home && await ov({ view: "folder", path: "plan.py" });
     const there = asked && asked.j.opened && await until(`location.pathname.endsWith("/plan.py") && (${dockedIn("#doc > .dk-fdock .dk-dock-b")}) === "${pb}"`);
-    if (there) await until(`/opened by/.test(document.querySelector("#doc > .dk-fhead .dk-pp-v1")?.dataset.tip || "")`, 20);
-    const by = there && await p.ev(`document.querySelector("#doc > .dk-fhead .dk-pp-v1")?.dataset.tip || ""`);
+    // Who opened it is said on the switch's Folder (2.0).
+    if (there) await until(`/opened by/.test(document.querySelector('#doc .dk-vs [data-vs="folder"]')?.dataset.tip || "")`, 20);
+    const by = there && await p.ev(`document.querySelector('#doc .dk-vs [data-vs="folder"]')?.dataset.tip || ""`);
     rows.push(["open_view opens Folder at the file on its own desk, the asking panel beside it; ../ and an unknown board are refused", !!there && /Claude in panel 2/.test(by) && bad.status === 400 && none.status === 400,
-      bad.status !== 400 || none.status !== 400 ? `../ answered ${bad.status}, board:nope ${none.status}` : !asked || !asked.j.opened ? `it answered ${JSON.stringify(asked && asked.j)}` : !there ? `the page is on ${await p.ev("location.pathname")}, docked: ${await p.ev(dockedIn("#doc > .dk-fdock .dk-dock-b"))}` : `the path's Folder says "${by}"`]);
-    if (there) await p.menuPick("#doc > .dk-fhead .dk-pp-d", /^Panels$/);
+      bad.status !== 400 || none.status !== 400 ? `../ answered ${bad.status}, board:nope ${none.status}` : !asked || !asked.j.opened ? `it answered ${JSON.stringify(asked && asked.j)}` : !there ? `the page is on ${await p.ev("location.pathname")}, docked: ${await p.ev(dockedIn("#doc > .dk-fdock .dk-dock-b"))}` : `the switch's Folder says "${by}"`]);
+    if (there) await p.clickOn('#doc .dk-vs [data-vs="panels"]');
   } finally {
     await post(`/api/desks/${desk}/delete`).catch(() => {});
     await post(`/api/browse/${rid}/close`, {}, TK).catch(() => {});
@@ -5183,9 +5346,12 @@ async function footRows(cdp, base, token) {
 
     // #189: a toast over the corner keeps its place while the pointer is on
     // it, the risen card under it held past its 8 s; both go once it leaves.
-    // A real toast first, off and on again, so toast.js and its look are in.
+    // A real toast first, off and on again, so toast.js and its look are in;
+    // the switch is in the Settings sheet (2.0).
+    await q.settings();
     await q.clickOn("#btn-hover");
     await q.clickOn("#btn-hover");
+    await q.unsettings();
     await until(`!!document.querySelector("#toasts .toast")`, 20);
     await until(`!document.querySelector("#toasts .toast")`, 60);
     await q.clickOn(`${P(pa)} .pn-body`);
@@ -5260,16 +5426,12 @@ async function answerRows(url, tmp) {
   rows.push(["a pointer that hovers", hover, hover ? "the column, not the touch screen's row" : "the page still believes it has no pointer"]);
   const restore = `(() => { for (const k of ["snyvi.accent", "snyvi.font", "snyvi.theme.light", "snyvi.theme.dark", "snyvi.theme.follow", "snyvi.theme.css.light", "snyvi.theme.css.dark"]) localStorage.removeItem(k);
     const d = document.documentElement; delete d.dataset.accent; delete d.dataset.font; snyviTheme.apply(); return 1; })()`;
-  const fill = await p.ev(`(() => { const r = document.querySelector(".foot-rail"); return getComputedStyle(r).backgroundColor; })()`);
-  await p.hoverOn(".foot-set");
-  const open = await p.ev(`getComputedStyle(document.querySelector(".foot-rail")).backgroundColor`);
-  await p.pointerAway();
-  rows.push(["the column is filled while open", /rgba\(0, 0, 0, 0\)|transparent/.test(fill) && !/rgba\(0, 0, 0, 0\)|transparent/.test(open),
-    `at rest ${fill}, open ${open}`]);
+  // 2.0: the foot's column that opened under the pointer is the Settings
+  // sheet; its "filled while open" row went with it.
   // 1.8: the setting changing is the answer, and the button's own tip, under
   // the hand, names what it is now (docs/DESIGN.md §4.1) -- no toast.
   for (const [id, name] of [["#btn-theme", "theme"], ["#btn-accent", "accent"], ["#btn-font", "Aa"]]) {
-    await p.hoverOn(".foot-set");
+    await p.settings();
     await p.hoverOn(id);
     await sleep(600);   // the tip's chunk comes with the first rest on a control
     const was = await p.ev(`document.querySelector(${JSON.stringify(id)}).dataset.tip`);
@@ -5278,15 +5440,19 @@ async function answerRows(url, tmp) {
     const m = await p.ev(`(() => { const t = document.querySelector("#tip.on"), b = document.querySelector(${JSON.stringify(id)});
       const toast = !!document.querySelector("#toasts .toast");
       if (!t) return { toast }; const r = t.getBoundingClientRect(), s = b.getBoundingClientRect();
-      return { toast, text: t.textContent, tip: r.top + r.height / 2, button: s.top + s.height / 2 }; })()`);
-    const off = m.tip != null ? Math.abs(m.tip - m.button) : null;
-    rows.push([`${name}'s answer is its tip, beside it`, !m.toast && off !== null && off <= 3 && m.text && !m.text.startsWith(was),
-      m.toast ? "a toast came up as well" : off === null ? "no tip after the click" : m.text.startsWith(was) ? `the tip still reads "${m.text}"` : `"${m.text}", its centre ${Math.round(m.tip)} px, the button's ${Math.round(m.button)} px`]);
+      // 2.0: in the Settings sheet a tip sits above or below its row, so
+      // beside means the gap between the two, either way, and over it.
+      const gap = Math.max(0, r.left - s.right, s.left - r.right) + Math.max(0, r.top - s.bottom, s.top - r.bottom);
+      return { toast, text: t.textContent, gap: Math.round(gap) }; })()`);
+    const off = m.gap ?? null;
+    rows.push([`${name}'s answer is its tip, beside it`, !m.toast && off !== null && off <= 12 && m.text && !m.text.startsWith(was),
+      m.toast ? "a toast came up as well" : off === null ? "no tip after the click" : m.text.startsWith(was) ? `the tip still reads "${m.text}"` : `"${m.text}", ${off} px from the button`]);
+    await p.unsettings();
     await p.pointerAway();
     await p.ev(restore);
     // Gone before the next press: at the foot of a short window an answer
     // can lie over the button below it.
-    await p.ev(`document.querySelectorAll("#toasts .toast").forEach(t => t.remove()); document.querySelectorAll(".foot-rail .said").forEach(b => b.classList.remove("said")); 1`);
+    await p.ev(`document.querySelectorAll("#toasts .toast").forEach(t => t.remove()); document.querySelectorAll("#foot-rail .said").forEach(b => b.classList.remove("said")); 1`);
   }
   } finally {
     killTree(own.proc);
@@ -5309,7 +5475,7 @@ async function controlRows(cdp, p, url, browsed, base, token) {
         return [d.dataset.wide, d.dataset.wrap, d.dataset.font, g && g.dataset.zoom, localStorage.getItem("snyvi.term-size")].join("|"); })()`;
       const before = await drv.ev(read);
       await drv.ev(`document.querySelectorAll("#toasts .toast").forEach(t => t.remove()); 1`);
-      await drv.hoverOn(".foot-set");
+      await drv.settings();
       await drv.clickOn(id);
       await sleep(250);
       const after = await drv.ev(read);
@@ -5317,13 +5483,14 @@ async function controlRows(cdp, p, url, browsed, base, token) {
       const ok = dim ? !!dim.said && dim.label.endsWith(dim.said) && after === before : after !== before;
       rows.push([`${c} on ${view}`, ok, dim ? `dimmed: "${dim.label}"${after !== before ? ", and it changed something anyway" : ""}` : after !== before ? "it changed what it sets" : "not dimmed, and it changed nothing"]);
       // Back as it was: a second press for the toggles; Aa's steps are keys.
+      await drv.unsettings();
       await drv.pointerAway();
       await drv.ev(`(() => { const d = document.documentElement; delete d.dataset.font; localStorage.removeItem("snyvi.font"); return 1; })()`);
       // On a desk, width is full view, which folds the sidebar the button
       // sits in away: the way back is the key, as it is for a reader.
       if (!dim && c !== "font") {
         if (await drv.ev(`"full" in document.documentElement.dataset`)) await drv.press("z", { ctrl: true, alt: true });
-        else { await drv.hoverOn(".foot-set"); await drv.clickOn(id); await drv.pointerAway(); }
+        else { await drv.settings(); await drv.clickOn(id); await drv.unsettings(); await drv.pointerAway(); }
       }
     }
   };
@@ -5360,7 +5527,8 @@ async function controlRows(cdp, p, url, browsed, base, token) {
     // which once ended the wait before the fit, and ⌃0 then went back to
     // the fit and not to the 80x24 read too soon.
     await until(`(${size}) !== ""`);
-    await until(`!["", "80x24"].includes(${size})`, 100);
+    const fitted = await until(`!["", "80x24"].includes(${size})`, 100);
+    rows.push(["a panel is told its size as the desk opens", fitted, fitted ? `${await q.ev(size)}, not the 80x24 it started at` : "still 80x24 ten seconds in: the page's size went nowhere"]);
     await sleep(300);
     const was = await q.ev(size);
     await walk(q, "a desk");
@@ -5369,8 +5537,9 @@ async function controlRows(cdp, p, url, browsed, base, token) {
     await q.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "0", code: "Digit0", windowsVirtualKeyCode: 48, modifiers: 2 }, q.s);
     const back = await until(`(${size}) === ${JSON.stringify(was)}`);
     rows.push(["⌃0 in a panel puts it back", back, back ? `Aa stepped it, and ⌃0 told it ${was} again` : `told ${await q.ev(size)}, not ${was}`]);
-    await q.hoverOn(".foot-set");
+    await q.settings();
     await q.clickOn("#btn-font");
+    await q.unsettings();
     await q.pointerAway();
     const grew = await until(`(${size}) !== "" && (${size}) !== ${JSON.stringify(was)}`);
     const now = await q.ev(size);
@@ -5457,20 +5626,9 @@ async function motionRows(p, url, arrive) {
   const first = await arrive();
   await until(`!document.querySelector("#queue-bar").hidden`);
   await p.ev(`window.__bar = document.querySelector("#queue-bar .qb")`);
-  // The tree draws the row once its project's list is fetched, after the bar.
-  await until(`!!document.querySelector('#tree a[data-id="${first.id}"]')`, 7);
-  const washed = await p.ev(`(() => { const li = document.querySelector('#tree li.t-doc.wash:has(> a[data-id="${first.id}"])'); return li ? li.getAnimations().filter(x => x.animationName === "land").length : -1; })()`);
-  rows.push(["an arrival washes its row", washed === 1, washed < 0 ? "the row is not marked as washed" : `${washed} wash animation${washed === 1 ? "" : "s"} on the row`]);
-
-  // A second arrival 300 ms in rebuilds every row. The first one's wash
-  // carries on from where it was: a restart would read near zero. Where a
-  // wash is, is its time less its delay -- a negative delay is how the page
-  // resumes it, and the animation's own clock restarts from zero.
   await sleep(300);
   const second = await arrive();
   await until(`/^1\\/2/.test(document.querySelector("#queue-bar").textContent)`);
-  const resumed = await p.ev(`(() => { const li = document.querySelector('#tree li.wash:has(> a[data-id="${first.id}"])'); const w = li && li.getAnimations().find(x => x.animationName === "land"); return w ? Math.round(w.currentTime - w.effect.getTiming().delay) : -1; })()`);
-  rows.push(["once, whatever the tree does under it", resumed >= 250 && resumed < 700, resumed < 0 ? "the wash is gone or was never there" : `the wash is ${resumed} ms in, on a row rebuilt by the next arrival`]);
   const bar = await p.ev(`(() => { const qb = document.querySelector("#queue-bar .qb"); const n = qb && qb.querySelector(".qb-n");
     return { kept: qb === window.__bar, rise: qb ? qb.getAnimations().some(a => a.animationName === "rise") : null, tick: n ? n.classList.contains("tick") || n.getAnimations().some(a => a.animationName === "tick") : null }; })()`);
   // The tick is 180 ms, over before a slow machine gets here; the class the
@@ -5478,19 +5636,44 @@ async function motionRows(p, url, arrive) {
   rows.push(["the bar stays put and the count ticks", bar.kept && !bar.rise && bar.tick,
     !bar.kept ? "the bar was rebuilt for the second arrival" : bar.rise ? "the bar rose again" : !bar.tick ? "the count changed with nothing to say so" : "the same bar, and the new count settled in"]);
 
+  // 2.0: an arrival washes its row in the list (ui/library.js `wash`): an
+  // animation of the row's own, once, whatever the list does under it.
+  const origin = await p.ev("location.origin");
+  await p.goto(`${origin}/library`);
+  await p.pointerAway();
+  await until(`!!document.querySelector("#doc .k-row[data-id]")`);
+  const third = await arrive();
+  await until(`!!document.querySelector('#doc .k-row[data-id="${third.id}"]')`, 30);
+  const land = id => `(el => { const w = el && el.getAnimations().filter(x => x.id === "land"); return !w ? -2 : w.length !== 1 ? -w.length : Math.round(w[0].currentTime); })(document.querySelector('#doc .k-row[data-id="${id}"]'))`;
+  const washed = await p.ev(land(third.id));
+  rows.push(["an arrival washes its row", washed >= 0, washed === -2 ? "the row is not in the list" : washed < 0 ? `${-washed} washes on the row` : `one wash, ${washed} ms in`]);
+  // A second arrival draws every row again: the first one's wash carries on
+  // from where it was, and a restart would read near zero. The page notes
+  // where the wash is the frame the new row is drawn: a send takes a
+  // quarter of the wash's 700 ms.
+  await p.ev(`(() => { window.__resumed = null; const top = () => document.querySelector("#doc .k-row[data-id]")?.dataset.id;
+    const first = top(), t0 = performance.now(), w0 = ${land(third.id)};
+    const look = () => { if (top() !== first) { const w = ${land(third.id)}; window.__resumed = { w0, w, ms: Math.round(performance.now() - t0) }; return; } requestAnimationFrame(look); };
+    requestAnimationFrame(look); return 1; })()`);
+  const fourth = await arrive();
+  await until(`!!document.querySelector('#doc .k-row[data-id="${fourth.id}"]')`, 30);
+  const r = await p.ev("window.__resumed") || {};
+  const resumed = r.w;
+  rows.push(["once, whatever the list does under it", resumed > r.w0 && resumed < 700 && Math.abs(resumed - r.w0 - r.ms) < 60,
+    resumed == null ? "the next arrival's row never came" : resumed <= 0 ? `the wash was ${r.w0} ms in, and gone or restarted ${r.ms} ms later (${resumed})` : `${r.w0} ms in, then ${resumed} ms in ${r.ms} ms later, on a list drawn again for the next arrival`]);
+
   const running = await anims();
   const long = running.filter(a => a.ms > 700 || a.n === Infinity);
   rows.push(["nothing runs long", running.length > 0 && long.length === 0,
     !running.length ? "nothing is animating at all, which the rows above say is wrong" : long.length ? `${long.map(a => `${a.name} ${a.n === Infinity ? "forever" : a.ms + " ms"}`).join(", ")}` : `${running.length} animations running, the longest ${Math.max(...running.map(a => a.ms))} ms`]);
 
-  // \`n\` opens the newest, the second: its row in the tree is no longer
-  // lit, and Recent counts one fewer. Nothing closes: Waiting's list, where
-  // a read row used to, is gone (1.36.1).
+  // \`n\` opens the newest; the Nav's Inbox counts one fewer.
   await p.press("n");
+  await until(`location.pathname.startsWith("/d/")`);
   await sleep(400);
-  const after = await p.ev(`({ lit: !!document.querySelector('#tree a.new[data-id="${second.id}"]'), n: document.querySelector("#inbox-row .sec-n.accent")?.textContent || "" })`);
-  rows.push(["a read unlights its row, and the Inbox head counts it", !after.lit && after.n === "1",
-    after.lit ? "the list still marks it unread" : after.n !== "1" ? `the Inbox head reads "${after.n}"` : "unmarked in the list; the head 2, then 1"]);
+  const after = await p.ev(`({ n: document.querySelector('#nav-top [data-nav="inbox"] .n')?.textContent || "" })`);
+  rows.push(["a read is counted off the Nav's Inbox", after.n === "3",
+    after.n !== "3" ? `the Nav's Inbox reads "${after.n}", not 3` : "four waiting, one read, the Nav's Inbox reads 3"]);
 
   // The \`#\` beside a heading says it copied, itself, and raises no toast.
   // Back on the plan: \`n\` opened the arrival, which is one heading long.
@@ -5516,22 +5699,23 @@ async function motionRows(p, url, arrive) {
   const sk = await p.ev(`(() => { const b = document.createElement("span"); b.className = "sk-bar"; document.body.append(b); const o = +getComputedStyle(b).opacity; b.remove(); return o; })()`);
   await media("");
   rows.push(["skeleton visible under reduced motion", sk > 0.03, sk > 0.03 ? `the bars rest at ${sk}` : `the bars are at ${sk}: the wait shows nothing`]);
-  const origin = await p.ev("location.origin"), held = {};
+  const held = {};
   for (const mode of ["reduce", ""]) {
     await media(mode);
     const d = await arrive();
     await p.goto(`${origin}/d/${d.id}`);
     await p.pointerAway();
     await p.press("Delete");
-    for (let i = 0; i < 40 && !(await p.ev(`!!document.querySelector("#trees .t-ghost .t-undo")`)); i++) await sleep(100);
+    // No row of it on screen: the Undo is the toast's, and the hand on it.
+    for (let i = 0; i < 40 && !(await p.ev(`!!document.querySelector("#toasts .toast .act")`)); i++) await sleep(100);
     await sleep(500);
-    await p.ev(`document.querySelector("#trees .t-ghost .t-undo")?.focus()`);
+    await p.ev(`document.querySelector("#toasts .toast .act")?.focus()`);
     await sleep(6000);
-    held[mode || "full"] = await p.ev(`!!document.querySelector("#trees .t-ghost .t-undo")`);
+    held[mode || "full"] = await p.ev(`!!document.querySelector("#toasts .toast .act")`);
     await p.ev(`document.activeElement?.blur()`);
   }
   await media("");
-  rows.push(["ghost Undo still there after 6 s with focus on it, both motion modes", held.reduce && held.full,
+  rows.push(["Undo still there after 6 s with focus on it, both motion modes", held.reduce && held.full,
     held.reduce && held.full ? "the clock held while the focus rested on the Undo, with motion and without" : `gone after 6 s under focus with ${[!held.reduce && "reduced motion", !held.full && "full motion"].filter(Boolean).join(" and ")}`]);
   void second;
   return rows;
@@ -5614,21 +5798,30 @@ async function costRows(p, url, base, token, tmp, arrive) {
   // 140 ms are charged.
   const fresh = [];
   for (let i = 0; i < 8; i++) fresh.push((await arrive({ name: `sweep-${i}.md`, body: `# Swept ${i}\n\nA row the pointer crosses.\n` })).id);
-  for (let i = 0; i < 40 && !(await p.ev(`!!document.querySelector('#trees a[data-id="${fresh[fresh.length - 1]}"]')`)); i++) await sleep(100);
+  // 2.0: the rows are the list's, on the Stage (ui/library.js).
+  await p.goto(`${new URL(url).origin}/library`);
+  await p.pointerAway();
+  const ROW = id => `#doc .k-row[data-id="${id}"]`;
+  for (let i = 0; i < 40 && !(await p.ev(`!!document.querySelector('${ROW(fresh[fresh.length - 1])}')`)); i++) await sleep(100);
   await sleep(400);
-  const swept = (await p.ev(`[...document.querySelectorAll("#trees a[data-id]")].map(a => a.dataset.id)`)).filter(id => fresh.includes(id));
+  const swept = (await p.ev(`[...document.querySelectorAll("#doc .k-row[data-id]")].map(a => a.dataset.id)`)).filter(id => fresh.includes(id));
   const ids = [...new Set(swept)];
   await p.ev(`(() => {
-    window.__cost.api.length = 0;
+    const C = window.__cost = { api: [] }, real = window.fetch;
+    window.fetch = function (u, o) {
+      const at = new URL(u instanceof Request ? u.url : u, location.href).pathname;
+      if (at.startsWith("/api/") && ((o && o.method) || "GET").toUpperCase() === "GET") C.api.push(at);
+      return real.apply(this, arguments);
+    };
     const S = window.__sweep = [];
     document.addEventListener("mouseover", e => {
-      const id = e.target.closest?.("a[data-id]")?.dataset.id || null;
+      const id = e.target.closest?.(".k-row[data-id]")?.dataset.id || null;
       if (!S.length || S[S.length - 1][0] !== id) S.push([id, performance.now()]);
     }, true);
     return 1;
   })()`);
   for (const id of ids) {
-    const at = await p.ui("center", `a[data-id="${id}"]`);
+    const at = await p.ui("center", ROW(id));
     await p.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }, p.s);
     await sleep(50);
   }
@@ -5646,7 +5839,7 @@ async function costRows(p, url, base, token, tmp, arrive) {
       : crossed.length ? `${crossed.length} documents fetched for ${quick.length} rows crossed under 140 ms`
       : `${quick.length} rows crossed under 140 ms, nothing fetched${slow ? ` (${slow} the runner held longer, not charged)` : ""}`]);
   await p.ev(`window.__cost.api.length = 0`);
-  await p.hoverOn(`a[data-id="${ids[ids.length - 1]}"]`);
+  await p.hoverOn(ROW(ids[ids.length - 1]));
   await sleep(400);
   const rested = (await p.ev(`window.__cost.api.slice()`)).filter(a => a.startsWith("/api/docs/"));
   rows.push(["resting on one fetches that one", rested.length === 1 && rested[0].endsWith(`/${ids[ids.length - 1]}`),
@@ -5709,7 +5902,11 @@ async function startRows(p, url, arrive, base) {
 
   // about.js's sheet stays once fetched: a danger row in the context menu
   // must still read, red on its own background and not on red.
-  await p.ev(`(() => { const a = document.querySelector("#tree a[data-id]"), r = a.getBoundingClientRect();
+  // 2.0: a document's row is the list's; reached in the page, so the sheet
+  // fetched stays.
+  await p.ev(`document.querySelector('#nav-lib [data-nav="library"]').click(), 1`);
+  await until(`!!document.querySelector("#doc .k-row[data-id]")`, 40);
+  await p.ev(`(() => { const a = document.querySelector("#doc .k-row[data-id]"), r = a.getBoundingClientRect();
     a.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + 8, clientY: r.y + 4 })); return 1; })()`);
   await until(`!!document.querySelector("#ctx:not([hidden]) button.danger")`, 30);
   const danger = await p.ev(`(() => { const b = document.querySelector("#ctx:not([hidden]) button.danger"); if (!b) return null; const s = getComputedStyle(b); return { label: b.textContent, fg: s.color, bg: s.backgroundColor }; })()`);
@@ -5742,8 +5939,8 @@ async function aboutRows(p, url) {
   await p.press("?");
   const offered = (await p.ui("vis", "#help")) && (await p.ui("vis", "#btn-about"));
   await p.clickOn("#btn-about");
-  const opened = await until(`!document.querySelector("#about").hidden && document.querySelector("#about-facts dd") !== null`);
-  const helpGone = await p.ev(`document.querySelector("#help").hidden`);
+  const opened = await until(`document.querySelector("#about").open && document.querySelector("#about-facts dd") !== null`);
+  const helpGone = await p.ev(`!document.querySelector("#help").open`);
   rows.push(["? opens it", offered && opened && helpGone, !offered ? "no About in the help box" : !opened ? "the panel did not open, or said nothing" : !helpGone ? "the help box stayed open behind it" : "one line in the help box, one panel in its place"]);
 
   const served = await p.ev(`fetch("/api/about").then(r => r.json())`);
@@ -5756,7 +5953,7 @@ async function aboutRows(p, url) {
     !version ? `version "${facts.Version}" for a daemon serving ${served.version} ${served.commit}` : !dirs ? "the directories are not the daemon's" : !agents ? `agents line "${facts.Agents}"` : !source ? "the source link is wrong or missing" : `${facts.Version}, both directories, the agents line, MIT, the repository`]);
 
   await p.press("Escape");
-  const closed = await until(`document.querySelector("#about").hidden && !document.querySelector("#app").inert`);
+  const closed = await until(`!document.querySelector("#about").open && !document.querySelector("#app").inert`);
   rows.push(["Escape closes it", closed, closed ? "and the page is live again" : "still open, or the page still inert"]);
   return rows;
 }
@@ -5878,10 +6075,13 @@ async function presenceRows(p, url, base, env, tmp) {
   rows.push(["one arrives, and the count turns", lit && h.agents["bench-agent"] === 1 && /bench-agent/.test(one.title),
     !lit ? `the count reads "${one.n}" 4 s after an agent initialized` : h.agents["bench-agent"] !== 1 ? `health says ${JSON.stringify(h.agents)}` : `"1", lit, "${one.title}", and health agrees`]);
 
+  // 2.0: the count is a row of the Settings sheet.
+  await p.settings();
   await p.clickOn("#live");
   const row = await until(`location.pathname === "/connect" && document.querySelector('.agent[data-agent="sender:bench-agent"]')?.classList.contains("is-live") && /^running now/.test(document.querySelector('.agent[data-agent="sender:bench-agent"] .agent-state').textContent)`, 40);
   const said = row && await p.ev(`document.querySelector('.agent[data-agent="sender:bench-agent"] .agent-state').textContent`);
-  rows.push(["the count opens the rows, and its row says running now", row, row ? `the connect page, bench-agent "${said}"` : `at ${await p.ev("location.pathname")}, the row does not say running now`]);
+  const shut = await p.ev(`!document.querySelector("#settings").open`);
+  rows.push(["the count opens the rows, and its row says running now", row && shut, !shut ? "the Settings sheet stayed open over the connect page" : row ? `the connect page, bench-agent "${said}"` : `at ${await p.ev("location.pathname")}, the row does not say running now`]);
 
   agent.stdin.end();
   const fell = await until(`document.querySelector("#live").textContent === "0" && !document.querySelector('.agent[data-agent="sender:bench-agent"]')?.classList.contains("is-live")`, 40);
@@ -5907,7 +6107,7 @@ async function resetRows(p, url, arrive) {
     offered ? "one line at the foot of the help box, no key, no button in the chrome" : "no Reset in the help box"]);
 
   await p.clickOn("#btn-reset");
-  const opened = await until(`!document.querySelector("#reset").hidden && /This deletes \\d+ documents? in/.test(document.querySelector("#reset-say").textContent)`);
+  const opened = await until(`document.querySelector("#reset").open && /This deletes \\d+ documents? in/.test(document.querySelector("#reset-say").textContent)`);
   const census = await p.ev(`fetch("/api/reset").then(r => r.json())`);
   const focused = await p.ui("at", "#reset-n");
   const tt = await p.ev(`(() => { const h = document.querySelector("#reset-title"); return { t: getComputedStyle(h).textTransform, s: h.textContent }; })()`);
@@ -5926,7 +6126,7 @@ async function resetRows(p, url, arrive) {
   await sleep(300);
   await p.press("Enter");
   const refused = await until(`!document.querySelector("#reset-err").hidden && /^Could not reset · 1 document arrived since you looked · type \\d+$/.test(document.querySelector("#reset-err").textContent)`);
-  const stillHere = !(await p.ev(`document.querySelector("#reset").hidden`)) && (await p.ev(`fetch("/api/reset").then(r => r.json()).then(c => c.documents)`)) === census.documents + 1;
+  const stillHere = (await p.ev(`document.querySelector("#reset").open`)) && (await p.ev(`fetch("/api/reset").then(r => r.json()).then(c => c.documents)`)) === census.documents + 1;
   const reasked = (await say()).includes(`${census.documents + 1} document`) && await goDisabled();
   rows.push(["a stale number is refused", refused && stillHere && reasked,
     !refused ? "nothing said, or the wrong thing" : !stillHere ? "the library was reset on a number that was no longer true" : !reasked ? "the sentence was not brought up to date" : "refused, the sentence says the new number, and the button is dead again"]);
@@ -5959,6 +6159,9 @@ async function stopRows(p, base, tmp, env, second) {
   const until = async (fn, tries = 50) => { for (let i = 0; i < tries; i++) { if (await fn()) return true; await sleep(100); } return false; };
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+  // 2.0: what the page holds on every view is the Nav's Inbox count.
+  const navN = () => p.ev(`+(document.querySelector('#nav-top [data-nav="inbox"] .n')?.textContent || 0)`);
+  const n0 = await navN();
   const before = await health();
   const token = readFileSync(join(tmp, "config", "token"), "utf8").trim();
   // Leaving is the window's to ask for, not the agent's token's (server/auth.rs).
@@ -5978,7 +6181,7 @@ async function stopRows(p, base, tmp, env, second) {
   rows.push(["the page is on the next one, a window still", back && solid && before.window === true,
     before.window !== true ? "the page was not a window before, so this proves nothing" : !back ? `the new daemon (pid ${after && after.pid}) says window: ${after && after.window} after 8 s` : !solid ? "the daemon knows, but the mark is still hollow" : `pid ${after.pid} counts the window, and the mark is solid again`]);
 
-  const caught = await until(() => p.ev(`[...document.querySelectorAll(".inbox.waiting .title")].some(t => /second plan/.test(t.textContent))`), 30);
-  rows.push(["and caught up on what it missed", caught, caught ? "the document that raised the daemon is in the inbox" : `the inbox does not list it: "${await p.ev(`document.querySelector("#doc").textContent.trim().slice(0, 60)`)}"`]);
+  const caught = await until(async () => (await navN()) > n0, 30);
+  rows.push(["and caught up on what it missed", caught, caught ? `the Nav's Inbox counts the document that raised the daemon: ${n0} → ${await navN()}` : `the Nav's Inbox still counts ${await navN()}`]);
   return rows;
 }

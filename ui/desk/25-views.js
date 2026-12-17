@@ -62,6 +62,7 @@ function viewsSlot(d) {
   if (!hd) return;
   pathSlot(d);
   switchSlot(d);
+  vsSlot(d);
   boardHint(d, hd, viewNow(d));
   blPaint();
 }
@@ -424,7 +425,7 @@ function folderHead() {
   if (!hd) {
     hd = Object.assign(document.createElement("header"), { className: "dk-head dk-fhead" });
     hd.innerHTML = `${document.querySelector("#chrome .nv")?.outerHTML || ""}${pathHtml()}` +
-      `<button type="button" class="icon dk-plus" data-a="new" data-tip="New panel" data-tip-sub="back to the panels, with one more" aria-label="New panel">+</button>` +
+      `<span class="dk-vs" role="group" aria-label="Views"></span><button type="button" class="icon dk-plus" data-a="new" data-tip="New panel" data-tip-sub="back to the panels, with one more" aria-label="New panel">+ Panel</button>` +
       `<button type="button" class="icon dk-menu" data-desk-menu="${d.id}" data-tip="What this desk can do" aria-label="Desk actions" aria-haspopup="menu">⋯</button>`;
     hd.addEventListener("click", folderHeadClick);
     doc.prepend(hd);
@@ -676,7 +677,14 @@ const VIEWS_CSS = `
    On you say what waits, as they do on the desk. */
 :root:has(#doc > .dk-fhead) #queue-bar { display: none; }
 :root #doc:has(> .dk-fhead) { max-width: none; margin: 0; padding: 0 16px 16px; }
-#doc > .dk-fhead { grid-column: 1 / -1; position: sticky; top: 0; z-index: var(--z-sticky); box-sizing: border-box; height: var(--head-h); padding: 14px 0 10px; margin: 0; background: var(--bg); }
+#doc > .dk-fhead { grid-column: 1 / -1; position: sticky; top: 0; z-index: var(--z-sticky); box-sizing: border-box; height: auto; padding: 14px 0 8px; margin: 0; background: var(--bg); }
+/* 2.0: the folder's page scrolls in #doc and the panels' does not, so its
+   scrollbar (#main's) took 15 px off the head's right end and the switch, + Panel and
+   ⋯ hopped left when Folder was pressed. Both keep the same thin gutter. */
+:root[data-view="desk"] #main, :root #main:has(> #doc > .dk-fhead) { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+/* 2.0: the row is the desk head's own height (28 px, the switch's) at the
+   desk's 14 px from the top and its 8 px gap below, so pressing Folder moves
+   neither the switch nor the head by a pixel. */
 .dk-fhead .dk-group-new, .dk-fhead .dk-group-x { display: none; }
 #doc:has(> .dk-fhead) .fp-crumb { display: none; }
 /* The desk's name is in the head: the tree says only where the folder is. */

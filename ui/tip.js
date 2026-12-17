@@ -118,6 +118,11 @@ export function init({ keyHint, since = performance.now() }) {
     // would lie over its first item (audit 6f451571c6, F16).
     if (!name || t.getAttribute("aria-expanded") === "true" && t.hasAttribute("aria-haspopup")) return hide();
     el = t;
+    // A modal sheet (2.0's Settings) is in the top layer, over everything in
+    // body: the tip goes inside it to be seen there, and back to body after.
+    // It is fixed, and the open sheet has no transform, so it places the same.
+    const host = t.closest("dialog[open]") || document.body;
+    if (tip.parentNode !== host) host.append(tip);
     // A letter, Del or the backslash acts only once ⌃B has turned the letter keys on
     // (app.js `keys`); until then a tip naming one taught a key that did
     // nothing (audit 67d008cb6f). Chords, Esc, Enter and F2 always work.
