@@ -56,6 +56,12 @@
       hdEl.lastElementChild.innerHTML = tabs;
     }
   }
+  // The organization's name (1.77) is its list, under it (menu.js). In 2.0 it
+  // sits in the Nav's head, outside #trees, so it listens for itself.
+  n2Org.addEventListener("click", e => {
+    const r = n2Org.getBoundingClientRect();
+    menuFor(n2Org, r.left, r.bottom + 4, e.detail === 0);
+  });
   n2Top.addEventListener("click", e => {
     if (!e.target.closest("[data-onyou]")) return;
     // On a desk, On you is the desk's own (ui/desk/10-onyou.js), and it
