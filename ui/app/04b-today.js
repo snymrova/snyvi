@@ -14,7 +14,7 @@
     tdOn = true;
     return tdMod.show({ host: docEl, side: tocEl, rail, here, scope: scope || (() => null), rel, plural, corner: cornerUse,
       api: p => (capability ? deskApi(p) : fetch(p).then(r => r.json())), post: capability ? (p, body) => deskApi(p, body) : null,
-      toast, sayErr, openDesk: id => showDesk(id, true) });
+      toast, sayErr, openDesk: id => showDesk(id, true), peep, walk: walkThrough });
   }
   async function showToday(push = true) {
     if (push) leave();

@@ -3036,14 +3036,20 @@ async function homeRows(cdp, base, token, arrive, tmp) {
     // The Stage and the Side, side by side: the Side is not a column of the page.
     const wide = await p.ev(`(() => { const l = document.querySelector("#doc .td-list")?.getBoundingClientRect(), s = document.querySelector(".td-side")?.getBoundingClientRect(); const at = b => b ? Math.round(b.left) + "-" + Math.round(b.right) : "none"; return { at: "list " + at(l) + " side " + at(s), beside: !!l && !!s && s.width > 0 && s.left >= l.right }; })()`);
     rows.push(["Today on the Stage, its Side beside it", wide.beside, wide.beside ? `${wide.at}` : `not side by side: ${wide.at}`]);
-    // A2 of the audit of 1.46.2, kept for Today: at 1000 px the note bar is
-    // drawn over nothing.
+    // 2.1: the note bar opens from "+ Note" in the head, over the page, at
+    // 1000 px too: nothing under it moves, and it stays inside the window.
     await p.width(1000);
-    const over = await p.ev(`(() => { const nb = document.querySelector("#doc .td-nb"); if (!nb) return null; const b = nb.getBoundingClientRect();
-      const hit = [...document.querySelectorAll("#doc *, .td-side *")].filter(x => !nb.contains(x) && !x.contains(nb) && x.offsetParent).find(x => { const r = x.getBoundingClientRect(); return r.height > 0 && r.top < b.bottom - 1 && r.bottom > b.top + 1 && r.left < b.right - 1 && r.right > b.left + 1; });
-      return hit ? (hit.className || hit.tagName) : ""; })()`);
+    const nbAt = () => p.ev(`[...document.querySelectorAll("#doc > * , #doc .td-head > *, #doc .td-list")].filter(e => !e.matches(".td-nbw")).map(e => (e.className || e.tagName) + "@" + Math.round(e.getBoundingClientRect().top)).join(" ")`);
+    const nbBefore = await nbAt();
+    await p.clickOn("#doc .td-nb-b");
+    const nbOpen = await until(`!!document.querySelector("#doc .td-nb")`);
+    const nbBox = await p.ev(`(() => { const b = document.querySelector("#doc .td-nb")?.getBoundingClientRect(); return b ? { l: Math.round(b.left), r: Math.round(b.right) } : null; })()`);
+    const nbAfter = await nbAt();
+    await p.press("Escape");
+    const nbShut = await until(`!document.querySelector("#doc .td-nb")`);
     await p.wide();
-    rows.push(["Today at 1000 px: the note bar over nothing", over === "", over === null ? "no note bar on Today" : over ? `the note bar is drawn over ${over}` : "nothing under it"]);
+    rows.push(["Today at 1000 px: + Note opens the bar over the page, moving nothing; Esc puts it away", nbOpen && nbBefore === nbAfter && !!nbBox && nbBox.l >= 0 && nbBox.r <= 1000 && nbShut,
+      !nbOpen ? "+ Note opened no bar" : nbBefore !== nbAfter ? `moved: ${nbBefore.split(" ").filter(x => !nbAfter.split(" ").includes(x)).join(", ")} → ${nbAfter.split(" ").filter(x => !nbBefore.split(" ").includes(x)).join(", ")}` : !nbBox || nbBox.l < 0 || nbBox.r > 1000 ? `the bar is at ${JSON.stringify(nbBox)}` : !nbShut ? "Esc left the bar open" : "over the page, the list where it was"]);
     // 1.69 (B1): a desk whose panel is merely running has no mark in the
     // sidebar, only the mark's place, so a mark coming moves nothing. It was
     // a green dot there (B2 of the audit of 1.46.2), on most rows all day.
@@ -3076,6 +3082,8 @@ async function homeRows(cdp, base, token, arrive, tmp) {
     other = two.desk ? two.desk.id : two.id;
     // A query of its own: the same address with only a new fragment is not a load.
     await p.goto(`${base}/?two=1#cap=${cap}`);
+    await until(`!!document.querySelector("#doc .td-nb-b")`);
+    await p.clickOn("#doc .td-nb-b");
     await until(`!!document.querySelector(".td-nb-to option[value='${other}']")`);
     await p.ev(`(s => { s.value = "${other}"; s.dispatchEvent(new Event("change", { bubbles: true })); return 1; })(document.querySelector(".td-nb-to"))`);
     await p.ev(`(b => { b.value = ""; b.dispatchEvent(new InputEvent("input", { bubbles: true })); b.focus(); return 1; })(document.querySelector(".td-nb-t"))`);
@@ -3087,6 +3095,49 @@ async function homeRows(cdp, base, token, arrive, tmp) {
       !there ? `the bar says "${await p.ev(`document.querySelector(".td-nb-s")?.textContent || ""`)}"` : !onTwo ? "the line is not on bench-two" : "\"Ship it #77\" on bench-two"]);
 
     await post(`/api/desks/${other}/delete`); other = 0;
+
+    // 2.1 (plan 356e300854): Needs you on Today. All counts Answer and Do
+    // together; a row is under its desk's head; a path and a note in its
+    // words are chips; Space peeps the row over the page and moves nothing;
+    // Esc gives the focus back to the row; the pin puts the Peep at the side;
+    // W walks, → steps past the last, and it says it is done.
+    const ppHanded = await post(`/api/panes/${pane}/handover`, { kind: "do", text: "bench: peep me, see src/main.rs and #12", by: "bench-agent" }, T);
+    const turnId = ppHanded.json.turn?.id || ppHanded.json.id;
+    await p.goto(`${base}/?peep=1#cap=${cap}`);
+    const ppRowSel = `#doc .td-oy [data-oy]`;
+    const ppHasRow = await until(`[...document.querySelectorAll(${JSON.stringify(ppRowSel)})].some(r => /peep me/.test(r.textContent))`);
+    const ppSeg = await p.ev(`Object.fromEntries([...document.querySelectorAll("#doc .td-seg button")].map(b => [b.dataset.k, +(b.querySelector(".n")?.textContent || 0)]))`);
+    const ppChips = await p.ev(`(() => { const r = [...document.querySelectorAll(${JSON.stringify(ppRowSel)})].find(r => /peep me/.test(r.textContent)); return r ? [...r.querySelectorAll(".rf")].map(b => b.dataset.ref).join(" ") : ""; })()`);
+    const ppHead = await p.ev(`!!document.querySelector("#doc .td-dh [data-a=cn-desk]")`);
+    rows.push(["Needs you: All is Answer and Do; the row under its desk's head; a path and a note as chips", ppHasRow && ppSeg.all === (ppSeg.waiting || 0) + (ppSeg.todo || 0) && ppSeg.all > 0 && ppHead && /file/.test(ppChips) && /note/.test(ppChips),
+      !ppHasRow ? "the handed-over row is not on Today" : ppSeg.all !== (ppSeg.waiting || 0) + (ppSeg.todo || 0) ? `the tabs say ${JSON.stringify(ppSeg)}` : !ppHead ? "no desk head" : `chips: "${ppChips}"`]);
+    const ppTop = `Math.round([...document.querySelectorAll(${JSON.stringify(ppRowSel)})].find(r => /peep me/.test(r.textContent))?.getBoundingClientRect().top ?? -1)`;
+    const ppY0 = await p.ev(ppTop);
+    await p.ev(`[...document.querySelectorAll(${JSON.stringify(ppRowSel)})].find(r => /peep me/.test(r.textContent))?.focus()`);
+    await p.press(" ", { raw: true });
+    const ppPeeped = await until(`!!document.querySelector("#pp:not([hidden]) .pp-t")?.textContent && !/Opening/.test(document.querySelector("#pp .pp-body")?.textContent || "")`);
+    const ppY1 = await p.ev(ppTop);
+    await p.press("Escape", { raw: true });
+    const ppBack = await until(`document.querySelector("#pp")?.hidden && /peep me/.test(document.activeElement?.closest?.("[data-oy]")?.textContent || "")`);
+    rows.push(["Space peeps a row over the page, moving nothing; Esc gives the focus back to the row", ppPeeped && ppY0 === ppY1 && ppBack,
+      !ppPeeped ? "no Peep opened" : ppY0 !== ppY1 ? `the row moved from ${ppY0} to ${ppY1}` : !ppBack ? "Esc left the Peep up, or the focus is not on the row" : "peeped and back"]);
+    await p.press(" ", { raw: true });
+    await until(`!!document.querySelector("#pp:not([hidden])")`);
+    await p.clickOn('#pp [data-pp="pin"]');
+    const ppSide = await until(`document.querySelector("#pp")?.classList.contains("side") && getComputedStyle(document.querySelector("#pp .pp-scrim")).display === "none"`);
+    await p.clickOn('#pp [data-pp="pin"]');
+    await p.press("Escape", { raw: true });
+    rows.push(["the pin puts the Peep at the side, with no scrim over the page", ppSide, ppSide ? "at the side" : "the pin did nothing"]);
+    await p.ev(`[...document.querySelectorAll(${JSON.stringify(ppRowSel)})].find(r => /peep me/.test(r.textContent))?.focus()`);
+    await p.press("W", { raw: true });
+    const ppWalking = await until(`!!document.querySelector(".pp-walk:not([hidden]) .pp-wc [data-oy]")`);
+    let ppEnds = false;
+    for (let i = 0; i < 40 && !ppEnds; i++) { await p.press("ArrowRight", { raw: true }); ppEnds = await p.ev(`/That's all of it/.test(document.querySelector(".pp-walk .pp-wc")?.textContent || "")`); }
+    await p.press("Escape", { raw: true });
+    const ppWalked = await until(`document.querySelector(".pp-walk")?.hidden === true`);
+    rows.push(["W walks Needs you a row at a time, says when it is done, and Esc stops it", ppWalking && ppEnds && ppWalked,
+      !ppWalking ? "no Walk" : !ppEnds ? "→ never came to the end" : !ppWalked ? "Esc left the Walk up" : "walked to the end"]);
+    if (turnId) await post(`/api/desks/${d}/turns/${turnId}/remove`, {}).catch(() => {});
 
     await p.goto(`${base}/inbox#cap=${cap}`);
     const inbox = await until(`document.querySelector("#hd")?.firstElementChild?.textContent === "Inbox" && !!document.querySelector("#doc .lb")`);

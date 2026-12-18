@@ -90,6 +90,7 @@ fn strip_ui() {
         ("kit.js", strip::Lang::Js),
         ("library.js", strip::Lang::Js),
         ("today.js", strip::Lang::Js),
+        ("peep.js", strip::Lang::Js),
         ("friends.js", strip::Lang::Js),
         ("app.css", strip::Lang::Css),
         ("themes.css", strip::Lang::Css),

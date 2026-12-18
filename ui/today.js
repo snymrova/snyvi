@@ -22,12 +22,22 @@
  * (ui/friends.js).
  *
  * One read (`GET /api/home`), held in a store, drawn from it; asked for
- * again, a moment later, when the daemon says something it shows moved. */
+ * again, a moment later, when the daemon says something it shows moved.
+ *
+ * 2.1 (plan 356e300854): Today made calm. The head says the day and how
+ * much is new, and the note bar opens from "+ Note" over the page, since a
+ * note is the rarest thing done here and it held the top line. Needs you is
+ * corner.js `todayHtml`: one row, one button, counts that add up, and what
+ * is older than a day folded. The rows take keys -- j and k, Space peeps,
+ * Enter does the step, l is Later, W walks the fold -- and anything they
+ * name opens in a Peep (ui/peep.js) without leaving the page. The Side is
+ * quiet: the quota in grey until a fifth is left, and This week a line a
+ * desk a day, its lines a click away in a Peep. */
 let K = null, cx = null, st = null, top = null, slot = null, sideEl = null, oyEl = null, off = [], timer = 0, corner = null, shown = true;
 /** What the page holds between reads: the bar's desk, line and last word;
  *  Restore's Choose… list; the log's open days; Your week's draft. */
-const ui = { to: 0, text: "", said: null, rsSaid: "", picks: null, skip: new Set(), allDays: false, opened: new Set(), wk: null, wkSaid: "", sent: "" };
-const DAY = 86400, DAYS_FIRST = 3, LINES_FIRST = 4;
+const ui = { nb: false, to: 0, text: "", said: null, rsSaid: "", picks: null, skip: new Set(), allDays: false, wk: null, wkSaid: "", sent: "" };
+const DAY = 86400, DAYS_FIRST = 3;
 const startOfDay = t => { const d = new Date(t * 1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000; };
 const clock = t => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 function dayName(t) {
@@ -73,7 +83,9 @@ function drawSide(j) {
   if (!sideEl.isConnected) { cx.side.replaceChildren(sideEl); cx.rail.classList.remove("empty"); }
   const ps = mine(j).flatMap(d => d.panes.filter(work).map(p => ({ d, p })));
   const qs = (j.quotas && j.quotas.length ? j.quotas : j.quota ? [j.quota] : []).filter(q => q.five_hour || q.seven_day);
-  const bar = (name, l) => { const w = left(l); return w ? html`<div class="td-q"><span>${name}</span><div class="td-bar ${w.hot ? "hot" : ""}"><i style="width:${w.left}%"></i></div><small>${w.text}</small></div>` : nothing; };
+  // One line a window, in grey until a fifth is left; when it resets is
+  // the bar's tip. It was two lines, the accent's red at half left.
+  const bar = (name, l) => { const w = left(l); return w ? html`<div class="td-q" data-tip=${`${name}: ${w.text}`}><span>${name}</span><div class="td-bar ${w.hot ? "hot" : ""}"><i style="width:${w.left}%"></i></div><small>${w.left}%</small></div>` : nothing; };
   render(html`<div class="td-side" @click=${go}>
     ${section("Working", { count: ps.length || undefined })}
     ${ps.length ? ps.map(({ d, p }) => row({ title: (p.title || "").trim() || "working", sub: `${d.name} · ${p.name || `panel ${p.slot}`}`, end: p.agent_since ? cx.rel(p.agent_since) : "", tab: true, attrs: { k: d.id } }))
@@ -101,21 +113,27 @@ function draw() {
   }
   const ds = mine(j), live = ds.filter(d => !d.parked).sort((a, b) => (b.touched || 0) - (a.touched || 0)), parked = ds.filter(d => d.parked);
   const untold = (j.threads || []).filter(t => t.stage === "shipped" && !t.told_at && !t.removed_at && ds.some(d => d.id === t.desk_id));
-  const o = corner && corner.onyou(), fr = corner ? corner.offerCount?.() || 0 : 0, n = (o ? (corner.counts?.()?.left ?? o.left) : 0) + fr;
-  // A friend's lines and an agent's offers are On you's too: the drawer
-  // has them under its shelves, and so does this.
+  const o = corner && corner.onyou(), fr = corner ? corner.offerCount?.() || 0 : 0;
+  // A friend's lines and an agent's offers are On you's too: the tray has
+  // them under its shelves, and so does this.
   const offers = corner ? corner.offersHtml() : "";
-  const rows = (o ? corner.onyouHtml(true) : "") + (offers ? `<ul class="cn-list">${offers}</ul>` : "") + (corner ? corner.linesHtml() : "");
-  if (oyEl.dataset.h !== rows) { oyEl.innerHTML = rows; oyEl.dataset.h = rows; }
-  const any = fr || (o && (o.left || o.todo || (o.news || []).length || o.older));
-  render(html`<p class="td-date">${date}</p>
-    ${noteBar(live.length ? live : ds)}
+  const rows = (o ? corner.todayHtml() : "") + (offers ? `<ul class="cn-list">${offers}</ul>` : "") + (corner ? corner.linesHtml() : "");
+  if (oyEl.dataset.h !== rows) {
+    const at = oyEl.contains(document.activeElement) ? document.activeElement.closest("[data-oy]")?.dataset.oy : "";
+    oyEl.innerHTML = rows; oyEl.dataset.h = rows;
+    // The row the keys were on keeps them across a redraw.
+    if (at) oyEl.querySelector(`[data-oy="${window.CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+  }
+  const any = fr || (o && (o.left || o.todo || (o.news || []).length || o.older || (o.rows || []).length));
+  const fresh = corner?.tdKeys ? corner.tdKeys().fresh.length : 0, busy = ds.reduce((n, d) => n + d.panes.filter(work).length, 0);
+  const sum = [o ? (fresh ? `${fresh} since yesterday` : "nothing new since yesterday") : "", busy ? `${busy} ${busy === 1 ? "agent" : "agents"} working` : ""].filter(Boolean).join(" · ");
+  render(html`<div class="td-head"><h1 class="td-date">${date}</h1><span class="td-sum">${sum}</span><span class="k-gap"></span>
+      ${noteBar(live.length ? live : ds)}</div>
     ${restore(j)}
-    ${section("Needs you", { count: n || undefined })}
-    ${any ? oyEl : empty(o ? "Nothing needs you." : "Loading…")}
+    <div class="td-ny" @keydown=${rowKey} @click=${rowClick}>${any ? oyEl : empty(o ? "Nothing needs you." : "Loading…")}</div>
     ${yourWeek(j)}
     ${section("Where you left off", { count: live.length })}
-    <div class="td-list" @click=${go} @keydown=${e => { if (e.key === "Enter") go(e); }}>${live.length ? deskRows(live) : empty(parked.length ? "Every desk is parked." : "No desk here yet.")}</div>
+    <div class="td-list" @click=${go} @keydown=${e => { if (e.key === "Enter") go(e); else if (e.key === " " && e.target.matches(".k-row[data-k]")) { e.preventDefault(); cx.peep?.({ kind: "desk", v: +e.target.dataset.k }, e.target); } }}>${live.length ? deskRows(live) : empty(parked.length ? "Every desk is parked." : "No desk here yet.")}</div>
     ${parked.length ? html`<details class="td-fold"><summary>Parked · ${parked.length}</summary><div class="td-list" @click=${go}>${deskRows(parked)}</div></details>` : nothing}
     ${untold.length ? html`<details class="td-fold"><summary>Shipped, not told · ${untold.length}</summary>
       ${untold.map(t => K.row({ title: t.name, sub: (j.desks.find(d => d.id === t.desk_id) || {}).name || "", end: t.shipped_at ? cx.rel(t.shipped_at) : "", tab: true, attrs: { k: t.desk_id } }))}</details>` : nothing}`, top);
@@ -131,15 +149,33 @@ function noteBar(ds) {
   const { html, nothing } = K;
   if (!ds.length || !cx.post) return nothing;
   const to = ds.find(d => d.id === ui.to) || ds[0], said = ui.said;
-  return html`<div class="td-nb">
+  const btn = html`<button type="button" class="k-btn td-nb-b" aria-expanded=${ui.nb ? "true" : "false"} data-tip="A note on a desk" data-tip-sub="without opening it" @click=${() => { ui.nb ? nbClose() : nbOpen(); }}>+ Note <kbd>a</kbd></button>`;
+  // The button sits in the same box open or shut, so opening moves nothing.
+  if (!ui.nb) return html`<div class="td-nbw">${btn}</div>`;
+  return html`<div class="td-nbw">${btn}<div class="td-nb" @keydown=${e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); nbClose(true); } }}>
     <select class="td-nb-to" aria-label="The desk the note goes on" @change=${e => { ui.to = +e.target.value; draw(); }}>
       ${ds.map(d => html`<option value=${d.id} ?selected=${d.id === to.id}>${d.name}</option>`)}</select>
     <input class="td-nb-t" data-key="a" placeholder=${`A note for ${to.name}`} aria-label=${`A new note on ${to.name}`} .value=${ui.text} maxlength="200" spellcheck="false" autocomplete="off"
       @input=${e => { ui.text = e.target.value; if (ui.said?.err) { ui.said = null; draw(); } }}
       @keydown=${e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); addNote(to); } }}>
     ${said ? html`<span class="td-nb-s ${said.err ? "err" : ""}" role="status">${said.err || `Added to ${said.name}`}${said.id ? html` · <button type="button" class="k-btn quiet" @click=${undoNote}>Undo</button>` : nothing}</span>` : nothing}
-  </div>`;
+  </div></div>`;
 }
+/** The bar over the page, under its button: nothing under it moves. A
+ *  press outside it, or Esc, puts it away; what was typed stays for next
+ *  time. */
+function nbOpen() {
+  ui.nb = true; draw();
+  top?.querySelector(".td-nb-t")?.focus({ preventScroll: true });
+  setTimeout(() => document.addEventListener("pointerdown", nbOut, true));
+}
+function nbClose(back = false) {
+  ui.nb = false; ui.said = ui.said?.err ? null : ui.said;
+  document.removeEventListener("pointerdown", nbOut, true);
+  draw();
+  if (back) top?.querySelector(".td-nb-b")?.focus();
+}
+function nbOut(e) { if (!e.target.closest?.(".td-nbw")) nbClose(); }
 async function addNote(d) {
   const text = ui.text.trim();
   if (!text) return;
@@ -165,10 +201,10 @@ async function undoNote() {
   catch { ui.said = { err: "Could not take it back" }; draw(); return; }
   if (!ui.text.trim()) { ui.text = s.text; ui.to = s.desk; }
   draw(); soon();
-  top?.querySelector(".td-nb-t")?.focus();
+  top?.querySelector(".td-nb-t")?.focus({ preventScroll: true });
 }
 /** The `a` key on Today: the hand in the bar. True when there was one. */
-export function focusBar() { const el = shown && top?.querySelector(".td-nb-t"); if (!el) return false; el.focus(); return true; }
+export function focusBar() { if (!shown || !top || !cx?.post) return false; nbOpen(); return !!top.querySelector(".td-nb-t"); }
 
 /* ---------- after a crash or a stop ----------
  * What Claude had open when snyvi stopped, on offer once (1.58,
@@ -272,10 +308,17 @@ function entry(day, id, name, rs) {
   for (const x of docs) line(x.at, "·", html`<a href=${`/d/${x.id}`} data-id=${x.id}>${x.text}</a>`);
   if (commits.length) { const c = commits.at(-1); line(c.at, "⎇", `${cx.plural(commits.length, "commit")} · ${c.text}`); }
   li.sort((a, b) => b[0] - a[0]);
-  const key = `${day}:${id}`, open = ui.opened.has(key), more = li.length - LINES_FIRST;
-  const shown = (open || more <= 1 ? li : li.slice(0, LINES_FIRST)).map(x => x[1]);
-  return html`<div class="td-en"><a class="td-en-n" href=${`/desk/${id}`} data-desk=${id}>${name}</a><ul class="td-log">${shown}
-    ${more > 1 ? html`<li><button type="button" class="k-btn quiet" @click=${() => { open ? ui.opened.delete(key) : ui.opened.add(key); draw(); }}>${open ? "Show fewer" : `${more} more`}</button></li>` : K.nothing}</ul></div>`;
+  // 2.1: a desk's day is one line, what happened counted, and its lines
+  // open in a Peep. Every line cut off at the rail's width told nothing.
+  const what = [ticks.length ? `${ticks.length} ticked` : "", docs.length ? cx.plural(docs.length, "doc") : "",
+    commits.length ? cx.plural(commits.length, "commit") : "", left ? "left off" : ""].filter(Boolean).join(", ");
+  const open = e => {
+    const node = document.createElement("div");
+    node.className = "td-pk";
+    K.render(html`<ul class="td-log">${li.map(x => x[1])}</ul>`, node);
+    cx.peep?.({ kind: "node", title: `${name} · ${dayName(day)}`, node, desk: id }, e.currentTarget);
+  };
+  return html`<button type="button" class="td-wl" data-tip=${name} data-tip-sub=${what} @click=${open}><span class="td-wn">${name}</span><span class="td-wc">${what}</span><small>${li.length ? clock(li[0][0]) : ""}</small></button>`;
 }
 function weekSide(j) {
   const { html, nothing, empty, section, button } = K;
@@ -318,6 +361,56 @@ function go(e) {
   if (e.target.closest("a, button")) return;
   const r = e.target.closest(".k-row[data-k]");
   if (r) cx.openDesk(+r.dataset.k);
+}
+
+/* ---------- the rows' keys and Peeps (2.1) ----------
+ * A row of Needs you, once it has the focus (a click on it, Tab, or j from
+ * the letters): j or ↓ and k or ↑ move, Space peeps it, Enter does its step
+ * (the filled button), l opens its Later. A button or a field in the row
+ * keeps its own keys. A click on the row, not on anything in it, peeps it
+ * too, and so does Space on a desk under Where you left off. */
+const ROW = "[data-oy]";
+const rowsShown = () => oyEl ? [...oyEl.querySelectorAll(ROW)].filter(r => r.getClientRects().length) : [];
+function rowKey(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select")) return;
+  const row = e.target.closest(ROW), k = e.key;
+  if (k === "j" || k === "k" || ((k === "ArrowDown" || k === "ArrowUp") && row)) {
+    if (step(k === "j" || k === "ArrowDown" ? 1 : -1)) { e.preventDefault(); e.stopPropagation(); }
+    return;
+  }
+  if (k === "W") { if (walk()) e.preventDefault(); return; }
+  if (!row || e.target !== row) return;
+  if (k === " " || k === "Enter" || k === "l") e.stopPropagation();
+  if (k === " ") { e.preventDefault(); peepRow(row); }
+  else if (k === "Enter") { e.preventDefault(); row.querySelector(".rec:not([data-a$=-x]), .cn-opt, .tn-opt")?.click(); }
+  else if (k === "l") { e.preventDefault(); row.querySelector(".cn-rx, .tn-x")?.click(); }
+}
+function rowClick(e) {
+  if (e.target.closest("a, button, input, textarea, select, summary, .tn-later")) return;
+  const row = e.target.closest(ROW);
+  if (row && !getSelection()?.toString()) peepRow(row);
+}
+/** The focus to the next row or the one before; true when there was one. */
+export function step(d) {
+  const rows = rowsShown();
+  if (!shown || !rows.length) return false;
+  const i = rows.indexOf(document.activeElement?.closest?.(ROW));
+  rows[Math.max(0, Math.min(rows.length - 1, i < 0 ? 0 : i + d))].focus();
+  return true;
+}
+/** A row in a Peep, with the rows around it a step away (↑ ↓ in the Peep). */
+function peepRow(row) {
+  const keys = rowsShown().map(r => r.dataset.oy);
+  cx.peep?.({ kind: "row", v: row.dataset.oy, desk: +row.dataset.desk || 0 }, row, { list: keys.map(k => ({ kind: "row", v: k })), at: keys.indexOf(row.dataset.oy) });
+}
+/** `w` on Today: the Walk, through the fold if there is one, else the rows
+ *  open. False when there is nothing to walk, so the key does its other job. */
+export function walk(which) {
+  if (!shown || !corner?.tdKeys) return false;
+  const t = corner.tdKeys(), keys = which === "old" || (!which && t.old.length) ? t.old : t.fresh;
+  if (!keys.length) return false;
+  cx.walk?.(keys);
+  return true;
 }
 
 async function load() {
@@ -377,6 +470,23 @@ const CSS = `
 .td, .td-org:not(:empty) { box-sizing: border-box; max-width: 880px; margin: 0 auto; padding: 0 var(--sp-9); }
 .td { padding-top: var(--sp-6); padding-bottom: var(--sp-7); }
 .td-date { margin: 0 0 var(--sp-4); font-size: var(--fs-2); color: var(--fg-3); }
+.td-head { display: flex; align-items: baseline; gap: var(--sp-4); margin: 0 0 var(--sp-5, 12px); }
+.td-head > .td-date { margin: 0; font-size: var(--fs-t1, 18px); font-weight: 650; color: var(--fg); letter-spacing: -.01em; }
+.td-sum { font-size: var(--fs-2); color: var(--fg-3); }
+.td-head .k-btn { height: 26px; padding: 0 var(--sp-4); font-size: var(--fs-2); }
+.td-nb-b kbd { margin-left: 2px; }
+.td-nbw { position: relative; align-self: center; }
+.td-nbw > .td-nb { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: min(460px, 80vw); margin: 0; box-shadow: var(--shadow); }
+.td-nb-to { appearance: none; padding-right: 14px !important; background: linear-gradient(45deg, transparent 50%, var(--fg-3) 50%) right 5px top 52% / 4px 4px no-repeat, linear-gradient(-45deg, transparent 50%, var(--fg-3) 50%) right 1px top 52% / 4px 4px no-repeat !important; }
+.td-ny { margin: 0 calc(var(--sp-4) * -1); }
+.td-ny > .td-oy, .td-ny > .k-empty { margin: 0; }
+.td-wl { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; padding: 3px var(--sp-4); border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); color: var(--fg-2); text-align: left; cursor: pointer; }
+.td-wl:hover { background: var(--rule); color: var(--fg); }
+.td-wn { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.td-wc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); }
+.td-wl > small { flex: none; font-size: var(--fs-1); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.td-pk .td-log > li { padding: 4px 0; font-size: var(--fs-3); }
+.td-pk .td-t { white-space: normal; }
 .td .k-sec-h { margin: var(--sp-7) calc(var(--sp-4) * -1) var(--sp-2); }
 .td .k-sec-h:first-of-type { margin-top: var(--sp-4); }
 .td-list, .td-fold > .k-row { margin: 0 calc(var(--sp-4) * -1); }
@@ -394,10 +504,10 @@ const CSS = `
 .td-side { padding: var(--sp-4) var(--sp-6); }
 .td-side .k-sec-h { margin-top: var(--sp-6); padding: 0 var(--sp-4); }
 .td-acct { margin: var(--sp-4) var(--sp-4) 0; font-size: var(--fs-2); color: var(--fg-3); }
-.td-q { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-2); color: var(--fg-2); }
-.td-q > small { grid-column: 2; font-size: var(--fs-1); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.td-q { display: grid; grid-template-columns: 56px 1fr 34px; align-items: center; gap: var(--sp-4); padding: var(--sp-2) var(--sp-4); font-size: var(--fs-2); color: var(--fg-2); }
+.td-q > small { font-size: var(--fs-1); color: var(--fg-3); font-variant-numeric: tabular-nums; text-align: right; }
 .td-bar { height: 4px; border-radius: var(--r-pill); background: var(--rule); overflow: hidden; }
-.td-bar > i { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+.td-bar > i { display: block; height: 100%; border-radius: var(--r-pill); background: var(--fg-3); }
 .td-bar.hot > i { background: var(--warn); }
 .td-nb { display: flex; align-items: center; gap: var(--sp-3); height: 36px; margin: 0 calc(var(--sp-4) * -1) var(--sp-2); padding: 0 var(--sp-4); border: 1px solid var(--rule-2); border-radius: var(--r-2); background: var(--bg-raise); }
 .td-nb:focus-within { border-color: var(--accent); }
@@ -419,9 +529,6 @@ const CSS = `
 .td-wk-f > small { font-size: var(--fs-1); color: var(--fg-3); }
 .td-wk-a { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
 .td-day-h { margin: var(--sp-4) var(--sp-4) var(--sp-1); font-size: var(--fs-2); font-weight: 600; color: var(--fg-2); }
-.td-en { padding: 0 var(--sp-4); }
-.td-en-n { display: block; margin-top: var(--sp-2); font-size: var(--fs-1); font-weight: 600; color: var(--fg-3); text-decoration: none; }
-.td-en-n:hover { color: var(--fg); }
 .td-log { list-style: none; margin: 0; padding: 0; }
 .td-log > li { display: flex; align-items: baseline; gap: var(--sp-3); padding: 2px 0; font-size: var(--fs-2); color: var(--fg-2); }
 .td-g { flex: none; width: 12px; color: var(--fg-3); text-align: center; }

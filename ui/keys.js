@@ -149,6 +149,8 @@ export const KEYMAP = [
   ["Move", ["i"], "Inbox", "", { i: c => { c.showInbox(true); } }],
   // A note, from Today's bar; anywhere else the key is not one of these.
   ["Move", ["a"], "A note, on Today", "", { a: c => c.noteBar() }],
+  // 2.1: Needs you a row at a time (ui/peep.js); on Today only.
+  ["Move", ["W"], "Walk what needs you, on Today", "", { W: c => c.walk() }],
   ["Move", ["alt ←", "→"], "Back / forward"],
   ["Move", ["mod K :120"], "Go to a line"],
   ["Read", ["mod F", "/"], "Find in document", "", { "/": c => { c.openFind(); } }],

@@ -214,6 +214,57 @@ button.cn-t:hover { color: var(--fg); text-decoration: underline; }
 .cn-large .cn-t { font-size: var(--fs-ui); }
 @media (prefers-reduced-motion: reduce) { .oy-card.rise, .oy-tray { animation: cn-fade var(--dur-move) linear; } }
 @keyframes cn-fade { from { opacity: 0; } to { opacity: 1; } }
+/* 2.1: Today's Needs you (todayHtml). One row, whatever its kind: a glyph,
+   the ask and then its facts in one column, its buttons at the end, the
+   clock for Later in the corner. One look for every button, the step filled
+   and the rest plain: the accent's star read as danger in a red accent. */
+.td-seg { display: inline-flex; gap: 2px; margin: 0 0 4px; padding: 2px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--bg-raise); }
+.td-seg > button { position: relative; padding: 3px 10px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); color: var(--fg-2); cursor: pointer; }
+.td-seg > button:hover { color: var(--fg); }
+.td-seg > button[aria-selected="true"] { background: var(--rule); color: var(--fg); font-weight: 600; }
+.td-seg .n { font-weight: 400; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.td-seg .oy-dot { top: 4px; right: 3px; }
+.td-dh { display: flex; align-items: center; gap: 8px; margin: 16px 0 2px; padding: 0 8px; font-size: var(--fs-3); }
+.td-dh > b { font-weight: 600; }
+.td-av { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1); background: hsl(var(--h) 60% 62%); color: var(--bg); font-size: var(--fs-1); font-weight: 700; }
+.td-dn { color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.td-dh .cn-link { font-size: var(--fs-2); color: var(--fg-3); text-decoration: none; }
+.td-dh .cn-link:hover { color: var(--fg); }
+.td-ul { list-style: none; margin: 0; padding: 0; }
+.td-oy .td-ul > li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 0 12px; align-items: start; padding: 9px 34px 9px 8px; border: 0; border-radius: var(--r-2); background: none; font-size: var(--fs-3); }
+.td-oy .td-ul > li + li { border-top: 0; }
+.td-oy .td-ul > li:is(:hover, :focus-within, :focus) { background: color-mix(in oklab, var(--rule), transparent 40%); }
+.td-oy .td-ul > li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.td-oy .cn-row > .cn-ico { grid-column: 1; grid-row: 1; margin-top: 2px; }
+.td-oy .cn-row > .cn-b { display: contents; }
+.td-oy .td-ul > li > :not(.cn-ico, .cn-acts, .tn-acts, .cn-rx, .tn-later), .td-oy .cn-row > .cn-b > :not(.cn-acts) { grid-column: 2; }
+.td-oy .cn-row .cn-t { order: -1; font-size: var(--fs-3); line-height: 1.4; color: var(--fg); font-weight: 500; }
+.td-oy .dk-turn::before { content: "◇"; grid-column: 1; grid-row: 1; margin-top: 1px; color: var(--fg-3); font-size: 12px; text-align: center; }
+.td-oy .dk-turn .tn-qh { font-weight: 500; }
+.td-oy .dk-turn .tn-qb { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 1px; font-size: var(--fs-2); color: var(--fg-2); }
+.td-oy .dk-turn .tn-qb:first-child { -webkit-line-clamp: 3; font-size: var(--fs-3); color: var(--fg); }
+.td-oy :is(.cn-by, .tn-by) { margin: 2px 0 0; font-size: var(--fs-1); color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-oy :is(.cn-acts, .tn-acts) { grid-column: 3; grid-row: 1 / span 6; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: 300px; margin: 0; }
+.td-oy :is(.cn-acts, .tn-acts) .tn-x { display: none; }
+.td-oy .cn-row > .cn-rx { top: 11px; right: 8px; }
+.td-oy .td-ul .cn-link[data-a="cn-desk"][data-v="0"] { display: none; }
+.td-oy :is(.cn-opt, .tn-opt) { display: inline-flex; align-items: center; height: 26px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--rule-2); border-radius: var(--r-1); background: var(--bg-raise); font: inherit; font-size: var(--fs-2); font-weight: 500; color: var(--fg); white-space: nowrap; cursor: pointer; }
+.td-oy :is(.cn-opt, .tn-opt):hover { background: var(--rule); border-color: var(--rule-2); }
+.td-oy :is(.cn-opt, .tn-opt).rec { border-color: var(--fg); background: var(--fg); color: var(--bg); }
+.td-oy :is(.cn-opt, .tn-opt).rec:hover { background: color-mix(in oklab, var(--fg), var(--bg) 15%); }
+.td-oy :is(.cn-opt, .tn-opt).quiet { border-color: transparent; background: none; color: var(--fg-2); }
+.td-oy .cn-opt.rec::before, .td-oy .tn-star { display: none; }
+.td-oy .tn-later { top: 30px; right: 6px; }
+.td-old { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 5px 6px 5px 10px; border: 1px dashed var(--rule-2); border-radius: var(--r-2); }
+.td-old-h { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-2); color: var(--fg-2); text-align: left; cursor: pointer; }
+.td-old-h:hover, .td-old-h > b { color: var(--fg); }
+.td-old .cn-opt { display: inline-flex; align-items: center; gap: 6px; }
+.td-old + .td-dh { margin-top: 10px; }
+:is(.td-oy, .pp) kbd:not(.prose kbd) { padding: 0 4px; background: none; border: 1px solid var(--rule-2); border-radius: var(--r-1); font: var(--fs-1)/15px var(--mono); color: var(--fg-3); }
+/* A ref (refs): a chip, never a link that runs anything. */
+.rf { display: inline-flex; align-items: center; gap: 3px; max-width: 260px; margin: 0 1px; padding: 0 5px; border: 1px solid var(--rule); border-radius: var(--r-1); background: var(--bg-raise); font: inherit; font-size: .92em; line-height: 1.45; color: var(--fg-2); vertical-align: baseline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.rf:hover, .rf:focus-visible { border-color: var(--rule-2); color: var(--fg); }
+code > .rf { font-family: var(--sans); }
 `;
 
 let c = null, el = null;
@@ -289,6 +340,15 @@ export function init(ctx) {
      *  the desk does not count from its own list (a dated line, a routine's
      *  line, a plan, a left-off), and `others`, every other desk's. */
     onyouHtml, onyou: () => L.onyou, shelf: shelfNow, tabs: oyTabs, counts,
+    /** 2.1: Today's Needs you, the keys of its rows in the order drawn
+     *  (`fresh`, `old`), how many there are, a row's thing for a Peep, a
+     *  row's own HTML for the Walk's card, and refs as chips. */
+    todayHtml, tdKeys: () => { const p = tdPick(); return { fresh: p.fresh.map(oyKey), old: p.old.map(oyKey) }; },
+    tdCount: () => { const t = tdRows(); return t ? t.waiting.length + t.todo.length : 0; },
+    peepOf, rowHtml: key => { const r = tdFind(key); return r ? tdRow(r) : ""; },
+    isSaid: key => L.said.has(key), refs,
+    /** The Peep that held the tray was put away (Esc, its ✕, the scrim). */
+    trayShut: () => { if (L.open) closeTray(true); },
     // A row answered here and still saying so, with its Undo (Home keeps its box).
     said: () => [...L.said].some(([, v]) => v.item),
     /** A desk's own count and its To do (1.67). */
@@ -509,7 +569,7 @@ function settle() {
 
 /** A press anywhere but the corner settles a card and closes the tray. */
 function pressed(e) {
-  const inside = e.target.closest?.("#cn, #onyou");
+  const inside = e.target.closest?.("#cn, #onyou, #pp");
   if (inside) return;
   if (L.card) settle();
   if (L.open && !c.onDesk()) closeTray(false);
@@ -537,7 +597,7 @@ function openTray(tries = 0) {
   L.back = at && !el?.contains(at) ? at : null;
   L.open = true; L.card = null; clearTimeout(L.timer);
   redraw();
-  el?.querySelector(".oy-tray")?.focus({ preventScroll: true });
+  if (!c.peepTray || c.onDesk()) el?.querySelector(".oy-tray")?.focus({ preventScroll: true });
 }
 function closeTray(back) {
   L.open = false;
@@ -583,13 +643,17 @@ function draw() {
   const { esc } = c;
   const onYou = c.capability ? (L.onyou ? L.onyou.left : freshTurns().length) : 0, offers = liveOffers().length + liveLines().length;
   const card = L.card ? cardHtml(false) : "";
-  const tray = L.open ? offTray(esc) : "";
+  // 2.1 (D1): On you's tray is a Peep at the side, where the drawer was:
+  // one overlay that opens anything, On you among them (ui/peep.js).
+  const inPeep = !!c.peepTray && !c.onDesk();
+  const tray = L.open && !inPeep ? offTray(esc) : "";
+  if (inPeep) c.peepTray(L.open ? offTray(esc) : null);
   // 1.67: the number is the agents stuck on the reader and nothing else.
   // It was that plus offers and a friend's lines, so the pill said 5 where
   // Home said 3. With no agent waiting it says what else is there, quietly.
   const todo = c.capability ? L.onyou?.todo || 0 : 0;
   const word = onYou ? `<span class="n">${onYou}</span> waiting` : offers ? `<span class="n">${offers}</span> to look at` : todo ? `<span class="n">${todo}</span> to do` : "";
-  const pill = !tray && word
+  const pill = !tray && !(L.open && inPeep) && word
     ? `<button type="button" class="oy-pill${onYou ? " on" : ""}" data-a="cn-open" aria-expanded="false" data-tip="On you" data-tip-sub="Agents waiting on you, and what only you can do, across your desks${esc(chimedLine(" · "))}" data-key="ctrl+alt+y">${word}</button>` : "";
   if (!card && !tray && !pill) {
     if (el) { el.hidden = true; el.innerHTML = el.$html = ""; }
@@ -675,6 +739,7 @@ function tnEnv(clamp) {
     anyway: w => t.anyway.has(w.id), steps: null, sendable: () => false,
     field: w => t.field && t.field.id === w.id ? t.field.kind : "",
     open: id => t.open.has(id), clamp,
+    grouped: !!TD, refs: TD ? (d => h => refs(h, d))(TD) : null,
     later: k => t.later === k ? (t.not ? "not" : "menu") : "",
     changing: id => t.changing.has(id),
     err: k => t.errs.has(k) ? `<p class="tn-by cn-err" role="alert">${esc(t.errs.get(k))}</p>` : "",
@@ -844,6 +909,128 @@ function oyGroups(rows, all) {
   return desks.map(d => { const rs = rows.filter(r => r.desk === d); return `<p class="oy-h">${c.esc(rs[0].desk_name || "a desk")}</p>${ul(rs)}`; }).join("");
 }
 
+/* ---------- Today's Needs you (2.1, plan 356e300854) ----------
+ * The same rows as the tray's, drawn one way. Until 2.1 Today stacked three
+ * shapes of row (a hand-over, a turn card, a command), each with its buttons
+ * where it put them, under counts that did not add up: Needs you 20 over
+ * Waiting 10 and To do 26. Now: All, Answer and Do, where All is Answer and
+ * Do together, and News apart, since it blocks nothing; a desk is a head of
+ * its own, so a row no longer says which desk it is; and only what came
+ * since yesterday stands open. The rest folds into one line, which a Walk
+ * goes through (ui/peep.js), so "still yours?" is asked once, of them all,
+ * and not in orange on every row. */
+const TD_SHELVES = [["all", "All"], ["waiting", "Answer"], ["todo", "Do"], ["news", "News"]];
+const TD_KEY = "snyvi.today.shelf", DAY_S = 86400;
+/** Drawing Today's rows: grouped under their desk, refs as chips. */
+let TD = 0;
+function tdShelf() {
+  if (!L.td) { let k = ""; try { k = localStorage.getItem(TD_KEY) || ""; } catch {} L.td = TD_SHELVES.some(([x]) => x === k) ? k : "all"; }
+  return L.td;
+}
+const rowAt = r => r.at || r.turn?.created_at || 0;
+/** A row from before yesterday, or one whose panel was prompted since. */
+const older = r => !!r.quiet || (rowAt(r) > 0 && Date.now() / 1000 - rowAt(r) > DAY_S);
+/** Today's rows by shelf, as counted: Answer, Do, and News. */
+function tdRows() {
+  const o = L.onyou, foc = focusIds();
+  if (!o) return null;
+  const rows = oyRows().filter(r => inFocus(r, foc)), on = k => rows.filter(r => r.shelf === k);
+  const news = (o.news || []).filter(i => !foc.length || !i.desk_id || foc.includes(i.desk_id));
+  return { waiting: on("waiting"), todo: on("todo"), newsRows: on("news"), news };
+}
+/** The rows the shelf shows, open and folded, in the order they are drawn:
+ *  the Walk and the keys go through them in that order. */
+function tdPick() {
+  const t = tdRows(), cur = tdShelf();
+  if (!t || cur === "news") return { fresh: [], old: [] };
+  const pick = cur === "all" ? t.waiting.concat(t.todo) : t[cur];
+  return { fresh: byDesk(pick.filter(r => !older(r))), old: byDesk(pick.filter(older)) };
+}
+/** Rows grouped by desk, the desk of the first-ranked row first. */
+function byDesk(rows) {
+  const desks = [...new Set(rows.map(r => r.desk))];
+  return desks.flatMap(d => rows.filter(r => r.desk === d));
+}
+/** Needs you on Today: the four tabs, the rows under their desks, the fold. */
+function todayHtml() {
+  const t = tdRows();
+  if (!t || !c.capability) return "";
+  const cur = tdShelf(), n = { waiting: t.waiting.length, todo: t.todo.length, news: t.news.length + t.newsRows.length };
+  n.all = n.waiting + n.todo;
+  const dot = L.onyou.news_unseen > 0 && cur !== "news" ? `<span class="oy-dot" aria-label="new"></span>` : "";
+  const tabs = `<div class="td-seg" role="tablist" aria-label="Needs you">${TD_SHELVES.map(([k, l]) =>
+    `<button type="button" role="tab" data-a="cn-td-shelf" data-k="${k}" aria-selected="${k === cur}">${l}${n[k] ? ` <span class="n">${n[k]}</span>` : ""}${k === "news" ? dot : ""}</button>`).join("")}</div>`;
+  if (cur === "news") {
+    newsSeen(t.news);
+    return tabs + (tdDesks(t.newsRows) + newsHtml(t.news) || `<p class="oy-none">Nothing changed this week.</p>`);
+  }
+  const { fresh, old } = tdPick();
+  const none = { all: "Nothing needs you.", waiting: "No agent is waiting on you.", todo: "Nothing only you can do." }[cur];
+  const fold = old.length ? `<div class="td-old"><button type="button" class="td-old-h" data-a="cn-td-old" aria-expanded="${!!L.tdOld}">` +
+    `<span aria-hidden="true">${L.tdOld ? "▾" : "▸"}</span> <b>${old.length} older than a day</b> · still yours?</button>` +
+    `<button type="button" class="cn-opt" data-a="cn-td-walk" data-tip="Walk them" data-tip-sub="one at a time, a key each" data-key="w">Walk them <kbd>W</kbd></button></div>` +
+    (L.tdOld ? tdDesks(old) : "") : "";
+  return tabs + (fresh.length ? tdDesks(fresh) : old.length ? `<p class="oy-none">Nothing new since yesterday.</p>` : `<p class="oy-none">${none}</p>`) + fold;
+}
+/** A desk's head and its rows, for each desk among `rows`. */
+function tdDesks(rows) {
+  const { esc } = c;
+  return [...new Set(rows.map(r => r.desk))].map(d => {
+    const rs = rows.filter(r => r.desk === d), name = rs[0].desk_name || "a desk";
+    return `<div class="td-dh"><span class="td-av" style="--h:${hue(name)}" aria-hidden="true">${esc([...name][0]?.toUpperCase() || "·")}</span>` +
+      `<b>${esc(name)}</b><span class="td-dn">${rs.length}</span><span class="oy-gap"></span>` +
+      `<button type="button" class="cn-link" data-a="cn-desk" data-k="${d}" data-v="0">Open desk ›</button></div>` +
+      `<ul class="cn-list td-ul" data-part="corner.today">${rs.map(tdRow).join("")}</ul>`;
+  }).join("");
+}
+/** A desk's colour, from its name: the same on every draw. */
+const hue = s => [...s].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) % 360, 7);
+/** One row as the tray draws it, grouped, its refs as chips, and marked for
+ *  the keys and a Peep: `data-oy` is its key, `data-desk` its desk. */
+function tdRow(r) {
+  TD = r.desk || -1;
+  try {
+    return oyRow(r, true).replace(/^\s*<li\b/, `<li tabindex="-1" data-oy="${c.esc(oyKey(r))}" data-desk="${r.desk || 0}"`);
+  } finally { TD = 0; }
+}
+/** The row a key names, the ones answered here among them. */
+const tdFind = key => oyRows().find(r => oyKey(r) === key);
+/** A row's thing for a Peep: its document, its panel, or its desk. */
+function peepOf(key) {
+  const r = tdFind(key);
+  if (!r) return null;
+  const pane = r.turn?.pane || r.pane || "";
+  if (r.doc) return { kind: "doc", v: r.doc, desk: r.desk, pane, ask: r.text };
+  // A card that names a document (a plan to approve, a dated line's page).
+  const link = /^[0-9a-f]{6,64}$/.test(r.turn?.link || "") ? r.turn.link : "";
+  if (link) return { kind: "doc", v: link, desk: r.desk, pane, ask: r.text };
+  if (pane) return { kind: "panel", v: pane, desk: r.desk, ask: r.turn?.text || r.text };
+  return { kind: "desk", v: r.desk, desk: r.desk, ask: r.text };
+}
+
+/* Refs: what an agent's words name -- a link, a path, a note, a PR -- as a
+ * chip a click opens in a Peep (ui/peep.js). Run over text already escaped,
+ * between tags only, so nothing a sender wrote becomes markup; a chip opens
+ * and never runs anything. A path opens only inside a desk's folder (the
+ * daemon's `resolve`, 2.1). */
+const REF = /(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:])|((?:~|\.\.?)?\/?(?:[\w@.+-]+\/)+[\w@.+-]+\.[A-Za-z][A-Za-z0-9]{0,5})(?![\w/])|(^|[\s(\[])#(\d{1,5})\b|\bPR #?(\d{1,6})\b/g;
+const REF_ICO = { link: "↗", file: "▤", note: "", pr: "⎇" };
+export function refs(html, desk = 0) {
+  return html.split(/(<[^>]+>)/).map(part => part[0] === "<" ? part : part.replace(REF, (m, url, path, pre, note, pr) => {
+    const chip = (kind, v, label, tip) => `<button type="button" class="rf" data-a="cn-rf" data-ref="${kind}" data-v="${v}" data-d="${desk > 0 ? desk : 0}" aria-label="${tip}, peep it">${REF_ICO[kind] ? `${REF_ICO[kind]} ` : ""}${label}</button>`;
+    if (url) { let host = ""; try { host = new URL(url.replace(/&amp;/g, "&")).host.replace(/^www\./, ""); } catch { return m; } return chip("link", url, host, url); }
+    if (path) return chip("file", path, path.split("/").pop(), path);
+    if (note) return `${pre}${chip("note", note, `#${note}`, `note #${note}`)}`;
+    if (pr) return chip("pr", pr, `PR ${pr}`, `PR ${pr}`);
+    return m;
+  })).join("");
+}
+/** A chip in a row, in the tray or on Today: the Peep it names. */
+function rfOpen(b) {
+  const d = +b.dataset.d || +b.closest("[data-desk]")?.dataset.desk || 0;
+  c.peep?.({ kind: b.dataset.ref, v: b.dataset.v.replace(/&amp;/g, "&"), desk: d }, b);
+}
+
 /** When a dated line is: its hour today, or how late. */
 function oyWhen(r) {
   const d = new Date(r.at * 1000), hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -857,8 +1044,8 @@ function oyRow(r, all = false) {
   // 1.67: Claude's own prompt, open in a panel. It is answered there and
   // nowhere else, so the row is one button; no Later, since it cannot wait.
   if (r.kind === "prompt") return `<li class="cn-row cn-ask"><span class="cn-ico">${c.glyph("aside", 12)}</span><span class="cn-b">` +
-    `<span class="cn-by"><b>${esc(r.panel)}</b> · ${esc(r.desk_name || "a desk")} · ${c.relShort(r.at)}</span>` +
-    `<span class="cn-t">${code(r.text)}</span><span class="cn-by">answered only in its panel</span>` +
+    `<span class="cn-by"><b>${esc(r.panel)}</b>${TD ? "" : ` · ${esc(r.desk_name || "a desk")}`} · ${c.relShort(r.at)}</span>` +
+    `<span class="cn-t">${TD ? refs(code(r.text), TD) : code(r.text)}</span><span class="cn-by">answered only in its panel</span>` +
     `<span class="cn-acts"><button type="button" class="cn-opt rec" data-a="cn-desk" data-k="${r.desk}" data-v="${r.slot || 0}" data-tip="Go to panel" data-tip-sub="Claude's own prompt is on its screen">Go to panel</button></span></span></li>`;
   const who = r.kind === "routine" ? esc(r.routine) : esc(r.by && r.kind !== "due" ? r.by : OY_BY[r.kind]);
   const when = r.kind === "due" ? oyWhen(r) : r.kind === "routine" ? `ran ${c.relShort(r.at)}` : c.relShort(r.at);
@@ -874,9 +1061,10 @@ function oyRow(r, all = false) {
       (r.doc ? `<button type="button" class="cn-opt" data-a="cn-oy-copy" data-k="${esc(r.doc)}" data-tip="Copy" data-tip-sub="the document's text">Copy</button>` : "") +
       `<button type="button" class="cn-link" data-a="cn-desk" data-k="${r.desk}" data-v="0">Go to desk</button></span>`;
   const x = s || r.kind === "plan" || r.kind === "suggested" ? "" : oyX(key, r.text) + (L.pop === key ? popHtml(key, r.kind === "due") : "");
+  const where = TD ? "" : ` · ${esc(r.desk_name || "a desk")}`, text = TD ? refs(code(r.text), TD) : code(r.text);
   return `<li class="cn-row cn-ask${s ? " mine" : ""}"><span class="cn-ico">${c.glyph("aside", 12)}</span><span class="cn-b">` +
-    `<span class="cn-by"><b>${who}</b> · ${esc(r.desk_name || "a desk")} · ${when}</span>` +
-    `<span class="cn-t">${code(r.text)}</span>${thing ? `<span class="cn-by">${thing}</span>` : ""}${acts}</span>${x}</li>`;
+    `<span class="cn-by"><b>${who}</b>${where} · ${when}</span>` +
+    `<span class="cn-t">${text}</span>${thing ? `<span class="cn-by">${thing}</span>` : ""}${acts}</span>${x}</li>`;
 }
 
 /** A routine an agent made or changed, and one that cannot run (1.66): what
@@ -893,7 +1081,7 @@ function routineRow(r, key, s) {
       (r.kind === "routine_start" ? `<button type="button" class="cn-opt" data-a="cn-oy-notnow" data-k="${esc(key)}" data-tip="Not now" data-tip-sub="it goes from view, with Undo; the agent hears it">Not now</button>` : "") +
       `<button type="button" class="cn-link" data-a="cn-desk" data-k="${r.desk}" data-v="0">Go to desk</button></span>`;
   return `<li class="cn-row cn-ask oy-rt${s ? " mine" : ""}${r.kind === "routine_stuck" ? " oy-stuck" : ""}"><span class="cn-ico">${c.glyph("clock", 12)}</span><span class="cn-b">` +
-    `<span class="cn-by"><b>${esc(r.by || r.routine)}</b> · ${esc(r.desk_name || "a desk")} · ${c.relShort(r.at)}</span>` +
+    `<span class="cn-by"><b>${esc(r.by || r.routine)}</b>${TD ? "" : ` · ${esc(r.desk_name || "a desk")}`} · ${c.relShort(r.at)}</span>` +
     `<span class="cn-t">${esc(r.text)}</span>${line("You asked", r.asked)}${line("Its try", r.tried)}${chips}${may}${acts}</span></li>`;
 }
 
@@ -1251,6 +1439,11 @@ function act(a, b) {
     "cn-ldrop": () => dropLine(+k),
     "cn-lundo": () => lineUndo(+k),
     "cn-home": () => { settle(); if (L.open && !c.onDesk()) closeTray(false); c.showHome(true); },
+    // 2.1: Today's tabs, its fold and its Walk; a ref's chip.
+    "cn-td-shelf": () => { L.td = k; try { localStorage.setItem(TD_KEY, k); } catch {} redraw(); },
+    "cn-td-old": () => { L.tdOld = !L.tdOld; redraw(); },
+    "cn-td-walk": () => c.walk?.("old"),
+    "cn-rf": () => rfOpen(b),
   }[a];
   if (!go) return false;
   go();

@@ -2301,6 +2301,13 @@ pub(crate) async fn resolve_path(
         };
         let now = app.panes.status(&p.id).cwd;
         bases.extend([now, p.cwd.clone(), d.root.clone()].map(std::path::PathBuf::from));
+    } else if let (Some(id), None) = (b.desk, b.pane.as_deref()) {
+        // 2.1: a path in a row of Today or a Peep, of a desk and no panel:
+        // its desk's folder, and nowhere else (snyvi never scans ~).
+        let Ok(Some(d)) = app.store.desk(id) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        bases.push(d.root.into());
     } else if let Some(id) = b.doc.as_deref() {
         let Ok(Some(d)) = app.store.get(id) else {
             return StatusCode::NOT_FOUND.into_response();
@@ -2338,6 +2345,15 @@ pub(crate) async fn resolve_path(
     let Some(found) = crate::resolve::find(&b.word, &bases, home.as_deref()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    // 2.1: what a Peep opens (no panel named) is in a desk's folder, one of
+    // the reader's known places, or it is not opened (plan 356e300854, D5).
+    if b.desk.is_some() && b.pane.is_none() && !in_a_desk(&app, &found.path) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": "it is outside your desks' folders" })),
+        )
+            .into_response();
+    }
     let shown = crate::agents::tilde(&found.path);
     let kind = if found.dir { "dir" } else { "file" };
     if !b.open {
@@ -2384,6 +2400,15 @@ pub(crate) async fn resolve_path(
     };
     Json(json!({ "kind": kind, "path": shown, "line": found.line, "root": id, "rel": rel }))
         .into_response()
+}
+
+/// Whether `path` is inside one of the desks' folders.
+fn in_a_desk(app: &App, path: &std::path::Path) -> bool {
+    app.store.desks().unwrap_or_default().iter().any(|d| {
+        std::path::Path::new(&d.root)
+            .canonicalize()
+            .is_ok_and(|r| path.starts_with(r))
+    })
 }
 
 /// The desk's own folder, for the button in its head (#214): the folder

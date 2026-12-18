@@ -26,6 +26,11 @@
  *                  and Not mine's field in it
  *   changing(id)   its answer is being changed (C7)
  *   err(key)       the row's error line, or ""
+ *   grouped        2.1: drawn under its desk's head on Today, so the meta
+ *                  line leaves the desk out, and age is the fold's, not
+ *                  "still yours?"
+ *   refs(html)     2.1: the question's text with its paths, notes and PRs
+ *                  as chips a Peep opens (ui/peep.js `refs`), or as it is
  *
  * Every button says what it does in data-a ("tn-…") and which turn in
  * data-w (data-g for a card of questions); the host's click handler does it.
@@ -60,8 +65,9 @@ function qHtml(env, w, text = w.text) {
   const { esc } = env, [head, body] = qParts(text || "");
   const open = env.open(w.id), more = env.clamp && body;
   const attrs = more ? ` data-a="tn-more" data-w="${w.id}" role="button" tabindex="0" aria-expanded="${open}"` : "";
-  return `<div class="tn-q${open ? " open" : ""}"${attrs}>` + (head ? `<b class="tn-qh">${code(head, esc)}</b>` : "") +
-    (body ? `<span class="tn-qb">${code(body, esc)}</span>` : "") + `</div>`;
+  const r = env.refs || (x => x);
+  return `<div class="tn-q${open ? " open" : ""}"${attrs}>` + (head ? `<b class="tn-qh">${r(code(head, esc))}</b>` : "") +
+    (body ? `<span class="tn-qb">${r(code(body, esc))}</span>` : "") + `</div>`;
 }
 
 /** How old a hand-over is before its card asks "still yours?", and the
@@ -75,14 +81,14 @@ function byHtml(env, w, extra = "", lead = "") {
   const who = /^claude/i.test(w.by || "") ? "Claude" : w.by || "an agent";
   const where = w.kind === "tell" ? "snyvi · after the merge · a panel drafts it: /snyvi:post"
     : w.kind === "due" ? "due" : `${who} · ${p ? p.name : "panel closed"}`;
-  const desk = env.off ? ` · <button type="button" class="tn-dn" data-a="tn-desk" data-w="${w.id}" data-tip="Go to desk" data-tip-sub="${esc(env.deskName(w))}">${esc(env.deskName(w))}</button>` : "";
+  const desk = env.off && !env.grouped ? ` · <button type="button" class="tn-dn" data-a="tn-desk" data-w="${w.id}" data-tip="Go to desk" data-tip-sub="${esc(env.deskName(w))}">${esc(env.deskName(w))}</button>` : "";
   const again = w.asked > 1 ? ` · asked ${w.asked} times` : "";
   // 1.67: a hand-over two days old asks whose it is. It never retires by
   // itself (1.66), so without the question it stood for weeks, done long
   // ago or never the reader's. Said in the by-line, where it moves nothing;
   // the answers are the card's own: Done, or Later's Not mine with a word,
   // which gives it back to the agent in its brief.
-  const still = STILL_KINDS.includes(w.kind) && w.created_at && Date.now() / 1000 - w.created_at > STILL_S
+  const still = !env.grouped && STILL_KINDS.includes(w.kind) && w.created_at && Date.now() / 1000 - w.created_at > STILL_S
     ? ` · <b class="tn-still" data-tip="Still yours?" data-tip-sub="Done if you did it; Later, then Not mine, gives it back to its agent">still yours?</b>` : "";
   extra = still + extra;
   const tip = `${w.kind === "decide" ? "A decision" : w.kind}${p ? ` · panel ${p.slot}` : ""}`;

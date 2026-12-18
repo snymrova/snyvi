@@ -721,6 +721,27 @@ five kinds plus the icon button.
   opener. The diagram's full screen takes focus, makes the page inert, and
   reads "Exit full screen" with `aria-pressed`. Welcome and Start focus
   their `h1`.
+- **Peep** (2.1, `ui/peep.js`): the one overlay that opens a thing where
+  the reader is, without leaving the page: a document, a desk, a panel's
+  screen, a file in a desk's folder, a note, a PR, a link, a row of Needs
+  you. Three sizes: the centre over the scrim (it holds the focus), the
+  side pinned (⌘\; no scrim, the page stays usable), and Open, which is
+  the thing's own page. ↑ ↓ step through the list it came from; a Peep
+  opened inside a Peep is a crumb; Esc puts it away and the focus goes back
+  to the opener. It grows from what opened it, under 200 ms, and does not
+  move at all with reduced motion. On you's tray off a desk *is* a Peep at
+  the side, so there is no drawer, and the overlays stay five: a menu, a
+  popover, a dialog or sheet, the tip, and Peep. A Peep shows and never
+  runs anything: a link is its address and a button to the browser, HTML
+  is sandboxed, a file opens only inside a desk's folder, and Reply types
+  only the reader's own words, through `press`.
+- **Refs** (2.1): what an agent's words name, as a chip (`.rf`): a link
+  (its host), a path (its file name), `#12` (a note), `PR 79`. A click
+  peeps it; resting on it shows a card after 450 ms.
+- **One row** (2.1, Needs you on Today): a glyph, the ask in one line and
+  its facts in a second, the buttons at the end, the clock for Later in the
+  corner. One button look: the step filled with `--fg`, the rest plain. The
+  accent is not a button's colour there: a red accent read as danger.
 - **Pills and counts:** `--r-pill`, `--fs-micro`, tabular numerals,
   `--on-accent` on accent. **LED dot:** 6 px, §5.2's colours.
   **Meters:** segmented bars, the figure in `.fact`.

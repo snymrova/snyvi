@@ -935,6 +935,14 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         Gate::Desk,
         true,
     ),
+    ("GET", "/api/panes/nope/glance", None, Gate::Desk, true),
+    (
+        "POST",
+        "/api/panes/nope/say",
+        Some(r#"{"text":"x"}"#),
+        Gate::Desk,
+        true,
+    ),
     (
         "POST",
         "/api/panes/nope/start",
