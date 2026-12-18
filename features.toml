@@ -25,6 +25,13 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "peep"
+since = "2.1.0"
+title = "Peep, and a calmer Today"
+line = "Press Space on anything in Needs you, or ⌥-click a document or a desk, and it opens over the page: read it, step to the next with the arrows, pin it to the side, or reply to the panel that sent it, with what you selected. Paths, links, notes and PRs in an agent's words are chips that open the same way. Today is calmer: one kind of row with one kind of button, All counting Answer and Do together, each desk a heading, and only what came since yesterday open. Walk them (W) goes through the rest one at a time, a key each."
+show = "home .td-seg"
+
+[[feature]]
 id = "two"
 since = "2.0.0"
 title = "snyvi 2.0: one calm shape"

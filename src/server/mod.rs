@@ -25,6 +25,7 @@ mod api_org_agent;
 mod api_org_num;
 mod api_org_run;
 mod api_orgs;
+mod api_peep;
 mod api_peer;
 mod api_restore;
 mod api_routine;
@@ -64,6 +65,7 @@ use api_org_agent::*;
 use api_org_num::*;
 use api_org_run::*;
 use api_orgs::*;
+use api_peep::*;
 use api_peer::*;
 use api_restore::*;
 use api_routine::*;
@@ -440,6 +442,8 @@ fn pane_routes() -> Router<Arc<App>> {
         .route("/api/panes/{id}/restore", post(restore_pane))
         .route("/api/panes/{id}/back", post(back_pane))
         .route("/api/panes/{id}/rename", post(rename_pane))
+        .route("/api/panes/{id}/glance", get(pane_glance))
+        .route("/api/panes/{id}/say", post(pane_say))
         .route("/api/panes/{id}/start", post(start_pane))
         .route("/api/panes/{id}/stop", post(stop_pane))
         .route("/api/panes/{id}/agent", post(pane_agent))

@@ -1869,6 +1869,7 @@ mod first_desk;
 mod friends;
 mod keys;
 mod pastes;
+mod peep;
 mod routes;
 use routes::{Gate, ROUTES};
 

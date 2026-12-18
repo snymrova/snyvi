@@ -155,6 +155,8 @@ pub(crate) const LIT_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/lit.js")
 pub(crate) const KIT_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/kit.js"));
 pub(crate) const LIBRARY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/library.js"));
 pub(crate) const TODAY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/today.js"));
+/// Peep, Walk and the hover card on a ref (2.1): fetched on the first one.
+pub(crate) const PEEP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/peep.js"));
 pub(crate) const FRIENDS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/friends.js"));
 
 pub(crate) const PATHS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/paths.js"));
@@ -1157,6 +1159,7 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("kit.js", KIT_JS, JS),
     ("library.js", LIBRARY_JS, JS),
     ("today.js", TODAY_JS, JS),
+    ("peep.js", PEEP_JS, JS),
     ("friends.js", FRIENDS_JS, JS),
 ];
 

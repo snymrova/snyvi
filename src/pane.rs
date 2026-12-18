@@ -2464,6 +2464,7 @@ fn display_cmd(typed: &str) -> &str {
     }
 }
 
+mod glance;
 mod idle;
 mod press;
 mod said;

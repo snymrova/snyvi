@@ -71,6 +71,12 @@ fn press(app: &App, desk: i64, pane: &str, lines: &[String]) -> Result<(), &'sta
     }
 }
 
+/// The reader's own words, written in a Peep (2.1, note #269): typed into
+/// `pane` on `desk` as an answer is, or not, and why (`api_peep::pane_say`).
+pub(crate) fn reply(app: &App, desk: i64, pane: &str, lines: &[String]) -> serde_json::Value {
+    said(press(app, desk, pane, lines))
+}
+
 /// The reader answered `turn` in snyvi. Typed into the panel that asked: a
 /// card of one at once, a card of several once its last question is answered,
 /// numbered as the agent asked them. `None` for what is never typed: a

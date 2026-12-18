@@ -58,6 +58,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/events.rs` | 249 | SSE: the stream, the window/agent mark, `resync`, focus |
 | `src/server/ws.rs` | 291 | the desk socket |
 | `src/server/lifecycle.rs` | 912 | health, about, restart and the planned exit, the update watcher, relaunch, reset |
+| `src/server/api_peep.rs` | 130 | 2.1: a panel's screen as text for a Peep (`/api/panes/{id}/glance`) and Reply (`/api/panes/{id}/say`): the reader's words, typed through `press`, the quote kept in the desk's focus |
 | `src/server/press.rs` | 160 | 1.67: the reader's press typed into the panel that asked -- an answer, a card's answers, an Approve's go-ahead -- with `src/pane/press.rs` (the pane's side: at rest at its prompt, or why not) and `src/thread/press.rs` (a card's questions) |
 | `src/server/restore_run.rs` | 485 | after a crash or a stop (1.58): the offers this start found, the queue that brings them back two at a time under memory pressure, the marks' sink |
 | `src/server/api_restore.rs` | 75 | `GET`/`POST /api/restore`: what is on offer, Restore all, a desk's, Choose…, Stop, ✕ (capability) |
@@ -92,6 +93,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 |---|---|---|
 | `src/desk.rs` | 2935 | **over.** desks, panes rows, panes_closed, desk_notes, desk_keys names, the brief's data; shared ops the UI and the agent path both call |
 | `src/desk/groups.rs` | 560 | 1.57: a desk's tabs, which the code calls groups: `desk_groups`, the `panes` rebuild for `UNIQUE(desk_id, grp, slot)`, the first tab's split, close and restore, a panel to another tab (#217) |
+| `src/pane/glance.rs` | 20 | 2.1: the last 60 lines of a pane's screen, for a Peep |
 | `src/pane.rs` | 2175 | a PTY and the process on it; `SNYVI_SESSION` and key values into the env |
 | `src/pane/idle.rs` | 50 | a pane with no process, no page watching and nothing unsaved, let go of after 10 quiet minutes; `get` reads it back from disk |
 | `src/screen.rs` | 1995 | vte → cells → frames the page paints |
@@ -158,7 +160,8 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/board/01-canvas.js` … `06-style.js` | 30–90 each | lazy | `board.js` (1.58), imported by the desk's views part when a board opens: the world under a transform, frames as sandboxed iframes by `src`, the board's own bar of frames and tokens (03-list.js, 1.60), selection as the reader's focus, live redraw, style |
 | `ui/lit.js`, `ui/kit.js` | 4, 150 | lazy | 2.0: lit-html, vendored (`ui/lit.LICENSE`), and the kit on it: a store, icons (Lucide's grammar, `ui/lucide.LICENSE`), row, section, button, tabs, field, empty, a windowed list |
 | `ui/library.js` | 330 | lazy | 2.0: the Inbox and the Library, one list screen: tabs All, Waiting, Pinned, Removed; arrows move, the Side previews; Undo in the row; projects hidden from the Inbox |
-| `ui/today.js` | 434 | lazy | 2.0: Today, over every desk or one organization's: Needs you, the note bar, Restore, Your week, what shipped and was not told |
+| `ui/today.js` | 540 | lazy | 2.0: Today, over every desk or one organization's: Needs you, the note bar, Restore, Your week, what shipped and was not told; 2.1: the head, "+ Note", the rows' keys, the quiet Side |
+| `ui/peep.js` | 600 | lazy | 2.1: Peep (centre, side, open), its renderers, Reply, Walk, and the hover card on a ref; On you's tray off a desk |
 | `ui/friends.js` | 157 | lazy | 2.0: Settings, Friends: rename, mute, receipts, the landing desk, remove with Undo, Pair… |
 | `ui/peer.js` | 237 | lazy | pairing, Send to…, a line for a friend, an agent's offer |
 | `ui/friend.js` | 250 | lazy | a friend's page: everything between you, both ways, and a foot that sends (1.49) |

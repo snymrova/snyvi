@@ -491,7 +491,7 @@
   /* What the letters act on, handed to keys.js with each one. */
   const keyCtx = { state, browsing, docEl, showBrowse, order, siblings, showDoc, showCompare, togglePin, toggleSplit, togglePreview,
     openFind, deleteCurrent, openNext, showInbox, showHome, rawUrl, mmd: () => mmd,
-    noteBar: () => tdOn && !!tdMod.focusBar(),
+    noteBar: () => tdOn && !!tdMod.focusBar(), walk: () => tdOn && !!tdMod.walk(),
     wide: () => control("wide", toggleWide)(), wrap: () => control("wrap", toggleWrap)(),
     copyAll: () => copyAll($("#chrome .over:not([hidden]) #btn-copy-top")),
     rail: () => railNarrow.matches ? rail.classList.contains("empty") || toggleSheet("rail") : fold("rail"),
@@ -520,6 +520,8 @@
       // Esc takes down whatever is over the page, one press for all of it;
       // only with nothing over it, and the hand in no field and no panel,
       // does it leave the page, the way its ✕ does.
+      // A Peep or a Walk first: one press, the one thing on top.
+      if (peepMod?.escape()) { e.preventDefault(); return; }
       const over = keysOn || anyDialogOpen() || !!root.dataset.sheet || !!root.dataset.pop || !findBar.hidden || !!docEl.querySelector(".mmd[data-full]") || !!document.querySelector("#ctx:not([hidden])");
       keys(false);
       if (mmd) mmd.escape();
