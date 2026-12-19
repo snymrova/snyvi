@@ -3125,9 +3125,14 @@ async function homeRows(cdp, base, token, arrive, tmp) {
     await until(`!!document.querySelector("#pp:not([hidden])")`);
     await p.clickOn('#pp [data-pp="pin"]');
     const ppSide = await until(`document.querySelector("#pp")?.classList.contains("side") && getComputedStyle(document.querySelector("#pp .pp-scrim")).display === "none"`);
-    await p.clickOn('#pp [data-pp="pin"]');
+    // Closed at the side, it is gone from the page, not only marked hidden:
+    // .pp.side's display beat .pp[hidden] in 2.1.0, and On you's tray off a
+    // desk stayed drawn, empty, with nothing left for its ✕ or Esc to close.
     await p.press("Escape", { raw: true });
-    rows.push(["the pin puts the Peep at the side, with no scrim over the page", ppSide, ppSide ? "at the side" : "the pin did nothing"]);
+    const ppSideGone = await until(`document.querySelector("#pp")?.hidden && getComputedStyle(document.querySelector("#pp")).display === "none"`);
+    await p.ev(`localStorage.setItem("snyvi.peep.side", "0")`);
+    rows.push(["the pin puts the Peep at the side, with no scrim over the page, and Esc takes it off the page", ppSide && ppSideGone,
+      !ppSide ? "the pin did nothing" : !ppSideGone ? `closed at the side, it is still drawn (display ${await p.ev(`getComputedStyle(document.querySelector("#pp")).display`)})` : "at the side, and gone on Esc"]);
     await p.ev(`[...document.querySelectorAll(${JSON.stringify(ppRowSel)})].find(r => /peep me/.test(r.textContent))?.focus()`);
     await p.press("W", { raw: true });
     const ppWalking = await until(`!!document.querySelector(".pp-walk:not([hidden]) .pp-wc [data-oy]")`);
