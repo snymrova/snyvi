@@ -2,8 +2,9 @@
 //! while it works -- a place to go (a preview, a PR, a deploy) or a word on
 //! where the work is ("building 3/7") -- each for as long as it says
 //! (#162, MCP `show_card`). They are the panel's passing word, where a
-//! widget is the desk's lasting figure: kept in the pane's status, in
-//! memory, and gone with the session that put them there.
+//! number on the organization's dashboard is the lasting figure: kept in
+//! the pane's status, in memory, and gone with the session that put them
+//! there.
 //!
 //! A card only shows. A link opens on the reader's click, in their browser,
 //! and nothing a card carries is ever typed anywhere.

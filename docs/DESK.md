@@ -25,9 +25,8 @@ the questions the design left open.
 | What the program in a pane said of itself (1.67.1): `working`, `needs_you`, `done`, `error` and the name it gave | memory, `Status::said` and `said_app`, from `OSC 7501` | no; gone when its command or its process ends |
 | The agent's model and context-window use | memory, from `snyvi statusline` | no |
 | A desk's links in the rail's foot, the hidden ones too | `desks.links`, JSON, `src/links.rs` | yes |
-| A routine: its line, Waits list, limits, its panel, the file its name resolved to and its hash (with its scripts folder's), its Start (a draft has none), its gate, watch, shape, model, effort and context, and its runs | `routines`, `routine_runs`, `src/routine.rs`; the text as allowed, for its diff, in `routines/<id>/allowed.md` | yes; a run under way when the daemon stops is ended, said so |
-| A routine's times, each with its words and Only if; the lines its watch or gate printed, until a run takes them | `routine_times`, `routine_events` (1.63, `src/routine/times.rs`, `events.rs`) | yes |
-| A routine's watch: its process, last heard, last stderr line | memory, `src/server/routine_watch.rs`; its pid in `routines/<id>/watch.pid` | no; a leftover is ended at the next start |
+| A routine: its line, Waits list, limits, its panel, the file its name resolved to and its hash (with its scripts folder's), its Start (a draft has none), its gate, model, effort and context, and its runs (its watch and shape columns, 1.63-1.78, stay unread) | `routines`, `routine_runs`, `src/routine.rs`; the text as allowed, for its diff, in `routines/<id>/allowed.md` | yes; a run under way when the daemon stops is ended, said so |
+| A routine's times, each with its words and Only if | `routine_times` (1.63, `src/routine/times.rs`); `routine_events`, the lines a watch printed until 1.79, stays unread | yes |
 
 **A desk can have tabs (1.57, #217).** A tab is a group of panels inside one
 desk -- `website`, `insta`, `bot` -- with its own four in the grid and four
@@ -76,7 +75,7 @@ at the hour the reader set, their own allowed slash command, skill or
 words, in a panel in the back, and only once the reader has pressed Start
 it (1.53: until then it is a draft, run only as a try while they watch;
 `docs/TERMINAL.md` §9b). 1.63 adds its gate and its watch, commands the
-reader allowed beside it, run as a widget's command is, never in a panel;
+reader allowed beside it, run outside any panel (`src/server/routine_gate.rs`);
 the watch keeps running while the routine is live and stops with it. It never restarts a pane the reader
 had running, and a run that was under way when the daemon stopped is not
 started again: it is ended, and the next hour runs.
@@ -236,15 +235,16 @@ desk through `make` with the sentence as its goal; it replaced first-run's
 picker-then-page route for a second project.
 
 **Views over a desk (1.58, plan 6ff79c55a7).** A desk has views, not kinds:
-Panels, Folder, Page, and a Board for each `design/<board>/` its folder
+Panels, Folder, and a Board for each `design/<board>/` its folder
 holds. Since 1.70 they are the first rows of the path's desk menu; from
 1.68 to 1.69 (plan d2db60758c) they were a **switcher** in the head,
 after the tabs (`ui/desk/33-switch.js`): four segments, always there, always
 in this order -- Panels, Folder, Page, Boards ▾. The one on screen says its
 name, the others are icons with a tip and their key, and the switcher's
 width is fixed (Boards takes what the others leave), so a view opening
-moves nothing. Coming back is always the same press, Panels; Esc on a board
-or the page, ⌃⌥F and ⌃⌥D go back too. Boards names the board on screen and
+moves nothing. Coming back is always the same press, Panels; Esc on a board,
+⌃⌥F and ⌃⌥D go back too. (A Page view, the desk's public page, stood beside
+Folder from 1.59 to 1.78.) Boards names the board on screen and
 opens the boards list (docs/BOARD.md). From 1.60 to 1.67 the views were in
 the desk's ⋯ and the head kept only a `Board · Pricing ✕` chip, whose ✕
 meant "back" there and "not now" on the next chip; the reader got lost
@@ -252,7 +252,7 @@ coming back, and ⋯ grew a row per board. ⋯ now holds the desk's own actions.
 Over the folder the tabs' `+` keeps its room, unseen, so the switcher stands
 where it stands on the panels.
 
-**Ways to a board (1.67, `ui/desk/32-ways.js`).** A board or the page open
+**Ways to a board (1.67, `ui/desk/32-ways.js`).** A board open
 over the desk is in the address, `/desk/<id>#view=board:<name>`, so a
 reload, Back and a link land on it. A board with sections drawn since the
 reader last had it on screen puts a dot on the switcher's Boards segment,
@@ -274,7 +274,7 @@ view, in `localStorage` (`snyvi.dock`); under 900 px of view the dock is below
 whatever was asked. A board's frames and tokens are its own bar over the
 canvas, not a section of the rail.
 
-Board and Page open over the grid, inside it. Folder is #214's reader, at
+A board opens over the grid, inside it. Folder is #214's reader, at
 `/b/…`, so a file's place, its lines and Back keep working: the reader draws
 each page into the doc whole, so a `MutationObserver` puts the dock back after
 every folder page, and the desk's frame is drawn round it -- the desk's head
@@ -342,8 +342,8 @@ the board is not opened, the view goes and the folder stays.
    otherwise (`thread::command`, `thread::steps`); one click types one line,
    and nothing that finishes starts the next. The daemon accepts `in` only for
    a pane that socket is watching (`desk_session`). Start next
-   (1.67, `api_line`) is not input from content: it is a new panel whose
-   command is snyvi's own sentence and a note's number, on the reader's
+   (1.67-1.78, the line) was not input from content: a new panel whose
+   command was snyvi's own sentence and a note's number, on the reader's
    press. Pipelines, which started stages on their own from 1.40, are gone
    (`docs/TERMINAL.md` §9a).
 4. **The query string is refused as a transport for the capability.** A
@@ -379,24 +379,9 @@ the board is not opened, the view goes and the folder stays.
    `every_desk_route_is_behind_the_gate` holds the order of those checks,
    and that the store is reached for nothing else.
 
-   Since 1.58 a note can carry **checks the reader holds** on it
-   (`src/desk/checks.rs`, table `note_checks`): one line each, at most 160
-   characters, seven to a note, of what they will try once the work is done.
-   They are held *from the agent by construction*: `DeskNote` has no field
-   for them, only `checks_held`, the count `checks::count_into` fills; the
-   lines are read by `checks::for_desk`, which only the page's `desk_notes`
-   handler calls. `read_desk`'s notes and the brief say "(2 checks held)" and
-   nothing more. The agent's one write is `suggest` check
-   (`POST /api/panes/{id}/notes/{note}/suggest-check` `{texts, by}`, the token
-   and a running pane): at most five a call and three waiting on a note,
-   answered with how many landed and were refused, never the list. The
-   reader's five routes are behind the capability
-   (`/api/desks/{id}/notes/{note}/checks`, then `/{check}` with `text` or
-   `result` ok, fail or clear, and `/{check}/remove`, `/restore`, `/keep`).
-   A ✕ sets `removed_at`; nothing is deleted. A reopen (`check` with
-   `works: false`) clears every line's ✓ and ✗ so the next check-it runs
-   them fresh, and a ✗ on the row passes that line's words as the reopen's
-   reply, which the next brief leads with.
+   From 1.58 to 1.78 a note could carry **checks the reader held** on it,
+   kept from the agent by construction. They went in 1.79, with their
+   routes and `suggest` check; the `note_checks` table stays, unread.
 
 One consequence to know about: **a capability dies with the daemon that
 minted it.** After a restart or an upgrade, an open window's socket is
@@ -685,10 +670,9 @@ shipped), with the word in its tip, and the context figure is on the row
 only from 60% (`CTX_SHOWN`), as `ctx 72%`; under that it is in the row's
 tip, "context 15% full". The head counts `2 of 4`. The foot is one line:
 `+ New panel`, then a quieter `in the back…`, whose field takes the line
-while it is open. Documents is under Panels by default (`widget::RIGHT`; a
-stored layout keeps its order), then Notes with **Next up** over them: the
-line of 1.67 under the name a reader sees, `line` everywhere else. A note
-is added to it from `+ Add a note`, whose menu lies over what is under it.
+while it is open. Documents is under Panels by default (`layout::RIGHT`; a
+stored layout keeps its order), then Notes. (**Next up**, the line of 1.67
+over them, went in 1.79.)
 
 **The routes 1.7.1 added**, all behind the capability: `POST
 /api/panes/{id}/restore` (Undo a close), `POST /api/panes/{id}/rename`

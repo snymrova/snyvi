@@ -52,7 +52,6 @@ fn a_frame_opens_for_its_recipient_and_for_nobody_else() {
         name: "Sunny".into(),
         id: "abc123".into(),
         at: Folder::default(),
-        review: false,
     };
     let frame = seal(
         &sunny,
@@ -440,7 +439,6 @@ fn a_frame_says_its_folder_and_older_and_newer_frames_still_open() {
             branch: Some("main".into()),
             v: CONTENT_V,
         },
-        review: true,
     };
     let (got, body) = unpack(&pack(&doc, b"x")).unwrap();
     assert_eq!(got, doc);
@@ -449,6 +447,10 @@ fn a_frame_says_its_folder_and_older_and_newer_frames_still_open() {
     let old = br#"{"kind":"document","title":"T","name":"S","id":"i","file":"a.md"}"#;
     let got: Content = serde_json::from_slice(old).unwrap();
     assert!(matches!(got, Content::Document { ref at, .. } if *at == Folder::default()));
+    // What 1.67-1.78 sends with an ask to review it, gone in 1.79: read past.
+    let asked = br#"{"kind":"document","title":"T","name":"S","id":"i","review":true}"#;
+    let got: Content = serde_json::from_slice(asked).unwrap();
+    assert!(matches!(got, Content::Document { ref id, .. } if id == "i"));
     // What 1.21 reads of a 1.22 frame: the same fields it knew, the rest ignored.
     #[derive(Deserialize)]
     #[serde(rename_all = "lowercase", tag = "kind")]
@@ -869,19 +871,24 @@ fn a_rows_from_is_the_rows_and_the_rest_is_their_name() {
     assert_eq!(from_name("Trapti"), "From Trapti");
 }
 
-/// 1.67: a line keeps the folder of the desk it was written on, and a
-/// document can go with an ask to review it, which a plain resend takes back.
+/// 1.67: a line keeps the folder of the desk it was written on. A 1.78
+/// row that asked for a review (`extra` "review") is cleared by a resend.
 #[test]
-fn a_line_keeps_its_folder_and_a_document_its_review() {
+fn a_line_keeps_its_folder_and_a_resend_clears_a_review() {
     let (conn, t) = outbox();
     let line = queue_line(&conn, &t, "water the beans", "/home/s/garden", 10).unwrap();
     let bare = queue_note(&conn, &t, "and the peas", 11).unwrap();
-    let doc = queue_doc(&conn, &t, "d1", true, 12).unwrap();
+    let doc = queue_doc(&conn, &t, "d1", 12).unwrap();
+    conn.execute(
+        "UPDATE peer_outbox SET extra = 'review' WHERE id = ?1",
+        [&doc],
+    )
+    .unwrap();
     let due = unsent(&conn, 20).unwrap();
     let of = |id: &str| due.iter().find(|u| u.id == id).unwrap().clone();
     assert_eq!(of(&line).root, "/home/s/garden");
     assert_eq!(of(&bare).root, "");
-    assert_eq!(of(&doc).extra, REVIEW);
+    assert_eq!(of(&doc).extra, "review");
     assert_eq!(queue(&conn, &t, "d1", 13).unwrap(), doc, "the same row");
     assert_eq!(unsent_one(&conn, &doc).unwrap().unwrap().extra, "");
 }

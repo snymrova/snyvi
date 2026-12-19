@@ -7,8 +7,8 @@
  * same ✕ on the new-sections chip meant "not now". The reader got lost
  * coming back from a board and missed the boards an agent made.
  *
- * So the head has a switcher, after the tabs, always the same four segments
- * in the same order: Panels, Folder, Page, Boards. The one on screen says its
+ * So the head has a switcher, after the tabs, always the same three segments
+ * in the same order: Panels, Folder, Boards. The one on screen says its
  * name; the others are icons with a tip and their key. Its width is fixed --
  * Boards takes what the others leave -- so opening a view moves nothing,
  * and coming back is always the same press: Panels (Esc, ⌃⌥D, ⌃⌥F too).
@@ -29,6 +29,48 @@
  * or the panels, and the Undo is under the Boards segment.
  */
 
+/* 2.0 (wireframe wf-desk): the views are a switch in the head again, after
+ * the path -- Panels | Folder | Board -- then + Panel, then ⋯. 1.70 had put
+ * them inside the desk's pill menu, where the reader had to know to look.
+ * The three keep their width whatever is up, so a view opening moves
+ * nothing in the head; the board's own name is the path's last part. Board
+ * goes to the board with something new, else the last one here; pressed
+ * again on a board, or on a desk with none yet, it opens the boards list. */
+function vsSlot(d) {
+  const el = ctx.docEl.querySelector(".dk-head .dk-vs");
+  if (!el) return;
+  const on = viewNow(d), heads = boardHeads(d), bid = on.startsWith("board:") ? on.slice(6) : "";
+  const fresh = heads.some(b => b.id !== bid && boardNew(d, b) > 0);
+  const seg = (k, label, tip, sub, key, extra = "") => `<button type="button" class="dk-vs-b" data-vs="${k}" aria-pressed="${k === "board" ? !!bid : on === k}"` +
+    ` data-tip="${tip}" data-tip-sub="${sub}"${key ? ` data-key="${key}"` : ""}${extra}>${label}</button>`;
+  // Who put the Folder up, when an agent did (open_view, 25-views.js
+  // `viewBy`): the path's view part said it until 2.0 gave Folder to this
+  // switch, so the switch says it now.
+  const by = on === "folder" && viewBy ? ` · opened by ${ctx.esc(viewBy)}` : "";
+  const html = seg("panels", "Panels", "Panels", "this desk's terminals", "esc") +
+    seg("folder", "Folder", `Folder${by}`, "its files, with a panel beside", "ctrl+alt+f") +
+    seg("board", `Board<i class="dk-pp-dot${fresh ? " on" : ""}" aria-hidden="true"></i>`, heads.length ? "Board" : "Boards",
+      bid ? "the boards list: switch, make, rename" : heads.length ? `${heads.length === 1 ? ctx.esc(heads[0].name || heads[0].id) : `${heads.length} boards`}${fresh ? " · something new" : ""}` : "a canvas Claude draws on · make the first",
+      heads.length ? "ctrl+alt+d" : "", ` aria-haspopup="${bid || !heads.length ? "dialog" : "false"}" aria-expanded="${!!bl && bl.kind === "sw"}"`);
+  if (el.$html === html) return;
+  const k = el.contains(document.activeElement) ? document.activeElement.dataset.vs : null;
+  el.innerHTML = html; el.$html = html;
+  if (k) el.querySelector(`[data-vs="${k}"]`)?.focus({ preventScroll: true });
+}
+
+/** A press on the switch. True when it was one. */
+function vsClick(e) {
+  const b = e.target.closest(".dk-vs [data-vs]");
+  if (!b) return false;
+  e.preventDefault();
+  const d = current();
+  if (!d) return true;
+  if (b.dataset.vs !== "board") { blShut(); openView(b.dataset.vs); return true; }
+  const to = viewNow(d).startsWith("board:") ? "" : boardTo(d);
+  if (to) { blShut(); openView(to); } else blToggle(b, e.detail === 0);
+  return true;
+}
+
 /** Who drew a board, by its folder name, as the `board` event said it. */
 const swBy = new Map();
 /** The card under Boards: `{desk, kind: "made"|"removed", id, name, t}`, or null. */
@@ -47,7 +89,7 @@ function switchSlot(d) {
     el.innerHTML = html; el.$html = html;
     if (k) el.querySelector(`[data-sw-tip="${k}"]`)?.focus();
   }
-  ctx.docEl.querySelector(".dk-head .dk-pp-d")?.setAttribute("aria-expanded", String(!!bl && bl.kind === "sw"));
+  ctx.docEl.querySelector(".dk-head .dk-vs [data-vs=board]")?.setAttribute("aria-expanded", String(!!bl && bl.kind === "sw"));
 }
 
 /** The card under Boards: the new board an agent made, once, or the Undo of
@@ -77,6 +119,7 @@ function swTipHtml(d, heads, bid) {
 
 /** A click on the switcher or its card. True when it was theirs. */
 function swClick(e) {
+  if (vsClick(e)) return true;
   const t = e.target.closest("[data-sw-tip]");
   if (t) {
     e.preventDefault();
@@ -108,11 +151,11 @@ function swClick(e) {
 let bl = null;
 
 /** Which anchor a list hangs from: the switcher's Boards, or a board's title. */
-const blKind = a => (a.closest(".dk-path") ? "sw" : "title");
+const blKind = a => (a.closest(".dk-path, .dk-vs") ? "sw" : "title");
 /** The anchor now: a redraw of the head or the board's bar replaces it. */
 function blAnchor() {
   if (!bl) return null;
-  if (!bl.anchor.isConnected) bl.anchor = document.querySelector(bl.kind === "sw" ? "#doc .dk-head .dk-pp-d" : ".dk-view .bd-title") || bl.anchor;
+  if (!bl.anchor.isConnected) bl.anchor = document.querySelector(bl.kind === "sw" ? "#doc .dk-head .dk-vs [data-vs=board]" : ".dk-view .bd-title") || bl.anchor;
   return bl.anchor;
 }
 

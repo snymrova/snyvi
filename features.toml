@@ -25,6 +25,56 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "peep"
+since = "2.1.0"
+title = "Peep, and a calmer Today"
+line = "Press Space on anything in Needs you, or ⌥-click a document or a desk, and it opens over the page: read it, step to the next with the arrows, pin it to the side, or reply to the panel that sent it, with what you selected. Paths, links, notes and PRs in an agent's words are chips that open the same way. Today is calmer: one kind of row with one kind of button, All counting Answer and Do together, each desk a heading, and only what came since yesterday open. Walk them (W) goes through the rest one at a time, a key each."
+show = "home .td-seg"
+
+[[feature]]
+id = "two"
+since = "2.0.0"
+title = "snyvi 2.0: one calm shape"
+line = "Every screen is the same three parts: where you can go on the left, what you are on in the middle, and what it holds on the right. Today takes Home's place, with what needs you, a note bar and your week. The Inbox and the Library are one list you move through with the arrows while the right side shows the document under them, and a desk's right side is four tabs: Now, Notes, Docs and Routines. Settings, About and the shortcuts are sheets that look and close alike, and a project you are tired of seeing can be hidden from the Inbox until something new lands in it."
+
+[[feature]]
+id = "vault"
+since = "1.80.0"
+title = "One place for your keys"
+line = "Every key is kept once, in Settings, Keys, and you grant it to the organizations that should have it. Every desk of an organization gets its keys, unless you narrow one to some of its desks, and no desk ever gets two keys of one name. A key added on a desk goes in the same place, for its organization, for that desk only, or for every organization. 1.78 had put every desk's keys in one pool for its organization; they reach exactly the desks they reached before, and you can narrow them from here."
+
+[[feature]]
+id = "trim"
+since = "1.79.0"
+title = "Fewer things, each one used"
+line = "Voice, Music, a desk's page and the wall, widgets, asides, checks held on a note, the line's queue, routine wakes and Rest the desk are gone, so what you use is easier to find. A figure you kept in view is a number on your organization's dashboard now, an agent's short word comes as a short document, and a desk keeps its goal. What an image or video model made for a desk has a Gallery section of its own on the desk's right side."
+
+[[feature]]
+id = "numbers"
+since = "1.78.0"
+title = "Numbers and dashboards"
+line = "The few figures your business watches, each with a goal, a plan and where it came from, live under Numbers. A script you allow brings them in on its own time, with no agent; a dashboard is a sentence to an agent, drawn as tiles, lines, bars and a funnel. Pin a figure to Today, and say what to watch: when it falls behind plan, the next agent is told and answers with a proposal."
+
+[[feature]]
+id = "fields"
+since = "1.78.0"
+title = "Fields your agents fill"
+line = "A person, a goal, a task, a service and each desk now have fields: Company, Plan, Last talk, Renewal, Stage, Last release. Agents fill them as they work and say where each value came from. What happened is written at once and can be undone; what is yours to decide waits for your yes, one field at a time. An empty field says who fills it, a guess has Right and Fix beside it, and the list of fields for a kind is a page you can edit."
+
+[[feature]]
+id = "org-keys"
+since = "1.78.0"
+title = "Keys belong to the organization"
+line = "A key you kept for one desk is its organization's now, so every desk in it starts with it. Where two desks held different values under one name, the one used last became the organization's and the other stays on its desk until you choose."
+small = "yes"
+
+[[feature]]
+id = "orgs"
+since = "1.77.0"
+title = "Desks in an organization"
+line = "An organization is above your desks now, and every desk is in one. The left side is the organization on screen: Today, Work, Conversations, People, Knowledge, About, its desks, Settings. Its sections open in the middle of the window, and back and forward walk them. Records, keys and what agents may do are the organization's, shared by every desk in it; a desk's menu moves it to another, and says what that hands over first. Desks you have not placed are in Personal, which takes a name when you give it one."
+
+[[feature]]
 id = "org"
 since = "1.76.0"
 title = "Organization"
@@ -52,37 +102,24 @@ line = "With a single desk, Home is that desk: where it stands, its agent's next
 small = "yes"
 
 [[feature]]
-id = "voice"
-since = "1.70.0"
-title = "Say where to go"
-line = "On Linux, hold Ctrl Alt M or the microphone button, say a command, let go: a desk by its name, panel two, Board, back, anything in the command list. Hold it a second in silence and it shows what you can say. It only takes you places, and the sound never leaves your machine. Turn it on in Ctrl K, Voice…; it fetches about 200 MB once."
-
-[[feature]]
-id = "rest"
-since = "1.69.0"
-title = "Rest the desk"
-line = "Ctrl Alt S puts both sides away and leaves the panels the window; the same key brings them back as they were. At rest, rest the pointer on the window's right edge, or press Ctrl Alt Shift S, and the right side comes over the panels without resizing them."
-show = "desk .dk-grid"
-
-[[feature]]
 id = "verbs"
 since = "1.69.0"
 title = "Say it in search: > note, > routine, > goal"
-line = "On a desk, open search and type > note and your words to add a note, > routine to start a routine with them, > goal to set the desk's goal. > panel, > rest and > desk keys are there too."
+line = "On a desk, open search and type > note and your words to add a note, > routine to start a routine with them, > goal and one line to set the desk's goal. > panel and > desk keys are there too."
 show = "desk #btn-search"
 
 [[feature]]
 id = "quiet-head"
 since = "1.69.0"
 title = "A quieter desk"
-line = "On you is one button in the desk's head, and its tray opens under it. Panels in the back are one chip with their count. A list that has rows keeps its field behind its +, and Next up shows once it has a goal or a note. In the sidebar a desk is marked only while an agent works or needs you."
+line = "On you is one button in the desk's head, and its tray opens under it. Panels in the back are one chip with their count. A list that has rows keeps its field behind its +. In the sidebar a desk is marked only while an agent works or needs you."
 show = "desk .dk-head .oy-btn"
 
 [[feature]]
 id = "switcher"
 since = "1.68.0"
 title = "Views in the head, and a way back that stays put"
-line = "Panels, Folder, Page and Boards sit in the desk's head, always in the same place: Panels takes you back from any view. A dot on Boards says a board has something new, and a board Claude made gets a card there once."
+line = "Panels, Folder and Boards sit in the desk's head, always in the same place: Panels takes you back from any view. A dot on Boards says a board has something new, and a board Claude made gets a card there once."
 show = "desk .dk-sw"
 
 [[feature]]
@@ -96,7 +133,7 @@ show = "desk .dk-sw-bd"
 id = "rail-tidy"
 since = "1.68.0"
 title = "A desk's right side reads at a glance"
-line = "Documents lists the desk's six newest pages under its panels, what waits to be read first. A panel's name has its row: its stage is a small mark, and how full its context is shows from 60%. The line is called Next up, and a note is added to it from a menu."
+line = "Documents lists the desk's six newest pages under its panels, what waits to be read first. A panel's name has its row: its stage is a small mark, and how full its context is shows from 60%."
 show = "desk .dk-docs"
 
 [[feature]]
@@ -120,13 +157,6 @@ title = "Your answer reaches the agent, wherever you press it"
 line = "An answer or an Approve you press on Home, in the corner or on a plan's page is typed into the panel that asked, when its agent waits at its prompt. Each row says whether it went now or goes when the agent stops."
 
 [[feature]]
-id = "the-line"
-since = "1.67.0"
-title = "A desk's line: a goal and the order to do its notes"
-line = "Give a desk a goal in one line and put its notes in the order you want them. Start next opens a panel on the next note in a checkout of its own, and two agents never take the same note."
-show = "desk .dk-notes"
-
-[[feature]]
 id = "approve-gate"
 since = "1.67.0"
 title = "Nothing is worked on before you approve the plan"
@@ -135,8 +165,9 @@ line = "An agent cannot mark a note working until you press Approve on its plan.
 [[feature]]
 id = "friend-review"
 since = "1.67.0"
-title = "Ask a friend to review"
-line = "Send to… can ask them to review it: they get Approve and Changes…, and their answer comes back under the document's head. A line to a friend lands on their desk for the same project."
+title = "A line to a friend lands on their desk"
+line = "A line you send a friend about a project lands on their desk for the same project."
+small = "yes"
 
 [[feature]]
 id = "board-ways"
@@ -270,8 +301,8 @@ small = "yes"
 [[feature]]
 id = "routine-wakes"
 since = "1.63.0"
-title = "Routines that wake when something happens"
-line = "A routine can wake on a watch -- a command that prints a line when you're tagged, a build fails or a message arrives -- and run about a minute later with just those ids. Give it several times, each with its own words, and an Only if check that keeps a quiet day quiet, with no session at all."
+title = "A routine's times, and Only if"
+line = "Give a routine several times, each with its own words, and an Only if check that keeps a quiet day quiet, with no session at all."
 show = "desk .dk-rts [data-a=rt-new]"
 
 [[feature]]
@@ -289,35 +320,16 @@ line = "Type what runs, a command or your own words, and its sheet asks when, wi
 small = "yes"
 
 [[feature]]
-id = "share"
-since = "1.62.0"
-title = "Your page, shared where your people are"
-line = "Once it's up, Copy link and Post it… open your own X, Bluesky or LinkedIn with the words in. Each moment has an address of its own, every link shows a picture where it's pasted, and anyone can follow your page by feed. Follows from Home now reach the builder, and once a day you hear who follows and how many opened your page."
-
-[[feature]]
-id = "badge"
-since = "1.62.0"
-title = "A badge for the README"
-line = "Once your page is on the wall, Page offers one line for your README: a badge with its name and hearts that opens the page. Claude in the panel can add it, or push the check that puts the page on the wall."
-small = "yes"
-
-[[feature]]
 id = "boards"
 since = "1.62.0"
 title = "Many boards, each an empty canvas"
 line = "Make a board from the desk's ⋯ (New board) and ask Claude to draw on it: screens, cards, a page, each a section as tall as its content, in one light document however many there are. Switch boards and rename them from the board's title."
 
 [[feature]]
-id = "pagebuild"
-since = "1.62.0"
-title = "Claude builds your page"
-line = "Page says what it is before anything else, and Ask Claude to build it fills the title, the lede, a main link, three points and the story from your project, in a cleaner template. You still choose who sees it and press Publish."
-
-[[feature]]
 id = "viewsay"
 since = "1.62.0"
 title = "Each view says what it is"
-line = "An empty board, a desk without a page and the Folder view each say, once, what they are for, and Ask Claude types into the panel beside them when its Claude is at its prompt."
+line = "An empty board and the Folder view each say, once, what they are for, and Ask Claude types into the panel beside them when its Claude is at its prompt."
 small = "yes"
 
 [[feature]]
@@ -351,14 +363,14 @@ small = "yes"
 id = "viewsmenu"
 since = "1.60.0"
 title = "Views live in the desk's ⋯"
-line = "Panels, Folder, Page and your boards are in the desk's ⋯ menu now, so the head stays quiet. While one is open, a chip in the head takes you back; Ctrl Alt F opens Folder."
+line = "Panels, Folder and your boards are in the desk's ⋯ menu now, so the head stays quiet. While one is open, a chip in the head takes you back; Ctrl Alt F opens Folder."
 show = "desk .dk-head .dk-menu"
 
 [[feature]]
 id = "dockbelow"
 since = "1.60.0"
 title = "Your panel below the view"
-line = "In Folder, a board and Page your panel sits below, so files and frames get the width. Fold it to its head and click it to bring it back, drag its edge, or put it beside; each desk remembers."
+line = "In Folder and on a board your panel sits below, so files and frames get the width. Fold it to its head and click it to bring it back, drag its edge, or put it beside; each desk remembers."
 
 [[feature]]
 id = "folderroom"
@@ -394,22 +406,6 @@ line = "A run card's later steps have Copy and Done too, so you can take a comma
 small = "yes"
 
 [[feature]]
-id = "wall"
-since = "1.59.0"
-title = "What people are building"
-line = "Home shows what other builders are working on, newest moment first, with a heart to say you'd use it, read it or try it. Put your own desk's page there from Page in its head, when you press Publish and not before."
-still = "wall.png"
-show = "home [data-w=wall]"
-
-[[feature]]
-id = "page"
-since = "1.59.0"
-title = "Your desk's page"
-line = "Page, beside Folder in a desk's head, drafts a landing page from the desk: its README, its logo and colour, its repository and its moments. Edit it where it stands, then send it to the wall or to friends only, and take it down whenever you like."
-still = "page.png"
-show = "desk .dk-head .dk-menu"
-
-[[feature]]
 id = "board"
 since = "1.58.0"
 title = "A board beside your panel"
@@ -421,12 +417,6 @@ id = "restore"
 since = "1.58.0"
 title = "Everything back after a crash"
 line = "When snyvi is killed with conversations open -- the system out of memory, a power cut -- the next start offers them back. Home says so in its first line, with Restore all and Choose…, and each panel's strip says Claude was open there. They come back two at a time, fewer when memory is short, the desk you are on first."
-
-[[feature]]
-id = "checks"
-since = "1.58.0"
-title = "Checks you hold on a note"
-line = "A note can carry a few lines of what you will try once its work is done. Open a note and press Hold a check…; the agent building it is told only how many you hold, never what they say. When the work lands, the note lists them with a ✓ and ✗ each: works lights once every line passes, and a ✗ reopens the note with that line's words for the next agent."
 
 [[feature]]
 id = "tabs"
@@ -483,13 +473,6 @@ since = "1.56.0"
 title = "A routine is what, and when"
 line = "A new routine is two fields: the command or your words, and when it runs."
 small = "yes"
-
-[[feature]]
-id = "music"
-since = "1.55.0"
-title = "Music while you work"
-line = "Press ♪ beside Search for focus, lo-fi, calm, Indian classical and bhajan stations, a stream of your own, or the music folder you already have. It plays on as you move between documents and desks."
-show = "home [data-media=music]"
 
 [[feature]]
 id = "inbox-list"

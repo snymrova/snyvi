@@ -411,7 +411,7 @@ pub(crate) async fn pane_notes(
                     json!({
                         "name": r.name, "cmd": r.cmd, "every": r.every, "state": r.state(),
                         "next": if r.state() == "live" && r.due_at > 0 { crate::due::label(r.due_at, now) } else { String::new() },
-                        "last_state": r.last_state, "runs": r.runs, "by": r.suggested_by, "watch": r.watch,
+                        "last_state": r.last_state, "runs": r.runs, "by": r.suggested_by,
                     })
                 })
                 .collect();
@@ -563,13 +563,12 @@ pub(crate) async fn pane_mark_note(
             Ok(None) => {}
             Err(e) => return err(e),
         }
-        // 1.67: a note another panel has is that panel's (`desk::line`).
+        // A note another open panel is working on is that panel's (`desk::goal`).
         if let Ok(Some(_)) = app
             .store
-            .clocked(|c, _| crate::desk::line::held_by_other(c, placed.desk_id, note, &id))
+            .clocked(|c, _| crate::desk::goal::held_by_other(c, placed.desk_id, note, &id))
         {
-            let error =
-                format!("another panel has note #{note}; next_work gives you one that is free");
+            let error = format!("another panel is working on note #{note}; leave it to that panel");
             return (StatusCode::CONFLICT, Json(json!({ "error": error }))).into_response();
         }
     }
@@ -746,7 +745,12 @@ pub(crate) async fn pane_desk(
     let desk_id = placed.desk_id;
     let read = app.store.clocked(|c, now| {
         Ok((
-            crate::desk::get(c, desk_id)?,
+            crate::desk::get(c, desk_id)?
+                .map(|mut d| -> anyhow::Result<_> {
+                    d.keys = crate::vault::for_desk(c, desk_id)?;
+                    Ok(d)
+                })
+                .transpose()?,
             // A panel's thread is said with the panel, too.
             if wants("threads") || wants("panels") {
                 crate::thread::all_for_desk(c, desk_id)?
@@ -976,7 +980,7 @@ pub(crate) async fn pane_brief(
         .filter(|p| p.removed_at == 0)
         .map(|p| p.name)
         .collect();
-    let (threads, waiting, cards, untold, ship, routines, nots, page) = app
+    let (threads, waiting, untold, ship, routines, nots) = app
         .store
         .clocked(|c, now| {
             Ok((
@@ -985,13 +989,11 @@ pub(crate) async fn pane_brief(
                 // waits here, not the first thirty across every desk; the
                 // stale ones only counted (`brief::brief_of`).
                 crate::thread::waiting_on(c, desk.id, true, now)?,
-                crate::thread::suggestions(c, desk.id)?,
                 crate::told::untold(c, desk.id, now)?,
                 crate::week::ship_line(c, desk.id, now)?,
                 crate::routine::for_desk(c, desk.id)?,
                 // What the reader said Not this to, for a week (1.54).
                 crate::onyou::nots(c, desk.id, now)?,
-                crate::page::get(c, desk.id)?,
             ))
         })
         .unwrap_or_default();
@@ -1000,7 +1002,6 @@ pub(crate) async fn pane_brief(
         notes: &notes,
         threads: &threads,
         waiting: &waiting,
-        cards: &cards,
         untold: &untold,
         ship,
         routines: &routines,
@@ -1012,29 +1013,41 @@ pub(crate) async fn pane_brief(
             .and_then(|s| crate::whats_new::brief_line(s, now)),
         grp: placed.pane.grp,
         focus: app.focus.line(desk.id, now),
-        page: page.as_ref().map(crate::brief::page_line),
     };
     let context = crate::brief::brief_of(
         &desk,
         placed.pane.slot,
         &work,
-        &desk.keys,
+        // 1.77: with the organization's keys, as a panel is started with.
+        &app.store
+            .desk_keys(desk.id)
+            .unwrap_or_else(|_| desk.keys.clone()),
         &friends,
         last,
         now,
     );
-    // 1.73: on a desk with an organization the panel is handed its brief
-    // too (screen 46), and its run starts here: what the reader answered is
-    // told once, and the words it reads are counted from now.
+    // 1.73: the panel is handed its organization's brief too (screen 46),
+    // and its run starts here: what the reader answered is told once, and
+    // the words it reads are counted from now. 1.77: the organization is the
+    // one the desk is in (`org::of`), shared with its other desks, and
+    // Personal has none, so a desk nobody sorted gets no more than before.
     let org = app
         .store
         .clocked(|c, now| {
-            if !crate::record::run::on(c, desk.id)? {
+            let o = crate::org::of(c, &app.paths.data_dir, desk.id, now)?;
+            if !crate::record::run::on(c, o.id)? {
                 return Ok(None);
             }
-            crate::record::reindex(c, &desk.root, desk.id, now)?;
-            crate::record::run::start(c, desk.id, &id)?;
-            crate::record::brief(c, &desk.root, desk.id, &desk.name, now).map(Some)
+            crate::record::reindex(c, &o.root, o.id, now)?;
+            crate::record::run::start(c, o.id, &id)?;
+            let others = crate::org::desks(c, o.id)?.len().saturating_sub(1);
+            let text = crate::record::brief_on(c, &o.root, o.id, &o.name, &desk.name, now)?;
+            Ok(Some(format!(
+                "This desk, {}, is one of {} in the organization {}: its records are shared by them all, and what you propose is tagged with this desk.\n{text}",
+                desk.name,
+                others + 1,
+                o.name
+            )))
         })
         .ok()
         .flatten();
@@ -1095,8 +1108,8 @@ pub(crate) async fn pane_key(
     }
 }
 
-/// The value of the key `name` as desk `desk_id` sees it -- its own, or the
-/// every-desk one -- marked used. The keychain blocks: call it from a
+/// The value of the key `name` as desk `desk_id` sees it -- the one the
+/// vault grants it (`crate::vault`) -- marked used. The keychain blocks: call it from a
 /// blocking thread. A refusal says what to do, by name only.
 pub(crate) fn desk_key(
     store: &Store,
@@ -1116,13 +1129,13 @@ pub(crate) fn desk_key(
     let Some(key) = keys.into_iter().find(|k| k.name == name) else {
         return Err((
             StatusCode::NOT_FOUND,
-            format!("this desk has no key called {name}; add it under ⋯ Keys… on the desk"),
+            format!("this desk has no key called {name}; the reader adds it on the desk's key, or grants it to this desk's organization in Settings → Keys"),
         ));
     };
-    let Some(value) = secrets.value(key.desk_id, &key.name) else {
+    let Some(value) = secrets.value_of(&key.account) else {
         return Err((
             StatusCode::NOT_FOUND,
-            format!("{name} is on this desk but its value is gone; add it again under ⋯ Keys…"),
+            format!("{name} is on this desk but its value is gone; replace it in Settings → Keys"),
         ));
     };
     let _ = store.touch_desk_keys(&[key]);
@@ -1326,15 +1339,11 @@ pub(crate) struct SuggestBody {
     pub(crate) every: Option<String>,
     #[serde(default)]
     pub(crate) waits: Option<Vec<String>>,
-    /// 1.63: more of a routine's When, its gate, watch, shape and model.
+    /// 1.63: more of a routine's When, its gate and model.
     #[serde(default)]
     pub(crate) times: Option<Vec<super::api_routine::TimeBody>>,
     #[serde(default)]
     pub(crate) gate: Option<String>,
-    #[serde(default)]
-    pub(crate) watch: Option<String>,
-    #[serde(default)]
-    pub(crate) shape: Option<String>,
     #[serde(default)]
     pub(crate) model: Option<String>,
     #[serde(default)]
@@ -1351,10 +1360,9 @@ pub(crate) struct SuggestBody {
 /// skills (`routine::places`): an agent never offers its own words as a
 /// prompt, only a file the reader can read before they start it.
 ///
-/// 1.63: it may carry its times with their words, a gate, a watch and its
-/// shape, a model and an effort -- all on the offer row, which never runs,
-/// and all the reader's to read in the sheet before Start. `every` may be
-/// left out when a watch wakes it.
+/// 1.63: it may carry its times with their words, a gate, a model and an
+/// effort -- all on the offer row, which never runs, and all the reader's
+/// to read in the sheet before Start.
 fn suggest_routine(
     app: &App,
     placed: &crate::desk::Placed,
@@ -1387,20 +1395,14 @@ fn suggest_routine(
         Err(why) => return no(StatusCode::BAD_REQUEST, why),
     };
     let o = |v: &Option<String>| v.clone().unwrap_or_default();
-    let t = match super::api_routine::triggers_ok(
-        &o(&b.gate),
-        &o(&b.watch),
-        &o(&b.shape),
-        &o(&b.model),
-        &o(&b.effort),
-    ) {
+    let t = match super::api_routine::triggers_ok(&o(&b.gate), &o(&b.model), &o(&b.effort)) {
         Ok(t) => t,
         Err(why) => return no(StatusCode::BAD_REQUEST, why),
     };
-    if when.is_empty() && t.watch.is_empty() {
+    if when.is_empty() {
         return no(
             StatusCode::BAD_REQUEST,
-            "a routine needs a when: `every`, `times`, or a `watch` that wakes it".into(),
+            "a routine needs a when: `every` or `times`".into(),
         );
     }
     let file = match crate::routine::resolve(std::path::Path::new(&placed.root), &line) {
@@ -1499,7 +1501,7 @@ pub(crate) async fn pane_suggest_note(
         return suggest_set(&app, placed.desk_id, &placed.desk_name, &id, &b);
     }
     let some = |v: &Option<String>| v.as_deref().is_some_and(|e| !e.trim().is_empty());
-    if some(&b.every) || some(&b.watch) || b.times.as_ref().is_some_and(|t| !t.is_empty()) {
+    if some(&b.every) || b.times.as_ref().is_some_and(|t| !t.is_empty()) {
         return suggest_routine(&app, &placed, &id, &b);
     }
     match app.store.suggest_desk_note(placed.desk_id, &b.text, &b.by) {

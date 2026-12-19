@@ -28,7 +28,7 @@ pub(crate) fn db() -> Connection {
     }
     // After the accounts' columns: the rebuild copies `panes.account`.
     conn.execute_batch(groups::COLUMNS_1_57).unwrap();
-    conn.execute_batch(checks::COLUMNS_1_58).unwrap();
+    conn.execute_batch(crate::store::COLUMNS_1_58).unwrap();
     conn
 }
 
@@ -1288,64 +1288,6 @@ fn a_suggestion_waits_for_the_reader_and_is_theirs_once_kept() {
 
 /// Left off is one line per desk: set, replaced, cleared -- each hands
 /// back the one before, for an Undo -- and carried on the desk.
-#[test]
-fn keys_are_names_per_desk_or_for_every_desk_and_go_with_prune() {
-    let mut conn = db();
-    let a = create(&conn, "/w/a", None, 0).unwrap().id;
-    let b = create(&conn, "/w/b", None, 0).unwrap().id;
-    add_key(&conn, a, "GH_TOKEN", "github", 10).unwrap();
-    add_key(&conn, EVERY_DESK, "OPENROUTER_API_KEY", "openrouter", 20).unwrap();
-    add_key(&conn, EVERY_DESK, "GH_TOKEN", "github", 30).unwrap();
-    let named = |v: Vec<DeskKey>| {
-        v.into_iter()
-            .map(|k| (k.desk_id, k.name, k.used_at))
-            .collect::<Vec<_>>()
-    };
-    // Desk a's own GH_TOKEN shadows the one for every desk; b gets both
-    // every-desk rows.
-    let ka = keys(&conn, a).unwrap();
-    assert_eq!(
-        named(ka.clone()),
-        vec![
-            (a, "GH_TOKEN".to_string(), 0),
-            (0, "OPENROUTER_API_KEY".to_string(), 0)
-        ]
-    );
-    assert_eq!(
-        named(keys(&conn, b).unwrap()),
-        vec![
-            (0, "GH_TOKEN".to_string(), 0),
-            (0, "OPENROUTER_API_KEY".to_string(), 0)
-        ]
-    );
-    assert_eq!(get(&conn, a).unwrap().unwrap().keys, ka);
-    // A panel started on a: its two are stamped, b's own view of GH_TOKEN is not.
-    touch_keys(&conn, &ka, 40).unwrap();
-    assert_eq!(
-        named(keys(&conn, b).unwrap()),
-        vec![
-            (0, "GH_TOKEN".to_string(), 0),
-            (0, "OPENROUTER_API_KEY".to_string(), 40)
-        ]
-    );
-    assert!(remove_key(&conn, a, "GH_TOKEN").unwrap());
-    assert!(!remove_key(&conn, a, "GH_TOKEN").unwrap());
-    assert_eq!(keys(&conn, a).unwrap()[0].desk_id, EVERY_DESK);
-    // Closing keeps them; prune takes the desk's own rows and no other.
-    add_key(&conn, a, "ELEVENLABS_API_KEY", "elevenlabs", 50).unwrap();
-    close(&mut conn, a, 60).unwrap();
-    assert_eq!(keys(&conn, a).unwrap().len(), 3);
-    assert_eq!(
-        prune_keys(&conn, 61, true).unwrap(),
-        vec![(a, "ELEVENLABS_API_KEY".to_string())]
-    );
-    assert_eq!(keys(&conn, a).unwrap().len(), 3);
-    assert_eq!(prune_keys(&conn, 61, false).unwrap().len(), 1);
-    prune_desks(&conn, 61, false).unwrap();
-    assert_eq!(keys(&conn, a).unwrap().len(), 2);
-    assert_eq!(keys(&conn, b).unwrap().len(), 2);
-}
-
 #[test]
 fn left_off_is_one_line_and_hands_back_the_one_before() {
     let conn = db();

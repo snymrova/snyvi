@@ -3,3 +3,5 @@
 /guide/ /guide 301
 /docs /guide 301
 /download /install 301
+# Widgets went in 1.79; arranging the sidebars and a desk's gallery are the guide's.
+/guide/widgets /guide#the-sidebars-and-a-desks-gallery 301

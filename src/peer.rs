@@ -175,21 +175,6 @@ impl Identity {
         format!("{secs}.{}", b64(&sig.to_bytes()))
     }
 
-    /// The header the wall wants on a write (1.59, `crate::wall`): the time,
-    /// and a signature over the request and its body's blake3, so a body
-    /// swapped on the way does not carry the signature with it.
-    pub fn wall_auth(&self, method: &str, path: &str, body: &[u8]) -> String {
-        let secs = crate::store::now();
-        let msg = crate::wall::auth_message(method, path, secs, body);
-        format!("{secs}.{}", b64(&self.sign.sign(msg.as_bytes()).to_bytes()))
-    }
-
-    /// A signature over `msg`, for the wall's test vectors.
-    #[cfg(test)]
-    pub fn sign_for_test(&self, msg: &[u8]) -> String {
-        b64(&self.sign.sign(msg).to_bytes())
-    }
-
     /// The key the box between this daemon and `peer` is sealed under, in the
     /// direction `from_me` says. Both public keys are in the derivation, so a
     /// key is one pair's and one direction's.
@@ -330,7 +315,9 @@ pub fn emoji(a: &[u8; 32], b: &[u8; 32]) -> String {
 /// older. What a friend's last frame said is kept (`Peer::v`), and those
 /// kinds go only to a friend at `REPLIES_V` or past it. 3 from 1.25 (the
 /// line), 4 from 1.49, which reads an answer to a reply (`Reply::own`), 5
-/// from 1.59, which reads the wall's line and a friend's page.
+/// from 1.59, which reads the wall's line and a friend's page. The page and
+/// the wall went in 1.79, but a 1.79 frame still reads everything a 5 does
+/// (it drops those two kinds), so the number stays.
 pub const CONTENT_V: u32 = 5;
 
 /// The first `v` that reads `Receipt`, `Reply` and `Done`.
@@ -368,14 +355,10 @@ pub enum Content {
         /// The sender's id for it, so a resend lands as one row.
         id: String,
         /// The folder it is about, so it lands in the reader's own row for
-        /// that folder (`Folder`).
+        /// that folder (`Folder`). A 1.67-1.78 sender's `review` (an ask to
+        /// review it, gone in 1.79) is read past, as any unknown key is.
         #[serde(flatten)]
         at: Folder,
-        /// The sender asks the reader to review it (1.67): the document's
-        /// head offers Approve and Changes, and the answer goes back as a
-        /// reply under it. A snyvi before 1.67 reads past it.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        review: bool,
     },
     /// A line for the reader's notes, with the sender's name. A promise
     /// (1.48, `crate::promise`) is a line the sender means to do by
@@ -425,9 +408,10 @@ pub enum Content {
         #[serde(default)]
         v: u32,
     },
-    /// What the wall says back about this daemon's page (1.59), once a day,
-    /// from `WALL_KEY` alone (`crate::wall::take`): the hearts since the last
-    /// line, the names of those from checked pages, and the reports counted.
+    /// What the wall said back about this daemon's page (1.59-1.78): the
+    /// hearts, names and reports. The page and the wall went in 1.79; the
+    /// kind stays so a frame from a 1.78 friend still opens, and is dropped
+    /// (`api_peer`) rather than held as one this snyvi is too old to read.
     Wall {
         slug: String,
         hearts: i64,
@@ -447,8 +431,8 @@ pub enum Content {
         #[serde(default)]
         v: u32,
     },
-    /// A friend's page, sent Friends only (1.59): the page and the moment
-    /// it went out with, as JSON the reader's snyvi shows and never runs.
+    /// A friend's page, sent Friends only (1.59-1.78). Kept, as `Wall` is,
+    /// only so a 1.78 friend's frame opens and is dropped.
     Page {
         slug: String,
         page: serde_json::Value,
@@ -569,18 +553,6 @@ fn unpack(payload: &[u8]) -> Result<(Content, Vec<u8>)> {
 pub fn seal(me: &Identity, peer: &Peer, content: &Content, body: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0u8; 24];
     getrandom::fill(&mut nonce).map_err(|e| anyhow!("reading random bytes for a nonce: {e}"))?;
-    seal_nonce(me, peer, content, body, nonce)
-}
-
-/// `seal` with the nonce given: the wall's test vectors pin one, so its
-/// TypeScript seal is checked byte for byte against this one.
-pub fn seal_nonce(
-    me: &Identity,
-    peer: &Peer,
-    content: &Content,
-    body: &[u8],
-    nonce: [u8; 24],
-) -> Result<Vec<u8>> {
     let peer_box = peer.box_bytes()?;
     let key = me.box_key(&peer_box, true);
     let mut out = Vec::with_capacity(1 + 32 + 24 + body.len() + 256);
@@ -1463,9 +1435,6 @@ pub struct Offer {
     /// A line offered instead of a document (`offer_line`): what would go.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
-    /// The document goes with an ask to review it (1.67).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub review: bool,
 }
 
 pub const SCHEMA: &str = r#"
@@ -2117,7 +2086,7 @@ pub fn offer(
 pub fn offers_open(conn: &Connection) -> Result<Vec<Offer>> {
     let rows = conn
         .prepare(
-            "SELECT o.id, o.peer_id, p.name, o.doc_id, COALESCE(d.title, ''), o.by, o.pane, o.offered_at, o.text, o.review
+            "SELECT o.id, o.peer_id, p.name, o.doc_id, COALESCE(d.title, ''), o.by, o.pane, o.offered_at, o.text
              FROM peer_offers o JOIN peers p ON p.id = o.peer_id LEFT JOIN docs d ON d.id = o.doc_id
              WHERE o.answered_at = 0 AND p.removed_at = 0 ORDER BY o.offered_at, o.id",
         )?
@@ -2132,7 +2101,6 @@ pub fn offers_open(conn: &Connection) -> Result<Vec<Offer>> {
                 pane: r.get(6)?,
                 offered_at: r.get(7)?,
                 text: r.get(8)?,
-                review: r.get(9)?,
             })
         })?
         .collect::<std::result::Result<_, _>>()?;
@@ -2141,16 +2109,6 @@ pub fn offers_open(conn: &Connection) -> Result<Vec<Offer>> {
 
 pub fn offer_get(conn: &Connection, id: i64) -> Result<Option<Offer>> {
     Ok(offers_open(conn)?.into_iter().find(|o| o.id == id))
-}
-
-/// The offer asks the friend to review the document (1.67): its Send
-/// queues it with the ask (`queue_doc`).
-pub fn offer_review(conn: &Connection, id: i64) -> Result<()> {
-    conn.execute(
-        "UPDATE peer_offers SET review = 1 WHERE id = ?1 AND doc_id != ''",
-        params![id],
-    )?;
-    Ok(())
 }
 
 /// The reader said Send or Not now. Either way the offer is answered; an

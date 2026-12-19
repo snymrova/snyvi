@@ -179,6 +179,10 @@ export async function make(ctx, f, welcome, fresh) {
       const p = await api(`/api/desks/${j.desk.id}/panes`, claude ? { cmd: "claude", held: true } : {});
       if (!claude) await api(`/api/panes/${p.pane.id}/start`, { cmd: "" });
     } catch (e) { toast(claude ? "Could not open Claude's panel" : "Could not start the new desk's shell", { sub: e }); }
+    // 1.77: a new desk is in the organization on screen. One made with
+    // nothing on screen, or from the command line, is in Personal.
+    const o = ctx.orgNow?.();
+    if (o && !o.personal) await api(`/api/orgs/${o.id}/desks`, { desk: j.desk.id }).catch(e => toast(`Could not put it in ${o.name}`, { sub: e }));
     await ctx.load();
     // Made from Welcome: Got another one? first, the desk one click on.
     await landed(j.desk.id);
@@ -314,7 +318,7 @@ function docById(ctx, id) {
   const q = state.queue.find(d => d.id === id);
   if (q) return q;
   for (const wfs of state.sub.values()) for (const w of wfs) for (const d of w.docs) if (d.id === id) return d;
-  return null;
+  return ctx.listDoc?.(id) || null;
 }
 
 /** Pin or unpin any document, as `p` does the one on screen: app.js's
@@ -392,10 +396,8 @@ async function keepAll(ctx, pid, name) {
 function friendRow(ctx, el, pid, p, capability) {
   return { head: p.name, items: [
     ctx.peerCtx && { label: `Open ${p.name.replace(/^From /, "")}'s page`, run: () => openFriend(ctx, p.name) },
-    ctx.see.proj !== String(pid) && { label: "Show only this project", run: () => ctx.seeInbox({ proj: String(pid) }) },
     { label: "Rename…", moves: 1, run: () => rename(ctx, el, "project", pid) },
-    capability && ctx.peerCtx && { label: "Keep all on a desk…", run: () => keepAll(ctx, pid, p.name) }, RULE,
-    { label: "Hide from the Inbox", danger: true, run: () => ctx.putAway(pid) },
+    capability && ctx.peerCtx && { label: "Keep all on a desk…", run: () => keepAll(ctx, pid, p.name) }
   ] };
 }
 
@@ -414,46 +416,6 @@ async function openFriend(ctx, row) {
  *  to a friend…. A reader who never pairs is never offered it. */
 const booted = (() => { try { return +JSON.parse(document.getElementById("boot").textContent).friends || 0; } catch { return 0; } })();
 const friendsOf = ctx => ctx.state.friends ?? booted;
-/** The desk a widget's box belongs to, from its section: its desk when it
- *  is that desk's own (`data-wsrc` "own"), 0 when shared or global. */
-const ownerOf = sec => sec?.dataset.wsrc === "own" ? +sec.dataset.wdesk : 0;
-/** A widget's box, from its head (#111): a desk's own widget file can be
- *  shared with other desks (1.32); a shared one on a desk made this desk's
- *  own or taken off it; and any widget turned off -- which /sidebars turns
- *  on again (snyvi never deletes). */
-function widgetItems(ctx, sec) {
-  if (!sec) return [];
-  const name = sec.dataset.w, desk = +sec.dataset.wdesk, owner = ownerOf(sec), file = sec.dataset.wsrc === "file";
-  // A pushed box is switched off on its own desk alone (1.36): its switch
-  // is kept under its desk, as a desk's own widget's is.
-  const offKey = sec.dataset.wsrc === "push" ? desk : owner;
-  const set = (body, what, then) => async () => {
-    try { await ctx.api(`/api/widgets/${name}/prefs`, { owner, ...body }); then?.(); }
-    catch (e) { ctx.toast(`Could not ${what}`, { sub: e }); }
-  };
-  return [
-    owner && { label: "Share with other desks…", run: set({ share: true }, "share it", () => ctx.showSidebars(true)) },
-    file && desk && { label: "Make it this desk's own", run: set({ keep_here: desk }, "make it this desk's") },
-    file && desk && { label: "Not on this desk", run: set({ not_desk: desk }, "take it off this desk") },
-    (file || owner) && { label: "Open its folder", run: () => reveal(ctx, { widget: name, owner }) },
-    { label: "Turn off", run: set({ hidden: true, owner: offKey }, "turn it off") },
-    RULE,
-  ].filter(Boolean);
-}
-/** An agent's widget on a desk -- its own widget file, or a box a panel
- *  pushed -- can be removed, last and below a rule: its folder is kept in
- *  widgets/.removed/ and the box says Undo where it was. The reader's own
- *  widgets have Turn off alone. */
-function removeItem(ctx, sec) {
-  const name = sec?.dataset.w, desk = +sec?.dataset.wdesk;
-  if (!desk || !ctx.desk?.seatOf?.(desk, name)?.agent) return [];
-  return [RULE, { label: "Remove", danger: true, run: () => removeWidget(ctx, name, desk, ownerOf(sec)) }];
-}
-async function removeWidget(ctx, name, desk, owner) {
-  ctx.desk.widgetGone(desk, name, owner);
-  try { const j = await ctx.api(`/api/widgets/${name}/remove`, { desk, owner }); ctx.desk.widgetKept(name, j.from); }
-  catch (e) { ctx.desk.widgetBack(name); ctx.toast(`Could not remove ${name}`, { sub: e }); }
-}
 /** The chime's switch (#190), as ui/corner.js reads it: `snyvi.chime`, or
  *  off for a reader whose mascot was quiet before it had a switch of its own.
  *  Turned on, the corner plays it once, so the reader knows the sound. */
@@ -471,9 +433,7 @@ function entries(ctx, el, byKey = false) {
   if (el.matches(".nv-b")) return { head: "Where you've been", items: ctx.navList() };
   // A section's head, on either side: where they are arranged.
   if (el.matches(".sec-head")) return { head: el.querySelector(".sec-nm")?.textContent || "Sidebars", items: [
-    ...widgetItems(ctx, el.closest("section.wg")),
     { label: "Arrange sidebars…", moves: 1, run: () => ctx.showSidebars(true) },
-    ...removeItem(ctx, el.closest("section.wg")),
   ] };
   // snyvi's own mark: the one setting that is about snyvi itself.
   if (el.matches(".brand-mark")) return { head: "snyvi", items: [
@@ -500,9 +460,10 @@ function entries(ctx, el, byKey = false) {
       files({ root, path }), abs && copyIt(abs, "Copy path"),
     ] };
   }
-  if (el.matches("[data-ibf]")) return shows(ctx);
   if (el.matches("[data-only]")) return projectMenu(ctx, el, { capability, files, copyIt });
-  if (el.matches("a[data-id]")) {
+  if (el.matches("[data-away]")) return awayMenu(ctx);
+  // 2.0: a row of the list of documents is a document's row too.
+  if (el.matches("a[data-id], .k-row[data-id]")) {
     const id = el.dataset.id, d = docById(ctx, id);
     // Under a friend's own row, the path is their file's name and no file
     // here: no Copy path, no file manager.
@@ -510,7 +471,7 @@ function entries(ctx, el, byKey = false) {
     const path = d && (d.local_path || (!theirs && d.source_path));
     // On a friend's document the one friend there is sent it (D3).
     const friends = friendsOf(ctx) >= (theirs ? 2 : 1);
-    return { head: d ? d.title : el.querySelector(".title")?.textContent || "Document", items: [
+    return { head: d ? d.title : el.querySelector(".title, .k-row-t")?.textContent || "Document", items: [
       { label: "Open", moves: 1, run: () => ctx.open(id) },
       { label: d && d.pinned ? "Unpin" : "Pin", key: "p", run: at => pin(ctx, id, at) },
       // A friend's document: onto a desk, then into that desk's folder.
@@ -521,6 +482,8 @@ function entries(ctx, el, byKey = false) {
       ctx.peerCtx && friends && { label: "Send to a friend…", run: () => ctx.peerCtx.peer().then(m => m.send(ctx.peerCtx, id, d ? d.title : ""), () => ctx.toast("Could not open Send to…")) }, RULE,
       path && copyIt(path, "Copy path"), copyIt(`${location.origin}/d/${id}`, "Copy link"),
       !theirs && files({ doc: id }), RULE,
+      // A row of the list: its project, out of the Inbox (2.0).
+      el.closest(".lb") && d && d.project_id != null && !ctx.away.has(String(d.project_id)) && hideItem(ctx, d.project_id, d.project),
       { label: "Remove", key: "Del", danger: true, run: () => remove(ctx, id, el) },
     ] };
   }
@@ -545,12 +508,7 @@ function entries(ctx, el, byKey = false) {
       dk && d.panes.some(p => !(p.status && p.status.running)) && { label: "Start all", run: () => dk.startAll() },
       dk && d.panes.length && (!vs.length || vs[0].on) && { label: dk.isFull() ? "Back to the grid" : "Full view", key: ctx.keyHint("ctrl+alt+z"), run: () => dk.zoomOn() },
       { label: "Rename…", key: here ? "" : "F2", moves: 1, run: () => dk ? dk.renameHere() : rename(ctx, el, "desk", id) },
-      dk && { label: "Keys and account…", about: document.querySelector("#doc .dk-keys-b")?.dataset.tip || "what this desk's panels start with", run: () => dk.keysHere() }, dk && dk.viewHere && { label: "Public page…", about: "a page to show people what this is", run: () => dk.viewHere("page") },
-      // 1.69: both sides away, and back as they were (ui/desk/34-rest.js).
-      dk && dk.restHere && { label: document.documentElement.dataset.rest ? "Wake the desk" : "Rest the desk", key: ctx.keyHint("ctrl+alt+s"), about: "both sides away, the panels the window", run: () => dk.restHere() },
-      // 1.69: Next up is not drawn until it has a goal or a note; this is
-      // the goal's way in (ui/desk/31-line.js).
-      dk && dk.goalHere && { label: dk.goalSet() ? "Change the goal…" : "Set a goal…", about: "one line: what this desk is for", run: () => dk.goalHere() },
+      dk && { label: "Keys and account…", about: document.querySelector("#doc .dk-keys-b")?.dataset.tip || "what this desk's panels start with", run: () => dk.keysHere() },
       // 1.57: more panels on this desk, in its folder (#217): the head's + too.
       dk && dk.newTab && { label: "New tab", run: () => dk.newTab() },
       // 1.67: what a ✕ took from view here, after its six-second Undo.
@@ -560,7 +518,7 @@ function entries(ctx, el, byKey = false) {
       RULE,
       // Where it is in the list; what cannot move it is not offered.
       ...(here ? [] : moves(ctx, id, byKey)),
-      files({ desk: id }), copyIt(d.root, "Copy path"), RULE,
+      files({ desk: id }), copyIt(d.root, "Copy path"), (ctx.state.desks.orgs || []).length > 1 && { label: "Move to organization…", about: "it says what that hands over first", run: () => orgSheet(ctx, "move", d) }, RULE,
       // Not red: red reads as delete, and a closed desk comes back (1.56, audit B9).
       { label: "Close desk", sure: ends(ctx, id), run: () => dropDesk(ctx, id) },
     ] };
@@ -583,6 +541,24 @@ function entries(ctx, el, byKey = false) {
     ] };
   }
   return ctx.desk && ctx.desk.actions ? ctx.desk.actions(el) : null;
+}
+
+/** The organization's name at the head of the left side (1.77): every
+ *  organization with what waits in it, and the ways to make and name one. */
+function orgEntries(ctx) {
+  const os = ctx.state.desks?.orgs || [], now = ctx.orgNow();
+  const open = o => ctx.state.desks.desks.filter(d => o.desks.includes(d.id)).length;
+  return { head: "Organizations", items: [
+    ...os.map(o => ({ label: o.name, hint: [`${open(o)} ${open(o) === 1 ? "desk" : "desks"}`, o.waiting ? `${o.waiting} yours` : ""].filter(Boolean).join(" · "), on: !!now && o.id === now.id, moves: 1, run: () => ctx.showOrg("today", o.id) })),
+    RULE,
+    { label: "New organization…", about: "a name above some of your desks", run: () => orgSheet(ctx, "new") },
+    now && { label: "Keys…", about: "every key, and which desks get it", run: () => ctx.showOrg("keys", now.id) },
+    now && { label: now.personal ? "Name Personal…" : `Rename ${now.name}…`, about: now.personal ? "named, it keeps records its desks share" : "", run: () => orgSheet(ctx, "name", now) },
+    // Only an empty one goes, closed desks counted: the daemon says why not.
+    now && !now.personal && !now.desks.length && { label: `Remove ${now.name}`, sure: "Its records stay on disk, in its folder.", run: async () => {
+      try { await ctx.api(`/api/orgs/${now.id}/remove`, {}); await ctx.load(); ctx.showOrg("today"); } catch (e) { ctx.toast("Could not remove it", { sub: e }); }
+    } },
+  ] };
 }
 
 /** How many places New desk in… lists before More folders…: a menu that fits
@@ -624,49 +600,10 @@ async function order(ctx, ids, moved, byKey) {
   catch (e) { ds.desks = was; ctx.deskSaid(moved, "Couldn't move it", e); if (byKey) ctx.focusDesk(moved); }
 }
 
-/** Allow a widget file to run, from its seat: the window's capability,
- *  which a tab has not. Its next run, a moment later, fills the seat. */
-export async function allowWidget(ctx, b) {
-  b.disabled = true;
-  try { await ctx.api(`/api/widgets/${b.dataset.wallow}/allow`, { owner: ownerOf(b.closest("section.wg")) }); b.textContent = "Allowed"; }
-  catch (e) {
-    b.disabled = false;
-    // Said in the seat's own line, where the click was: a tab's missing
-    // capability, or the daemon's reason (a folder gone, a bad file).
-    const line = b.parentElement?.querySelector("span");
-    const why = e?.status === 403 ? "Allow works in the snyvi window, not a tab" : `Not allowed: ${e?.message || e}`;
-    if (line) { line.textContent = why; line.dataset.tip = why; } else ctx.toast(why);
-  }
-}
-/** A seat's own buttons: Try again on one that stopped, Turn off here,
- *  Tell the agent on one that failed (#112), Undo on one just removed.
- *  Said in the seat, where the click was. */
-export async function seatAct(ctx, b) {
-  // A gallery's tile: its viewer, fetched on the first one.
-  // Its ?v= is this chunk's own, so the two are of one build.
-  if (b.dataset.gal) return (await import(`/assets/gallery.js${new URL(import.meta.url).search}`)).show(ctx, b);
-  const name = b.dataset.wretry || b.dataset.wnot || b.dataset.wtell || b.dataset.wundo, desk = +b.dataset.wd, owner = ownerOf(b.closest("section.wg"));
-  b.disabled = true;
-  if (b.dataset.wundo) {
-    try { await ctx.api(`/api/widgets/${name}/restore`, { desk, owner: +b.dataset.wown, from: b.dataset.wfrom || "" }); ctx.desk?.widgetBack?.(name, +b.dataset.wown !== 0); }
-    catch (e) { b.disabled = false; ctx.toast(`Could not bring ${name} back`, { sub: e }); }
-    return;
-  }
-  try {
-    if (b.dataset.wtell) {
-      const j = await ctx.api(`/api/widgets/${name}/tell`, { desk });
-      b.textContent = j.told ? "Told · on its next prompt" : "No agent proposed it";
-      return;
-    }
-    if (b.dataset.wretry) await ctx.api(`/api/widgets/${name}/retry`, { desk, owner });
-    else await ctx.api(`/api/widgets/${name}/prefs`, { not_desk: desk, owner });
-    b.textContent = b.dataset.wretry ? "Running…" : "Turned off";
-  } catch (e) { b.disabled = false; b.textContent = "Could not · again"; b.dataset.tip = e?.message || ""; }
-}
-/** A cut body or line opened where it is, or closed again. */
-export function seatOpen(ctx, x) {
-  const o = x.classList.toggle("open"), b = x.lastElementChild;
-  if (b?.matches(".wg-more")) { b.ariaExpanded = o; b.textContent = o ? "less" : "more"; }
+/** A desk's Gallery, from a tile or its head: the viewer, fetched on the
+ *  first one. Its ?v= is this chunk's own, so the two are of one build. */
+export async function openGallery(ctx, b) {
+  return (await import(`/assets/gallery.js${new URL(import.meta.url).search}`)).show(ctx, b);
 }
 
 /** Desk `id` one place up (-1) or down (1), or to the top ("top"): its menu
@@ -689,31 +626,29 @@ function projectMenu(ctx, el, { capability, files, copyIt }) {
   if (p.friend) return friendRow(ctx, el, pid, p, capability);
   const here = capability && p.root && ctx.state.desks ? ctx.state.desks.desks.filter(d => d.root === p.root) : [];
   return { head: p.name, items: [
-    ctx.see.proj !== String(pid) && { label: "Show only this project", run: () => ctx.seeInbox({ proj: String(pid) }) },
     capability && p.root && { label: "New desk here", run: () => make(ctx, { project: pid, name: p.name }, false, true) },
     ...here.map(d => ({ label: `Show desk ${d.name}`, moves: 1, run: () => ctx.show(d.id, true) })),
-    { label: "Rename…", moves: 1, run: () => rename(ctx, el, "project", pid) }, RULE,
-    files({ project: pid }), p.root && copyIt(p.root, "Copy path"), RULE,
-    { label: "Hide from the Inbox", danger: true, run: () => ctx.putAway(pid) },
+    { label: "Rename…", moves: 1, run: () => (el.closest(".lb") && ctx.renameInList()) || rename(ctx, el, "project", pid) },
+    hideItem(ctx, pid), RULE,
+    files({ project: pid }), p.root && copyIt(p.root, "Copy path")
   ] };
 }
 
-/** The Inbox's filter (#206): what waits or everything, and one project or
- *  every one -- newest first, with how many documents each holds -- the ones
- *  in use ticked. A hidden project is still here: picking it shows it. */
-const shows = ctx => {
-  const s = ctx.see, ps = ctx.state.tree.filter(p => p.docs), n = {};
-  for (const p of ps) n[p.name] = (n[p.name] || 0) + 1;
-  // Two projects of one name (a worktree, a folder in a folder) say where
-  // each is, as New desk in… does: the last two folders of its path.
-  const where = p => n[p.name] > 1 && p.root ? ` · ${p.root.replace(/\\/g, "/").split("/").filter(Boolean).slice(-2, -1)[0] || ""}` : "";
-  return { head: "Show", items: [
-    { label: "Waiting", hint: ctx.state.waiting ? String(ctx.state.waiting) : "", on: s.wait, run: () => ctx.seeInbox({ wait: true }) },
-    { label: "Everything", on: !s.wait, run: () => ctx.seeInbox({ wait: false }) }, RULE,
-    { label: "Every project", on: !s.proj, run: () => ctx.seeInbox({ proj: "" }) },
-    ...ps.map(p => ({ label: p.name, hint: (ctx.away.has(String(p.id)) ? "hidden" : String(p.docs)) + where(p), on: s.proj === String(p.id), run: () => ctx.seeInbox({ proj: String(p.id) }) })),
+/** Hide a project from the Inbox, or show it again (2.0; app.js `away`). */
+function hideItem(ctx, pid, name) {
+  const off = ctx.away.has(String(pid));
+  return { label: off ? "Show in the Inbox" : name ? `Hide ${name} from the Inbox` : "Hide from the Inbox",
+    about: off ? "" : "until something new lands in it", run: () => ctx.hideProject(pid, !off) };
+}
+/** The Library's "hidden" chip: each project hidden, to show again. */
+function awayMenu(ctx) {
+  const ps = [...ctx.away].map(Number).map(id => ctx.state.tree.find(p => p.id === id)).filter(Boolean);
+  if (!ps.length) return null;
+  return { head: "Hidden from the Inbox", items: [
+    ...ps.map(p => ({ label: `Show ${p.name}`, hint: String(p.docs ?? ""), run: () => ctx.hideProject(p.id, false) })),
+    ps.length > 1 && RULE, ps.length > 1 && { label: "Show them all", run: () => ps.forEach(p => ctx.hideProject(p.id, false)) },
   ] };
-};
+}
 
 /** A desk row's menu entries for its place in the list: the reader's own
  *  order is the only one (#230 took the sort away, 1.60.1). */
@@ -782,7 +717,8 @@ export function dragDesk(ctx, a, e) {
  *  when a key asked. Returns false when `el` has nothing to offer, so the
  *  caller can leave the browser's own menu alone. */
 export function open(ctx, el, x, y, byKey = false) {
-  const m = entries(ctx, el, byKey);
+  // 1.77: the organization's name is its own list (`orgEntries`).
+  const m = el.matches("[data-orgs]") ? ctx.capability && orgEntries(ctx) : entries(ctx, el, byKey);
   // Rules only between two entries: none leading, trailing or doubled.
   const items = m ? m.items.filter(Boolean).filter((e, i, a) => e !== RULE || (i > 0 && a[i - 1] !== RULE && a.slice(i + 1).some(x => x !== RULE))) : [];
   if (!items.some(e => e !== RULE)) return false;
@@ -897,6 +833,7 @@ const CSS = `
 #another .an-path { font-family: var(--mono); font-size: var(--fs-small); font-weight: 500; }
 #another .an-had, #another .an-under { font-size: var(--fs-small); color: var(--fg-3); }
 #another input { width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--rule-2); border-radius: var(--r-sm); padding: 7px 10px; }
+#another input[type="checkbox"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
 #another .an-where input { width: auto; flex: 1 1 180px; }
 #another .an-fine { margin: 8px 0 14px; font-size: var(--fs-small); color: var(--fg-3); }
 #another .an-err { margin: 0 0 12px; font-size: var(--fs-small); color: var(--danger); }
@@ -973,9 +910,11 @@ const $ = s => document.querySelector(s), root = document.documentElement;
 // it, out of sight, in #trees between openings (`lately`), so it opens and
 // closes as the sections do.
 // The Inbox is its head, its find box and its list (#206): one popover.
-const POPS = { inbox: ["#inbox-row", "#tree"], desks: ["#desk-nav"], widgets: ["#widgets-nav"], lately: ["#lately-nav"] };
-/** #trees' order: the reader's (app.js `placeLeft` writes it), or index.html's. */
-const home = () => ($("#trees").dataset.order || "#inbox-row #tree #desk-nav #widgets-nav").split(" ");
+const POPS = { desks: ["#desk-nav"], lately: ["#lately-nav"] };
+/** #trees' order: the 2.0 Nav's (index.html), fixed -- Today and its rows,
+ *  the desks, the library. The 1.x order the reader arranged on /sidebars
+ *  named only the desks, so a section put back went after the library. */
+const home = () => ["#nav-top", "#desk-nav", "#nav-lib", "#lately-nav"];
 let popBtn = null, popWired = false;
 /** Whether the last thing the reader did was a key, for the ring. */
 let popKey = false;
@@ -1109,7 +1048,7 @@ export function anotherSheet(ctx) {
     `<div class="an-row"><span class="an-l">Its folder</span><div class="an-where" data-an-where><button type="button" class="w-btn" data-an="pick">Choose its folder…</button><button type="button" class="text" data-an="new">Start something new</button></div></div>` +
     `<label class="an-l" for="an-goal">What is it, in a sentence? <i>optional</i></label>` +
     `<input id="an-goal" name="goal" maxlength="120" autocomplete="off" placeholder="A site for the garden club, with the spring dates">` +
-    `<p class="an-fine">Your agent reads this first. The desk you are on keeps running.</p>` +
+    `<p class="an-fine">Home shows it on its card. The desk you are on keeps running.</p>` +
     `<p class="an-err" role="alert" hidden></p>` +
     `<div class="an-go"><button type="button" class="text" data-an="cancel">Cancel</button><button type="submit" class="w-btn" disabled>Open its desk →</button></div></form>`;
   document.body.append(box);
@@ -1172,7 +1111,7 @@ export function anotherSheet(ctx) {
       catch (err) { say(ctx.sayErr(err).why); go.disabled = false; return; }
     }
     await make(ctx, { root: r.id, path: "" }, { done: async id => {
-      if (goal) try { await ctx.api(`/api/desks/${id}/line`, { goal }); } catch (err) { toast("Could not keep that sentence", { sub: err }); }
+      if (goal) try { await ctx.api(`/api/desks/${id}/goal`, { goal }); } catch (err) { toast("Could not keep that sentence", { sub: err }); }
       shut();
       ctx.show(id, true);
     } });
@@ -1180,4 +1119,65 @@ export function anotherSheet(ctx) {
     if (anOpen) go.disabled = false;
   });
   f.querySelector('[data-an="pick"]').focus();
+}
+
+/* ---------- Organizations (1.77, plan d97a1140ca; frames you-0, in-settings) ----------
+ * Three small sheets in Another project…'s clothes. `new`: a name and the
+ * desks to put in it, every desk listed and none ticked: snyvi does not
+ * guess which belong together. It is what the first start of 1.77 shows
+ * once, and Later leaves everything in Personal. `name`: an organization's
+ * name; naming Personal makes it one like any other. `move`: a desk into
+ * another organization, saying what that hands over before it does. */
+export function orgSheet(ctx, which, arg) {
+  const { capability, toast, esc } = ctx;
+  if (!capability || anOpen) return;
+  sheet();
+  const back = document.activeElement, st = ctx.state.desks || { desks: [], orgs: [] };
+  const orgOf = id => st.orgs.find(o => o.desks.includes(id)), others = which === "move" ? st.orgs.filter(o => o !== orgOf(arg.id)) : [];
+  const box = Object.assign(document.createElement("div"), { id: "another" });
+  const name = v => `<label class="an-l" for="og-name">Its name</label><input id="og-name" name="name" maxlength="60" autocomplete="off" value="${esc(v)}" placeholder="OhMyDog, the studio, a client" style="width:100%;box-sizing:border-box;margin:0 0 14px">`;
+  box.innerHTML = `<form class="an-box" role="dialog" aria-modal="true" aria-labelledby="an-title" tabindex="-1" novalidate>` + (
+    which === "new" ? `<h2 id="an-title">New organization</h2>${name("")}<span class="an-l">Its desks <i>move any of them later, from a desk's menu</i></span><div style="max-height:38vh;overflow:auto;margin:0 0 6px">${st.desks.map(d => { const o = orgOf(d.id); return `<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" name="desk" value="${d.id}"><span>${esc(d.name)}</span>${o && !o.personal ? `<small style="color:var(--fg-3)">now in ${esc(o.name)}</small>` : ""}</label>`; }).join("")}</div><p class="an-fine">An organization keeps what its desks share: people, knowledge, keys, and what agents may do. A desk's own files stay where they are.</p>`
+    : which === "name" ? `<h2 id="an-title">${arg.personal ? "Name Personal" : "Rename"}</h2>${name(arg.personal ? "" : arg.name)}<p class="an-fine">${arg.personal ? "Named, it is an organization like any other: Work, People, Knowledge and Settings appear, and its agents read its records." : "Its folder and its records stay as they are."}</p>`
+    : `<h2 id="an-title">Move ${esc(arg.name)}</h2><label class="an-l" for="og-to">Into</label><select id="og-to" name="to" style="width:100%;margin:0 0 14px">${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select><p class="an-fine" data-og-says></p>`) +
+    `<p class="an-err" role="alert" hidden></p><div class="an-go"><button type="button" class="text" data-an="cancel">${which === "new" ? "Later" : "Cancel"}</button><button type="submit" class="w-btn">${which === "new" ? "Make it" : which === "name" ? "Keep it" : "Move"}</button></div></form>`;
+  document.body.append(box);
+  anOpen = box;
+  const f = box.querySelector("form"), go = f.querySelector('[type="submit"]');
+  const say = why => { const e = f.querySelector(".an-err"); e.textContent = why || ""; e.hidden = !why; };
+  const shut = () => { box.remove(); anOpen = null; removeEventListener("keydown", onKey, true); document.removeEventListener("focusin", inside); back?.focus?.({ preventScroll: true }); };
+  const onKey = e => { if (e.key === "Escape" && anOpen) { e.preventDefault(); e.stopPropagation(); shut(); } };
+  const inside = e => { if (anOpen && !box.contains(e.target)) f.querySelector("input, select, button")?.focus(); };
+  addEventListener("keydown", onKey, true);
+  document.addEventListener("focusin", inside);
+  box.addEventListener("pointerdown", e => { if (e.target === box) shut(); });
+  f.addEventListener("click", e => { if (e.target.closest('[data-an="cancel"]')) shut(); });
+  // What a move hands over, said before the press (audit B6): the records
+  // its agents will read, and the keys they can use, by name.
+  const says = () => {
+    const o = st.orgs.find(x => x.id === +f.elements.to.value), from = orgOf(arg.id);
+    f.querySelector("[data-og-says]").textContent = !o ? "" : o.personal
+      ? `Its agents stop reading ${from ? from.name : "the organization"}'s records and lose the keys granted to it. Its own files stay where they are.`
+      : `Its agents will read ${o.name}'s records${o.keys.length ? ` and can use its ${o.keys.length === 1 ? "key" : `${o.keys.length} keys`} (${o.keys.join(", ")})` : ""}. Its own files stay where they are.`;
+  };
+  if (which === "move") { f.elements.to.addEventListener("change", says); says(); }
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    say(""); go.disabled = true;
+    try {
+      if (which === "move") { await ctx.api(`/api/orgs/${f.elements.to.value}/desks`, { desk: arg.id }); await ctx.load(); shut(); ctx.drawDesks(); return; }
+      const n = f.elements.name.value.trim();
+      if (!n) { say("Give it a name."); go.disabled = false; f.elements.name.focus(); return; }
+      const j = which === "name" ? await ctx.api(`/api/orgs/${arg.id}`, { name: n })
+        : await ctx.api("/api/orgs", { name: n, desks: [...f.querySelectorAll('[name="desk"]:checked')].map(c => +c.value) });
+      await ctx.load(); shut();
+      ctx.showOrg("today", j.org.id);
+    } catch (err) { say(ctx.sayErr(err).why); go.disabled = false; }
+  });
+  f.querySelector("input, select").focus();
+}
+/** The ▾ from somewhere that is not its button: the list, under the button. */
+export function orgList(ctx) {
+  const b = document.querySelector("#nav-org");
+  if (b) { const r = b.getBoundingClientRect(); open(ctx, b, r.left, r.bottom + 4, true); }
 }

@@ -3,8 +3,7 @@ use super::*;
 fn db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(crate::desk::SCHEMA).unwrap();
-    conn.execute_batch(crate::desk::checks::COLUMNS_1_58)
-        .unwrap();
+    conn.execute_batch(crate::store::COLUMNS_1_58).unwrap();
     conn.execute_batch(crate::thread::SCHEMA).unwrap();
     conn.execute_batch(SCHEMA).unwrap();
     conn.execute_batch(DRAFT_COLUMNS_1_53).unwrap();
@@ -144,8 +143,7 @@ fn a_file_that_reads_continue_is_continued_and_any_other_resumed() {
 fn a_routine_from_before_1_53_stays_live_with_its_file() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(crate::desk::SCHEMA).unwrap();
-    conn.execute_batch(crate::desk::checks::COLUMNS_1_58)
-        .unwrap();
+    conn.execute_batch(crate::store::COLUMNS_1_58).unwrap();
     conn.execute_batch(SCHEMA).unwrap();
     conn.execute_batch(
         "INSERT INTO desks(id, name, root, created_at) VALUES(1, 'news', '/tmp/news', 1);
@@ -521,13 +519,13 @@ fn a_routines_soonest_is_its_times_and_a_draft_with_none_never_rings() {
     );
     times::set(&c, r.id, &[], now).unwrap();
     assert_eq!(get(&c, r.id).unwrap().unwrap().due_at, 0);
-    // A watch is a when of its own.
+    // A watch left in its column (1.63-1.78) is no when any more.
     c.execute(
         "UPDATE routines SET watch = 'watch.sh' WHERE id = ?1",
         [r.id],
     )
     .unwrap();
-    assert!(has_when(&c, &get(&c, r.id).unwrap().unwrap()).unwrap());
+    assert!(!has_when(&c, &get(&c, r.id).unwrap().unwrap()).unwrap());
 }
 
 /// 1.63 (R3): a Monday slept through runs `case` once and the plain run
@@ -571,83 +569,14 @@ fn times_past_due_ring_one_set_of_words_a_look() {
 }
 
 #[test]
-fn a_prompt_gets_a_times_words_and_its_ids_and_nothing_else() {
+fn a_prompt_gets_a_times_words_and_nothing_else() {
     let r = Routine {
         name: "pro-forum".into(),
         cmd: "pro-forum".into(),
         ..Routine::default()
     };
-    assert_eq!(r.prompt_with("", &[]), "/pro-forum");
-    assert_eq!(r.prompt_with("case", &[]), "/pro-forum case");
-    assert_eq!(
-        r.prompt_with("", &["tag 5304".into(), "tag 5311".into()]),
-        "/pro-forum tag 5304 ; tag 5311"
-    );
-}
-
-/// 1.63: a watch's lines are kept in its shape, once each, two hundred at
-/// most, batched a minute, six event runs an hour, taken whole at a start.
-#[test]
-fn a_watchs_lines_wait_batch_and_are_taken_once() {
-    let mut c = db();
-    let now = 1_800_000_000;
-    let r = draft(&mut c, "/tick", now);
-    let shape = "tag <number>";
-    assert_eq!(
-        events::push(&c, r.id, shape, "tag 1", now).unwrap(),
-        events::Pushed::Kept
-    );
-    assert_eq!(
-        events::push(&c, r.id, shape, " tag   1 ", now).unwrap(),
-        events::Pushed::Same
-    );
-    assert_eq!(
-        events::push(&c, r.id, shape, "tag 2; rm -rf ~", now).unwrap(),
-        events::Pushed::Dropped
-    );
-    assert_eq!(
-        events::push(&c, r.id, shape, "tag 2", now + 10).unwrap(),
-        events::Pushed::Kept
-    );
-    assert_eq!(
-        get(&c, r.id).unwrap().unwrap().dropped,
-        1,
-        "dropped, counted, never trimmed"
-    );
-    assert!(
-        !events::ready(&c, r.id, false, now + 59).unwrap(),
-        "the batch waits a minute"
-    );
-    assert!(events::ready(&c, r.id, false, now + 60).unwrap());
-    assert_eq!(events::take(&c, r.id).unwrap(), ["tag 1", "tag 2"]);
-    let run = began(&c, r.id, "event", "/tick tag 1 ; tag 2", SESSION, now + 61).unwrap();
-    events::bind(&c, r.id, run).unwrap();
-    assert_eq!(events::waiting(&c, r.id).unwrap(), 0);
-    assert!(
-        events::take(&c, r.id).unwrap().is_empty(),
-        "used, not put back"
-    );
-    ended(&c, r.id, "done", "", now + 70).unwrap();
-    // Six event runs an hour, then the lines wait for the next.
-    for i in 0..5 {
-        began(&c, r.id, "event", "x", SESSION, now + 100 + i).unwrap();
-        ended(&c, r.id, "done", "", now + 100 + i).unwrap();
-    }
-    events::push(&c, r.id, shape, "tag 3", now + 200).unwrap();
-    assert!(
-        !events::ready(&c, r.id, false, now + 300).unwrap(),
-        "six this hour"
-    );
-    assert!(events::ready(&c, r.id, false, now + 3700).unwrap());
-    // Two hundred wait at most.
-    for i in 0..events::CAP {
-        events::push(&c, r.id, shape, &format!("tag {}", 1000 + i), now).unwrap();
-    }
-    assert_eq!(events::waiting(&c, r.id).unwrap(), events::CAP);
-    assert_eq!(
-        events::last(&c, r.id).unwrap(),
-        format!("tag {}", 1000 + events::CAP - 2)
-    );
+    assert_eq!(r.prompt_with(""), "/pro-forum");
+    assert_eq!(r.prompt_with("case"), "/pro-forum case");
 }
 
 /// 1.63 (R10): a quiet run is no session -- not counted in the week, not
@@ -733,8 +662,8 @@ fn a_changed_script_in_the_routines_folder_reads_as_changed() {
     assert!(places::scripts_text(&p, NEWS).contains("omdbot watch --all"));
 }
 
-/// 1.63 (step 5): an agent's offer carries its times, gate, watch, shape,
-/// model and effort onto the offer row, and nothing of it rings; the same
+/// 1.63 (step 5): an agent's offer carries its times, gate, model and
+/// effort onto the offer row, and nothing of it rings; the same
 /// call on a draft or a live routine changes nothing, so a token can never
 /// set what the reader allowed.
 #[test]
@@ -743,8 +672,6 @@ fn an_offer_carries_its_triggers_and_only_an_offer_takes_them() {
     let now = 1_800_000_000;
     let t = Triggers {
         gate: "gate.sh".into(),
-        watch: "watch.sh".into(),
-        shape: "tag <number>".into(),
         model: "sonnet".into(),
         effort: "low".into(),
     };
@@ -775,19 +702,10 @@ fn an_offer_carries_its_triggers_and_only_an_offer_takes_them() {
         (
             o.state(),
             o.gate.as_str(),
-            o.watch.as_str(),
-            o.shape.as_str(),
             o.model.as_str(),
             o.effort.as_str()
         ),
-        (
-            "offer",
-            "gate.sh",
-            "watch.sh",
-            "tag <number>",
-            "sonnet",
-            "low"
-        )
+        ("offer", "gate.sh", "sonnet", "low")
     );
     assert_eq!(times::times_of(&c, o.id).unwrap().len(), 2);
     assert!(
@@ -804,11 +722,7 @@ fn an_offer_carries_its_triggers_and_only_an_offer_takes_them() {
     assert!(!offered(&mut c, live.id, &lines, &t, now).unwrap());
     for id in [d.id, live.id] {
         let r = get(&c, id).unwrap().unwrap();
-        assert!(
-            r.gate.is_empty() && r.watch.is_empty() && r.shape.is_empty() && r.model.is_empty(),
-            "{}",
-            r.name
-        );
+        assert!(r.gate.is_empty() && r.model.is_empty(), "{}", r.name);
     }
     assert_eq!(
         times::times_of(&c, live.id).unwrap().len(),

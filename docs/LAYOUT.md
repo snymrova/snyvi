@@ -44,9 +44,7 @@ each wearing a label would be noise.
 | `rail.notes.row` | one line: circle, text, ✕, who ticked it (`.dk-by`), its pictures (`.dk-imgs`) | `noteRow()` · `.dk-note` |
 | `rail.notes.field` | the new line's field, at the end of the list, and its waiting pictures (`.dk-pend`) | `.dk-note.new` |
 | `rail.notes.picture` | a picture whole, over the page | `openLightbox()` · `.dk-lb` |
-| `rail.line` | The line (1.67): the desk's goal and its notes in the order to do them, over Notes | `lineSec()` · `31-line.js` |
-| `rail.line.head` | "The line · N to go"; under it the goal (a click rewrites it) and "4 of 9 done" with its bar | `.dk-ln-head` |
-| `rail.line.row` | one queued note: its place or ✓, `#id` and words, then done / the panel that has it / next / queued and its done-when; Start next on the first free one; ↑ ↓ ✕ over its end under the pointer | `lineRow()` · `.dk-ln-row` |
+| `rail.gallery` | Gallery (1.79): what an agent made for the desk with an image or video model, newest tiles first, only once there is one; a tile or the head's button opens the viewer | `gallerySec()` · `.gal` · `ui/gallery.js` |
 
 The Documents list is a box of its own height (`min(360px, 45vh)`) and
 scrolls inside the rail, so a long day of sends never pushes Notes out of
@@ -60,18 +58,10 @@ reach.
 | `desk.back` | the one chip for the panels in the back, and its list, after the grid's tabs in the desk's head (1.49, 1.69) | `.dk-back` · `backChips()` in `desk.js` |
 | `desk.drawer` | the drawer over the bottom of the grid, open on one panel in the back; laid out always, seen only open | `.dk-drawer` · `backLayout()` |
 
-## Home
+## Today and the Library (2.0)
 
-| Name | What it is | Where |
-|---|---|---|
-| `home.head` | "Home" and the date | `.hm-head` · `draw()` in `home.js` |
-| `home.status` | the one line: what needs you, what is waiting, Claude, the window | `status()` |
-| `home.floor` | The floor (1.67): every panel on every desk by state, Focus in its head, On you first | `floor()` · `.hm-floor` |
-| `home.wait` | On you, inside the floor: the corner's own tabs and rows | `onyouBox()` |
-| `home.parked` | Parked: the shelf, each desk with its next step and Unpark | `parkedShelf()` |
-| `home.week` | This week, folded: the log by day and desk, and Send this week as a doc | `week()` · `yourDays()` |
-| `home.projects` | Projects: eight weeks a desk, Park it?, the shelf | `projects()` |
-| `home.claude` | Claude: what is left of the windows, what the panels are doing | `claude()` |
-| `home.snyvi` | snyvi: the version and updates | `draw()` |
-
-A hidden widget is `home.<name>` too; the foot says "N widgets hidden · Show".
+Home and its named widgets were retired in 2.0 (plan bc3cece875). Today
+(`ui/today.js`, part `ui/app/04b-today.js`) and the list of documents
+(`ui/library.js`, part `ui/app/04a-library.js`) are drawn on the kit
+(`ui/kit.js`) from one store each and carry no `data-part` names; the
+shell around them is Nav · Stage · Side (`ui/index.html`, `ui/app/02a-nav.js`).

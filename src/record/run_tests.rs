@@ -26,6 +26,7 @@ fn agent(pane: &'static str) -> Agent<'static> {
         by: "claude-code",
         pane,
         gone: false,
+        desk: "",
     }
 }
 
@@ -126,14 +127,14 @@ fn a_routine_is_proposed_off_switched_on_by_the_reader_and_run_only_when_due() {
     let row = &routine::table(&c, 1, T + 11).unwrap()[0];
     assert_eq!((row.next_at, row.due, row.valid), (T + 10 + 1800, 0, true));
     assert!(refused(routine::act(&c, &root, 1, &start, &a, T + 20)).contains("not due"));
-    assert!(routine::brief(&c, 1, T + 20)
+    assert!(routine::brief(&c, 1, "", T + 20)
         .unwrap()
         .unwrap()
         .contains("none due now"));
 
     // Its time comes: the brief says so, one panel takes it, another cannot.
     let due = T + 10 + 1800 + 5;
-    assert!(routine::brief(&c, 1, due)
+    assert!(routine::brief(&c, 1, "", due)
         .unwrap()
         .unwrap()
         .contains("DUE NOW: Tidy People (routines/tidy-people)"));
@@ -212,7 +213,7 @@ fn run_now_makes_one_due_paused_agents_start_none_and_an_agent_may_only_pause() 
     assert!(
         refused(routine::act(&c, &root, 1, &start, &a, late + 12)).contains("Paused by the owner")
     );
-    assert!(routine::brief(&c, 1, late + 12)
+    assert!(routine::brief(&c, 1, "", late + 12)
         .unwrap()
         .unwrap()
         .contains("paused, so none runs"));
@@ -283,14 +284,14 @@ fn a_message_with_no_draft_makes_its_routine_due_and_the_starting_set_is_written
         .all(|r| r.valid));
 
     // A brief carries a skill's one sentence and no more; reading it is counted.
-    let brief = routine::brief(&c, 1, T + 2).unwrap().unwrap();
+    let brief = routine::brief(&c, 1, "", T + 2).unwrap().unwrap();
     assert!(
         brief.contains("skills/reply · a message needs an answer"),
         "{brief}"
     );
     assert!(!brief.contains("ROUTINES"), "{brief}");
     routine::mine(&c, &root, 1, "skills/send", &Mine::Off, T + 3).unwrap();
-    assert!(!routine::brief(&c, 1, T + 4)
+    assert!(!routine::brief(&c, 1, "", T + 4)
         .unwrap()
         .unwrap()
         .contains("skills/send"));
@@ -319,7 +320,7 @@ fn a_message_with_no_draft_makes_its_routine_due_and_the_starting_set_is_written
         ..Default::default()
     };
     talk::paste(&c, &root, 1, &m, T + 20).unwrap();
-    assert!(routine::brief(&c, 1, T + 21)
+    assert!(routine::brief(&c, 1, "", T + 21)
         .unwrap()
         .unwrap()
         .contains("DUE NOW: Draft a reply"));
@@ -559,7 +560,8 @@ fn a_review_is_the_weeks_figures_and_the_agents_words_and_changes_nothing() {
 #[test]
 fn an_organization_out_of_view_is_off_until_it_is_opened_again_and_keeps_everything() {
     let (_d, root, c) = desk("run-leave");
-    assert!(review::card(&c, 1, "Ledger", &root).unwrap().is_none());
+    // 1.77: a named organization is on from the day it is made.
+    assert!(run::on(&c, 1).unwrap());
     run::open(&c, 1, T).unwrap();
     routine::starters(&c, &root, 1, "skill", T).unwrap();
     gap::report(
@@ -577,13 +579,16 @@ fn an_organization_out_of_view_is_off_until_it_is_opened_again_and_keeps_everyth
     assert_eq!(card.lines, ["Gap: What is the refund rule?"]);
     assert_eq!(review::holds(&root).0, 6);
 
-    run::leave(&c, 1, T + 10).unwrap();
+    // 1.77: an organization taken out of view (`org::remove`, once its
+    // desks are moved out) hands its agents nothing and has no card.
+    c.execute(
+        "UPDATE orgs SET removed_at = ?1 WHERE id = 1",
+        params![T + 10],
+    )
+    .unwrap();
     assert!(!run::on(&c, 1).unwrap());
-    let card = review::card(&c, 1, "Ledger", &root).unwrap().unwrap();
-    assert!(card.left);
+    assert!(review::card(&c, 1, "Ledger", &root).unwrap().is_none());
     assert_eq!(list(&c, 1).unwrap().len(), 6, "nothing is deleted");
-    run::open(&c, 1, T + 20).unwrap();
-    assert!(run::on(&c, 1).unwrap());
 }
 
 #[test]

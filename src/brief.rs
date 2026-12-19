@@ -65,10 +65,6 @@ pub struct Work<'a> {
     pub notes: &'a [DeskNote],
     pub threads: &'a [Thread],
     pub waiting: &'a [Turn],
-    /// Widget and box cards still waiting on the reader (1.46): a new
-    /// session proposes nothing twice, and does not call pending what the
-    /// reader has not answered.
-    pub cards: &'a [Suggestion],
     /// Threads shipped by a merge and not told, with when (`told::untold`).
     pub untold: &'a [(String, i64)],
     /// What the user said on Sunday they'd ship this week, on this desk,
@@ -90,24 +86,6 @@ pub struct Work<'a> {
     /// (`focus::Foci::line`): the second line, so "this" means something.
     /// Nothing at all when unset, and the brief is as it was.
     pub focus: Option<String>,
-    /// 1.59: the desk's page, in a line (`page_line`), when it has one;
-    /// nothing at all when it has none, so the brief is as it was.
-    pub page: Option<String>,
-}
-
-/// The brief's line for a desk's page: where it is and who sees it, and
-/// the one thing an agent does for it.
-pub fn page_line(p: &crate::page::Page) -> String {
-    let who = match (p.visibility.as_str(), p.is_up()) {
-        ("everyone", true) => "on the wall for everyone",
-        ("friends", true) => "up for the user's friends",
-        (_, true) => "up",
-        _ => "not up yet",
-    };
-    format!(
-        "This desk has a page, \"{}\" (snyvi.page/{}, {who}). When something ships, offer it once as a post; the user decides what goes on it.",
-        p.title, p.slug
-    )
 }
 
 /// How many threads the brief names, the most recently moved first.
@@ -203,9 +181,6 @@ pub fn brief_of(
         ));
     }
     // Who a document can be offered to. Names only; the reader presses Send.
-    if let Some(p) = &work.page {
-        lines.push(p.clone());
-    }
     if !friends.is_empty() {
         lines.push(format!(
             "The user's friends on snyvi, who can be offered a document or a line with offer (the user decides whether it goes): {}.",
@@ -256,12 +231,7 @@ pub fn brief_of(
                     ),
                     (false, _) => String::new(),
                 };
-                format!(
-                    "#{} {}{from}{due}{}",
-                    n.id,
-                    cut(&n.text, LINE_CHARS),
-                    held(n)
-                )
+                format!("#{} {}{from}{due}", n.id, cut(&n.text, LINE_CHARS))
             })
             .collect();
         let more = open.len().saturating_sub(OPEN_SHOWN);
@@ -284,31 +254,6 @@ pub fn brief_of(
             "This week the user said they'd ship: \"{}\" (due {}).",
             cut(text, LINE_CHARS),
             crate::due::label(*due, now)
-        ));
-    }
-    let cards: Vec<String> = work
-        .cards
-        .iter()
-        .filter(|s| s.settled_at == 0 && (s.kind == "widget" || s.kind == "box"))
-        .map(|s| {
-            // snyvi's own proposal (Out there, 1.48) is on no panel.
-            let whose = desk.panes.iter().find(|p| p.id == s.pane).map_or_else(
-                || {
-                    if s.pane.is_empty() && s.by == "snyvi" {
-                        "snyvi".to_string()
-                    } else {
-                        "a panel since closed".to_string()
-                    }
-                },
-                |p| format!("panel {}", p.slot),
-            );
-            format!("the {} {} (proposed by {whose})", s.kind, cut(&s.name, 40))
-        })
-        .collect();
-    if !cards.is_empty() {
-        lines.push(format!(
-            "Waiting on the user's On you list, unanswered: {}. Do not propose it again; read_desk's widgets say where it stands.",
-            cards.join("; ")
         ));
     }
     // Another panel's Claude is at work on these: a second one leaves them be.
@@ -425,7 +370,7 @@ fn routine_lines(
             ));
         }
         // 1.63: what woke it, which is also on its prompt: its hour and
-        // that time's words, the lines its watch or gate printed, a try's.
+        // that time's words, a try's.
         if !r.woke.is_empty() {
             s.push_str(&format!(" It woke on: {}.", cut(&r.woke, 120)));
         }
@@ -494,13 +439,12 @@ fn standing(r: &crate::routine::Routine, now: i64) -> String {
     s
 }
 
-/// A routine's when as the brief says it: its times, or its watch alone.
+/// A routine's when as the brief says it: its times.
 fn when_of(r: &crate::routine::Routine) -> String {
-    match (r.every.is_empty(), r.watch.is_empty()) {
-        (false, true) => r.every.clone(),
-        (false, false) => format!("{}, and when its watch prints a line", r.every),
-        (true, false) => "when its watch prints a line".into(),
-        (true, true) => "no time yet".into(),
+    if r.every.is_empty() {
+        "no time yet".into()
+    } else {
+        r.every.clone()
     }
 }
 
@@ -510,16 +454,6 @@ fn ago_words(s: i64) -> String {
         ..=5399 => format!("{} min", (s / 60).max(1)),
         5400..=172_799 => format!("{} h", (s + 1800) / 3600),
         _ => format!("{} d", s / 86_400),
-    }
-}
-
-/// How many checks the user holds on a line (1.58, `desk::checks`): the
-/// count, so the builder knows its work will be tried, and never the lines.
-fn held(n: &DeskNote) -> String {
-    match n.checks_held {
-        0 => String::new(),
-        1 => " (1 check held)".into(),
-        k => format!(" ({k} checks held)"),
     }
 }
 
@@ -539,7 +473,7 @@ fn loose_ends(open: &[&DeskNote]) -> Vec<String> {
             } else {
                 String::new()
             };
-            format!("#{} {}{}{said}", n.id, cut(&n.text, LINE_CHARS), held(n))
+            format!("#{} {}{said}", n.id, cut(&n.text, LINE_CHARS))
         })
         .collect();
     if !reopened.is_empty() {
@@ -891,8 +825,8 @@ pub struct Changes<'a> {
     pub answers: &'a [Turn],
     /// Threads moved by someone else, or merged, since (`thread::moved_since`).
     pub threads: &'a [Thread],
-    /// Panels, desks and widgets this pane suggested that the reader opened,
-    /// a box they said Not now to, and a widget of its that stopped.
+    /// Panels and desks this pane suggested that the reader opened, and
+    /// the ones snyvi could not open or another card replaced.
     pub opened: &'a [Suggestion],
 }
 
@@ -906,23 +840,6 @@ fn filed_news(c: &Changes) -> Vec<String> {
             s.note.clone()
         } else if s.kind == "desk" {
             format!("You opened a desk for {}, as suggested.", tilde(&s.folder))
-        } else if s.kind == "widget" && s.outcome == "dismissed" {
-            format!(
-                "You said not now to the widget {}: leave it, unless they ask for it.",
-                cut(&s.name, 40)
-            )
-        } else if s.kind == "widget" {
-            format!("You added the widget {}, as proposed.", cut(&s.name, 40))
-        } else if s.kind == "box" && s.outcome == "dismissed" {
-            format!(
-                "You said not now to the box {}: snyvi refuses it on this desk.",
-                cut(&s.name, 40)
-            )
-        } else if s.kind == "box" {
-            format!(
-                "You allowed the box {} on this desk: set_widget updates it from now on.",
-                cut(&s.name, 40)
-            )
         } else {
             format!(
                 "You opened the panel suggested, \"{}\" ({}).",
@@ -1340,32 +1257,6 @@ mod tests {
     /// A friend's line, kept, says whose it is: the agent reads someone
     /// else's words as theirs, not the user's.
     #[test]
-    fn a_desk_with_a_page_says_so_in_one_line_and_one_without_says_nothing() {
-        let mut p = crate::page::Page {
-            title: "Breeds of dogs".into(),
-            slug: "breeds-of-dogs".into(),
-            visibility: "everyone".into(),
-            ..Default::default()
-        };
-        assert!(page_line(&p).contains("not up yet"), "{}", page_line(&p));
-        p.up_at = 5;
-        let line = page_line(&p);
-        assert!(
-            line.contains("snyvi.page/breeds-of-dogs, on the wall for everyone"),
-            "{line}"
-        );
-        assert!(line.contains("offer it once as a post"), "{line}");
-        let d = desk(1, None);
-        let with = Work {
-            page: Some(line.clone()),
-            ..Work::default()
-        };
-        assert!(brief_of(&d, 1, &with, &[], &[], None, 0).contains(&line));
-        let without = brief_of(&d, 1, &Work::default(), &[], &[], None, 0);
-        assert!(!without.contains("This desk has a page"), "{without}");
-    }
-
-    #[test]
     fn a_friends_line_says_who_sent_it() {
         let mut theirs = note(93, "water the beans", false);
         theirs.sent_by = "Trapti".into();
@@ -1381,33 +1272,6 @@ mod tests {
         assert!(
             b.contains("(2): #3 wire the route; #93 water the beans (from Trapti)."),
             "{b}"
-        );
-    }
-
-    /// Checks the user holds on a line reach the brief as a count only
-    /// (1.58), on the open line and on a reopened one.
-    #[test]
-    fn a_line_with_held_checks_says_how_many_and_never_which() {
-        let mut held = note(195, "say where Download saved", false);
-        held.checks_held = 2;
-        let mut one = note(196, "open it from there", false);
-        one.checks_held = 1;
-        let b = brief(
-            &desk(3, None),
-            1,
-            &[held.clone(), one],
-            &[],
-            &[],
-            None,
-            1000,
-        );
-        assert!(b.contains("#195 say where Download saved (2 checks held); #196 open it from there (1 check held)."), "{b}");
-        held.stage = crate::desk::REOPENED.into();
-        held.reply = "✗ the path shows: only a tick showed".into();
-        let got = loose_ends(&[&held]);
-        assert!(
-            got[0].contains("#195 say where Download saved (2 checks held): \"✗ the path shows"),
-            "{got:?}"
         );
     }
 
@@ -1467,11 +1331,14 @@ mod tests {
     #[test]
     fn the_brief_names_the_desks_keys_and_a_new_one_is_news_at_the_prompt() {
         let key = |name: &str, at: i64| DeskKey {
-            desk_id: 1,
+            id: at,
             name: name.into(),
             provider: String::new(),
+            label: String::new(),
+            reach: "org".into(),
             created_at: at,
             used_at: 0,
+            account: String::new(),
         };
         let keys = [key("GH_TOKEN", 10), key("OPENROUTER_API_KEY", 150)];
         let b = brief(&desk(1, None), 1, &[], &keys, &[], None, 200);
@@ -1732,7 +1599,6 @@ mod tests {
             notes: &[],
             threads: &[t, shipped],
             waiting: &[w],
-            cards: &[],
             untold: &[("1.47 dates".into(), -3 * 86_400)],
             ship: None,
             routines: &[],
@@ -1740,7 +1606,6 @@ mod tests {
             nots: &[],
             grp: 0,
             focus: None,
-            page: None,
         };
         let b = brief_of(&d, 2, &work, &[], &[], None, 0);
         assert!(b.contains("Shipped, not told (1): \"1.47 dates\" (3 days ago). When the user says where it went out, move_thread told with url."), "{b}");
@@ -1802,7 +1667,6 @@ mod tests {
             notes: &notes,
             threads: &threads,
             waiting: &[],
-            cards: &[],
             untold: &[("murmur --watch".into(), -3600)],
             ship: None,
             routines: &[],
@@ -1810,7 +1674,6 @@ mod tests {
             nots: &[],
             grp: 0,
             focus: None,
-            page: None,
         };
         let b = brief_of(
             &d,
@@ -1905,8 +1768,7 @@ mod tests {
         );
         // 1.63: what woke it, beside its prompt.
         let woken = crate::routine::Routine {
-            woke: "tag 5304 ; tag 5311".into(),
-            watch: "omdbot watch".into(),
+            woke: "at its hour (13:00) · case".into(),
             every: String::new(),
             ..all[0].clone()
         };
@@ -1916,8 +1778,11 @@ mod tests {
             ..Work::default()
         };
         let said = brief_of(&d, 5, &w, &[], &[], None, now);
-        assert!(said.contains("(when its watch prints a line)"), "{said}");
-        assert!(said.contains("It woke on: tag 5304 ; tag 5311."), "{said}");
+        assert!(said.contains("(no time yet)"), "{said}");
+        assert!(
+            said.contains("It woke on: at its hour (13:00) · case."),
+            "{said}"
+        );
         let other = brief_of(&d, 1, &work, &[], &[], None, now);
         // 1.66: every routine, offers too, with where it stands, so an agent
         // updates the one there is instead of offering a second.

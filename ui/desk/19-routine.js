@@ -10,7 +10,7 @@
  * skill, or the reader's own words. `/` lists the project's and the
  * reader's commands and skills (src/routine/places.rs). Enter, or a pick
  * from the list, makes a draft and opens its sheet (21-routine-sheet.js),
- * where When, Only if and Wakes on are asked for, with room for them
+ * where When and Only if are asked for, with room for them
  * (28-routine-when.js): Try once now, then Start it. Nothing runs on its
  * own before Start.
  *
@@ -72,7 +72,7 @@ function routineSec(d) {
   const acts = `<button type="button" data-a="rt-new" data-tip="New routine" aria-label="New routine">${ico("plus")}</button>`;
   return sec("routines", "rail.routines", "Routines", {
     cls: "dk-notes dk-rts", part: "rail.routines.head", empty: !mine.length, acts,
-    tip: "Routines", sub: "Lines that come back: a /command or your own words, at its hours or when its watch wakes it. Try one once, then Start it, and snyvi runs it in a panel in the back.",
+    tip: "Routines", sub: "Lines that come back: a /command or your own words, at its hours. Try one once, then Start it, and snyvi runs it in a panel in the back.",
     count: running ? `● ${mine.length}` : mine.length || "", tone: running ? "accent" : "", countTip: running ? `${running} running` : "",
   }, (rows ? `<ul class="dk-list">${rows}</ul>` : "") + rtFieldHtml(esc, !!rows));
 }
@@ -289,19 +289,16 @@ const rtLong = s => s < 3600 ? `${Math.max(1, s / 60 | 0)} min` : s < 86400 ? `$
 /** When next, in the rail's words. */
 const rtNext = at => dueWord(at).w.replace(/^due /, "");
 
-/** An hour, as the row says it: `14:32`. */
+/** An hour, as the row says it: `14:32`. The 1.79 trim took this out with
+ *  watches, but a row's last run still says its hour: without it, every
+ *  routine that ran in the last 20 h threw and no panel opened. */
 const rtHour = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** The routine's cards on this desk's On you, not yet answered (U5). */
 const rtOnYou = r => r.pane && filedAt === r.desk_id ? filed.turns.filter(w => w.pane === r.pane && !w.answered_at).length : 0;
 
-/** Its when, as the row says it: its times, or its watch, or a question. */
-function rtWhen(r) {
-  const w = r.watch_live;
-  const watch = !r.watch ? "" : !w ? "a watch" : w.stopped ? `watch stopped${w.said ? `: ${w.said}` : ""}`
-    : w.watching ? `watching${w.heard_at ? ` · last heard ${rtHour(w.heard_at)}` : ""}` : `watch starting${w.said ? `: ${w.said}` : ""}`;
-  return [r.every, watch].filter(Boolean).join(" · ");
-}
+/** Its when, as the row says it: its times, or nothing for a question. */
+const rtWhen = r => r.every || "";
 
 /** A row's one line of state, the whole of it, and its tone: `warn` when
  *  it asks the reader to look, `accent` when something waits on them. */
@@ -313,7 +310,7 @@ function rtMetaTone(r) {
     if (r.running_since) return [`draft · trying${wait}`, mine ? "accent" : ""];
     return [rtWhen(r) ? `draft · ${rtWhen(r)} · Start it to run` : "draft · when? · Try it, or set a when to Start", ""];
   }
-  if (rtStarted.get(r.id) > Date.now()) return [r.due_at ? `started · it runs on its own from ${rtNext(r.due_at)}` : "started · it runs when its watch wakes it", ""];
+  if (rtStarted.get(r.id) > Date.now()) return [r.due_at ? `started · it runs on its own from ${rtNext(r.due_at)}` : "started · it runs at its next hour", ""];
   // A run's minutes are the ones it ran: a laptop asleep mid-run is said
   // apart, and does not use them up (#198, `server::routine_run::over`).
   if (r.running_since) return [`running ${Math.max(1, (now - r.running_since - (r.slept_s || 0)) / 60 | 0)} min${r.slept_s ? ` · slept ${rtLong(r.slept_s)}` : ""}${r.running !== "session" ? ` · ${r.running}` : ""}${wait}`, mine ? "accent" : ""];
@@ -321,10 +318,9 @@ function rtMetaTone(r) {
   if (r.file === "two") return ["two files hold it: rename one", "warn"];
   if (r.file === "changed") return ["changed since you allowed it", "warn"];
   if (r.paused_at) return [`paused · ${rtWhen(r)}`, ""];
-  // A run that could not reach its Claude, a watch that keeps stopping
-  // and a gate that fails are the reader's to look at (U4).
+  // A run that could not reach its Claude and a gate that fails are the
+  // reader's to look at (U4).
   if (/^didn't start/.test(r.last_state)) return ["didn't start: look at its panel", "warn"];
-  if (r.watch_live && r.watch_live.stopped) return [rtWhen(r), "warn"];
   // A clock's catch-up says how late it ran: only a clock start is late,
   // and an hour that never ran leaves the last run's word (#198). A quiet
   // run is its gate's no: said by its hour, as the grey line it is.

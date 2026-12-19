@@ -103,7 +103,8 @@ pub const GROUP_COLUMN: &str = "ALTER TABLE turns ADD COLUMN ask_group INTEGER N
 /// (`today`, `week`, `panel`, or nothing for until the reader turns it off)
 /// and what the card shows of it -- where, how often, the script -- as JSON;
 /// and a line the agent is told once (`take_opened`), when its widget
-/// stopped. Version 16 of `store::MIGRATIONS`, never in `SCHEMA`.
+/// stopped. Widgets went in 1.79; a panel's card keeps `lasts` (`back`)
+/// and the note. Version 16 of `store::MIGRATIONS`, never in `SCHEMA`.
 pub const SUGGEST_COLUMNS_1_30: [&str; 3] = [
     "ALTER TABLE desk_suggestions ADD COLUMN lasts TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE desk_suggestions ADD COLUMN detail TEXT NOT NULL DEFAULT ''",
@@ -369,8 +370,9 @@ pub struct Turn {
 pub struct Suggestion {
     pub id: i64,
     pub desk_id: i64,
-    /// `panel`, `desk`, `widget` (a widget file proposed) or `box` (a
-    /// panel's first `set_widget` on this desk).
+    /// `panel` or `desk`. `widget` (a widget file proposed) and `box` (a
+    /// panel's first `set_widget`) were kinds until 1.79: their rows stay,
+    /// and are read nowhere (`suggestions`, `take_opened`).
     pub kind: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
@@ -391,11 +393,11 @@ pub struct Suggestion {
     /// `opened` or `dismissed`, once settled.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub outcome: String,
-    /// A widget's or a box's: how long the agent suggests it lasts. A
-    /// panel's: `back`, to open it in the back (1.49).
+    /// A panel's: `back`, to open it in the back (1.49).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub lasts: String,
-    /// A widget's: where it runs, how often, its script (`SUGGEST_COLUMNS_1_30`).
+    /// A widget's, until 1.79: where it ran, how often, its script
+    /// (`SUGGEST_COLUMNS_1_30`).
     #[serde(skip_serializing_if = "serde_json::Value::is_null")]
     pub detail: serde_json::Value,
     /// What the agent is told of it next, when not that it was opened.
@@ -2224,10 +2226,13 @@ pub fn suggestion(conn: &Connection, desk_id: i64, id: i64) -> Result<Option<Sug
         .optional()?)
 }
 
-/// What is waiting on a desk, oldest first.
+/// What is waiting on a desk, oldest first. A widget's or a box's card
+/// still waiting from 1.78 is left out: widgets went in 1.79, and the row
+/// stays, as nothing is deleted.
 pub fn suggestions(conn: &Connection, desk_id: i64) -> Result<Vec<Suggestion>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {SUG_COLS} FROM desk_suggestions WHERE desk_id = ?1 AND settled_at = 0 ORDER BY id"
+        "SELECT {SUG_COLS} FROM desk_suggestions WHERE desk_id = ?1 AND settled_at = 0
+           AND kind NOT IN ('widget', 'box') ORDER BY id"
     ))?;
     let v = st
         .query_map(params![desk_id], row_to_suggestion)?
@@ -2245,10 +2250,9 @@ pub struct Suggest {
     pub why: String,
     pub by: String,
     pub pane: String,
-    /// A widget's or a box's: `today`, `week`, `panel`, or nothing. A
-    /// panel's: `back` to open it in the back (1.49), or nothing.
+    /// A panel's: `back` to open it in the back (1.49), or nothing.
     pub lasts: String,
-    /// A widget's: what its card shows, as JSON.
+    /// What its card shows besides, as JSON, or nothing.
     pub detail: String,
 }
 
@@ -2264,12 +2268,8 @@ pub enum Suggested {
 }
 
 pub fn suggest(conn: &mut Connection, desk_id: i64, s: &Suggest, now: i64) -> Result<Suggested> {
-    // A widget is a proposed widget file (`crate::server::api_widget`):
-    // its name, its command to show, and where its folder waits.
     let kind = match s.kind.as_str() {
         "desk" => "desk",
-        "widget" => "widget",
-        "box" => "box",
         _ => "panel",
     };
     let name = line(&s.name, NAME_CHARS);
@@ -2282,8 +2282,6 @@ pub fn suggest(conn: &mut Connection, desk_id: i64, s: &Suggest, now: i64) -> Re
     if why.is_empty()
         || (kind == "panel" && cmd.is_empty())
         || (kind == "desk" && folder.is_empty())
-        || (kind == "widget" && (name.is_empty() || folder.is_empty()))
-        || (kind == "box" && name.is_empty())
     {
         return Ok(Suggested::Empty);
     }
@@ -2304,32 +2302,12 @@ pub fn suggest(conn: &mut Connection, desk_id: i64, s: &Suggest, now: i64) -> Re
             return Ok(Suggested::HasDesk(d));
         }
     }
-    // A widget proposed again by name, its script fixed, takes the place of
-    // its card still waiting: one card per name on a desk, the newest. The
-    // old folder stays in `.proposed/`, where nothing runs. A panel is not
-    // told of a card it replaced itself; another panel's is told whose
-    // card stands now, so it does not propose a third.
-    if kind == "widget" {
-        let note =
-            format!(
-            "{} proposed the widget {name} again: its card replaced yours. Leave it to that card.",
-            if by.is_empty() { "Another panel" } else { by.as_str() }
-        );
-        tx.execute(
-            "UPDATE desk_suggestions SET settled_at = ?4, outcome = 'replaced',
-               told_at = CASE WHEN pane = ?3 THEN ?4 ELSE 0 END,
-               note = CASE WHEN pane = ?3 THEN note ELSE ?5 END
-             WHERE desk_id = ?1 AND kind = 'widget' AND name = ?2 AND settled_at = 0",
-            params![desk_id, name, s.pane, now, note],
-        )?;
-    }
-    // The cap is by kind: a stale card for a panel never blocks a box, and
-    // the other way round.
-    let widgetish = kind == "widget" || kind == "box";
+    // A widget's or a box's card left waiting by 1.78 takes no room: it is
+    // shown nowhere (`suggestions`).
     let waiting: i64 = tx.query_row(
         "SELECT COUNT(*) FROM desk_suggestions WHERE desk_id = ?1 AND settled_at = 0
-           AND (kind IN ('widget', 'box')) = ?2",
-        params![desk_id, widgetish],
+           AND kind NOT IN ('widget', 'box')",
+        params![desk_id],
         |r| r.get(0),
     )?;
     if waiting >= SUGGESTIONS_PER_DESK {
@@ -2346,55 +2324,16 @@ pub fn suggest(conn: &mut Connection, desk_id: i64, s: &Suggest, now: i64) -> Re
     Ok(Suggested::Card(Box::new(card)))
 }
 
-/// What a card keeps in `lasts`: a panel's side, or how long a widget lasts.
+/// What a card keeps in `lasts`: a panel's side.
 fn lasts_of(kind: &str, s: &str) -> &'static str {
     match kind {
         "panel" if s.trim() == "back" => "back",
-        "panel" | "desk" => "",
-        _ => lasts(s),
-    }
-}
-
-/// How long an agent may suggest a widget lasts; anything else is until
-/// the reader turns it off.
-pub fn lasts(s: &str) -> &'static str {
-    match s.trim() {
-        "today" => "today",
-        "week" => "week",
-        "panel" => "panel",
         _ => "",
     }
 }
 
-/// A box on this desk waiting on the reader already, by name.
-pub fn box_waiting(conn: &Connection, desk_id: i64, name: &str) -> Result<bool> {
-    Ok(conn
-        .query_row(
-            "SELECT 1 FROM desk_suggestions WHERE desk_id = ?1 AND kind = 'box' AND name = ?2 AND settled_at = 0",
-            params![desk_id, name],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
-}
-
-/// The widget file `name` an agent proposed and the reader added stopped:
-/// the agent that proposed it is told `note`, once, with its next prompt.
-/// `owner` is the desk the widget belongs to, whose card it was; 0 for a
-/// shared one, whichever desk proposed it.
-pub fn tell_widget(conn: &Connection, owner: i64, name: &str, note: &str) -> Result<bool> {
-    Ok(conn.execute(
-        "UPDATE desk_suggestions SET note = ?2, told_at = 0
-         WHERE id = (SELECT id FROM desk_suggestions WHERE kind = 'widget' AND name = ?1
-                     AND outcome = 'opened' AND (?3 = 0 OR desk_id = ?3)
-                     ORDER BY settled_at DESC LIMIT 1)",
-        params![name, note, owner],
-    )? > 0)
-}
-
-/// The reader opened it, or put it away with ✕ -- or, for a widget, snyvi
-/// could not add it (`stale`: its folder changed, or its name was taken
-/// meanwhile), which the agent is told with `note`. Settled once.
+/// The reader opened it, or put it away with ✕ -- or snyvi could not open
+/// it (`stale`), which the agent is told with `note`. Settled once.
 pub fn settle(
     conn: &Connection,
     desk_id: i64,
@@ -2440,12 +2379,11 @@ pub fn unsettle(conn: &Connection, desk_id: i64, id: i64) -> Result<bool> {
     )? > 0)
 }
 
-/// Suggestions this pane made that the reader has opened, said Not now to
-/// (a box or a widget), or that snyvi could not add or that another card
-/// replaced -- and it has not been told of; marked told. A word for a
-/// pane that has gone goes to whichever pane on the desk prompts next, as
-/// answers do (`take_untold`): a widget outlives the session that proposed
-/// it, and "Tell the agent" must reach someone.
+/// Suggestions this pane made that the reader has opened, or that snyvi
+/// could not open or that another card replaced -- and it has not been
+/// told of; marked told. A word for a pane that has gone goes to whichever
+/// pane on the desk prompts next, as answers do (`take_untold`). A widget's
+/// or a box's (1.78 and before) is told nothing: widgets went in 1.79.
 pub fn take_opened(
     conn: &Connection,
     desk_id: i64,
@@ -2455,8 +2393,8 @@ pub fn take_opened(
 ) -> Result<Vec<Suggestion>> {
     let mut st = conn.prepare(&format!(
         "SELECT {SUG_COLS} FROM desk_suggestions WHERE desk_id = ?1
-         AND (outcome = 'opened' OR (kind IN ('box', 'widget') AND outcome = 'dismissed')
-              OR (outcome IN ('stale', 'replaced') AND note != '')) AND told_at = 0
+         AND kind NOT IN ('widget', 'box')
+         AND (outcome = 'opened' OR (outcome IN ('stale', 'replaced') AND note != '')) AND told_at = 0
          ORDER BY settled_at, id"
     ))?;
     let v: Vec<Suggestion> = st
@@ -2471,21 +2409,6 @@ pub fn take_opened(
         up.execute(params![s.id, now])?;
     }
     Ok(v)
-}
-
-/// Whether a word for widget `name`'s card can reach anyone: its panel is
-/// `live`, or some panel on the desk is, to hear it in its stead.
-pub fn widget_heard(conn: &Connection, owner: i64, name: &str, live: &[String]) -> Result<bool> {
-    let pane: Option<String> = conn
-        .query_row(
-            "SELECT pane FROM desk_suggestions WHERE kind = 'widget' AND name = ?1
-               AND outcome = 'opened' AND (?2 = 0 OR desk_id = ?2)
-             ORDER BY settled_at DESC LIMIT 1",
-            params![name, owner],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(pane.is_some() && !live.is_empty())
 }
 
 mod at_stop;

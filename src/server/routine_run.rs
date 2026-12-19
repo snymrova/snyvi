@@ -31,14 +31,14 @@
 //!   `continue:` form starts fresh as `/<cmd> continue: …`; any other, and
 //!   the reader's own words, resume the run's own session with the answers
 //!   (`--resume`, spike S4, 26 Oct: the session went on with what it had).
-//! - **1.63: what wakes it.** A time's words and the lines its watch or
-//!   gate printed, in the reader's shape, are added to its prompt; nothing
-//!   else is (`Routine::prompt_with`). The gate is asked for a clock run at
-//!   a ticked time only (C2): an answer and an event never meet it. A run
+//! - **1.63: what wakes it.** A time's words are added to its prompt;
+//!   nothing else is (`Routine::prompt_with`). The gate is asked for a clock
+//!   run at a ticked time only (C2): an answer never meets it. (A watch's
+//!   lines woke a run too, 1.63-1.78.) A run
 //!   no hook has spoken from in 90 s did not start, and says so (R9).
 
 use super::*;
-use crate::routine::{self, events, times, Routine};
+use crate::routine::{self, times, Routine};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -57,24 +57,24 @@ const ASLEEP_AFTER_S: i64 = 30;
 /// start: a sign-in, a trust question, a crash. Not 60: a start with a few
 /// hundred skills is slow on a small box.
 const START_S: i64 = 90;
-/// An event run that could not start waits this long before trying again,
-/// so a limit or a sign-in is said once, not every tick.
-const EVENT_HOLD_S: i64 = 300;
 /// A five-hour reading older than this is not kept on a run (R12).
 const FRESH_S: i64 = 300;
+/// How long a finished run's session stays open before it is ended (memory
+/// audit 2026-12-13): a Claude session and its MCP servers held 670 MB at
+/// its prompt in the back for as long as the panel lasted -- seen 2.5 hours
+/// after a run that took 18 seconds. Long enough to glance at; answers do
+/// not need it, they start `claude --resume` anew (`Begin::Resume`).
+const END_AFTER_DONE: Duration = Duration::from_secs(120);
 
 /// The last time any hook spoke from each panel, in memory (R9), and
 /// whether one ever has since the daemon started: on a machine whose hook
 /// is not set up, no run is ended for its silence.
 static HEARD: LazyLock<Mutex<(bool, HashMap<String, i64>)>> =
     LazyLock::new(|| Mutex::new((false, HashMap::new())));
-/// Event runs held after a start that could not happen, until when.
-static EVENT_HOLD: LazyLock<Mutex<HashMap<i64, i64>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Routines a start is under way for: from its checks to its run written
-/// down, a gate's minute included. The clock, a watch's batch and Run now
-/// are separate looks, and two starts of one routine at once would each
+/// down, a gate's minute included. The clock, an answer and Run now are
+/// separate looks, and two starts of one routine at once would each
 /// pass `blocked` and the second would stop the first's panel.
 static STARTING: LazyLock<Mutex<std::collections::HashSet<i64>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
@@ -137,7 +137,6 @@ pub(crate) fn spawn(app: Arc<App>) {
             let slept = asleep(crate::store::now() - last);
             if slept > 0 {
                 let _ = app.store.clocked(|c, _| routine::slept(c, slept));
-                super::routine_watch::woke();
             }
             tick(&app).await;
             last = crate::store::now();
@@ -162,9 +161,8 @@ pub(crate) fn changed(app: &App, desk: i64) {
     emit(app, "desknotes", json!({ "desk": desk, "routines": true }));
 }
 
-/// A line in `daemon.log` with its time (1.66): a watch's start, exit,
-/// restart and stop, and a routine stuck or reworded. The watch that
-/// stopped silently (bug 0f204f3135) left nothing to read back.
+/// A line in `daemon.log` with its time (1.66): a routine stuck or
+/// reworded, said where it can be read back.
 pub(crate) fn log(what: &str) {
     let t = time::OffsetDateTime::now_utc().to_offset(crate::due::offset());
     eprintln!(
@@ -179,8 +177,7 @@ pub(crate) fn log(what: &str) {
 }
 
 /// A routine cannot run, and why (1.66): said once, loudly -- a row in
-/// Waiting (`onyou`), the rail redrawn, a log line. Its events stay
-/// waiting (`run_id 0`) and run on the reader's Allow.
+/// Waiting (`onyou`), the rail redrawn, a log line.
 pub(crate) fn stuck(app: &App, r: &Routine, why: &str) {
     let news = app
         .store
@@ -275,8 +272,8 @@ pub(crate) async fn file_now(app: &App, r: &Routine, root: &std::path::Path) -> 
     state
 }
 
-/// Raise one card on the reader's On you list about a routine: a watch that
-/// gave up, failed gates, a run that did not start.
+/// Raise one card on the reader's On you list about a routine: failed
+/// gates, a run that did not start.
 pub(crate) fn card(app: &App, r: &Routine, text: &str) {
     let ask = crate::thread::Ask {
         kind: "do".into(),
@@ -367,7 +364,7 @@ async fn blocked(app: &App, r: &Routine, desk: &crate::desk::Desk, why: &str) ->
     if draft && why != "try" && why != "answer" {
         return Some("a draft: Start it first".into());
     }
-    if desk.parked.is_some() && (why == "clock" || why == "event") {
+    if desk.parked.is_some() && why == "clock" {
         return Some("desk parked".into());
     }
     if !r.words() {
@@ -455,8 +452,8 @@ fn five_now(app: &App, desk: &crate::desk::Desk) -> Option<f64> {
         .five_hour_fresh(account, crate::store::now(), FRESH_S)
 }
 
-/// What woke a run, said once: `at its hour (13:00) · case`, or `tag 5304 ; tag 5311`.
-fn woke_words(why: &str, wake: &Wake, ids: &[String]) -> String {
+/// What woke a run, said once: `at its hour (13:00) · case`.
+fn woke_words(why: &str, wake: &Wake) -> String {
     let mut parts: Vec<String> = Vec::new();
     match why {
         "clock" if !wake.at.is_empty() => parts.push(format!("at its hour ({})", wake.at)),
@@ -465,9 +462,6 @@ fn woke_words(why: &str, wake: &Wake, ids: &[String]) -> String {
     }
     if !wake.words.is_empty() {
         parts.push(wake.words.clone());
-    }
-    if !ids.is_empty() {
-        parts.push(ids.join(" ; "));
     }
     parts.join(" · ")
 }
@@ -565,24 +559,12 @@ async fn start_with(
     };
     if let Some(no) = no {
         // 1.66: what only the reader can fix is said once, in Waiting.
-        if (why == "clock" || why == "event") && stuck_kind(&no) {
+        if why == "clock" && stuck_kind(&no) {
             stuck(app, &r, &no);
         }
         // Run now refused is said where it was clicked; an hour passed by
         // is kept on the row and in the history.
-        if why == "event" {
-            // Held, and said once: the lines wait, and the row does not say
-            // the same thing again every few minutes.
-            if let Ok(mut h) = EVENT_HOLD.lock() {
-                h.insert(id, crate::store::now() + EVENT_HOLD_S);
-            }
-            if no != "running" && r.last_state != format!("skipped: {no}") {
-                let _ = app
-                    .store
-                    .clocked(|c, now| routine::skipped(c, id, why, &no, now));
-                changed(app, r.desk_id);
-            }
-        } else if no != "running" && why != "you" && why != "try" {
+        if no != "running" && why != "you" && why != "try" {
             let _ = app
                 .store
                 .clocked(|c, now| routine::skipped(c, id, why, &no, now));
@@ -594,11 +576,8 @@ async fn start_with(
         }
         return Err(no);
     }
-    if let Ok(mut h) = EVENT_HOLD.lock() {
-        h.remove(&id);
-    }
     if why == "clock" && wake.gated && !r.gate.trim().is_empty() {
-        let woke = woke_words(why, &wake, &[]);
+        let woke = woke_words(why, &wake);
         if let Some(no) = gated(app, &r, &desk, &woke).await {
             return Err(no);
         }
@@ -606,25 +585,15 @@ async fn start_with(
     if why != "clock" {
         let _ = app.store.clocked(|c, _| routine::not_late(c, id));
     }
-    // What waits from its watch or gate rides a clock run after its words,
-    // and is an event run's reason; taken now, and not put back.
-    let ids = if why == "clock" || why == "event" {
-        app.store
-            .clocked(|c, _| events::take(c, id))
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let woke = woke_words(why, &wake, &ids);
+    let woke = woke_words(why, &wake);
     let _ = app.store.clocked(|c, _| routine::waking(c, id, &woke));
-    let begin = begin.unwrap_or_else(|| Begin::Prompt(r.prompt_with(&wake.words, &ids)));
+    let begin = begin.unwrap_or_else(|| Begin::Prompt(r.prompt_with(&wake.words)));
     let five = five_now(app, &desk);
     match start_now(app, &r, &desk, &begin).await {
         Ok(()) => {
             let what = begin.what();
             let _ = app.store.clocked(|c, now| {
                 let run = routine::began(c, id, why, &what, routine::SESSION, now)?;
-                events::bind(c, id, run)?;
                 routine::woke(c, run, &woke, five)
             });
             changed(app, r.desk_id);
@@ -740,7 +709,7 @@ async fn start_now(
     let settings = settings_file(&app.paths.data_dir, r, dirs::home_dir().as_deref())?;
     let mut env = super::api_desk::pane_env(app, &placed).await.env;
     env.push(("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE".into(), "85".into()));
-    // 1.66: its own state folder, as its watch and gate have it.
+    // 1.66: its own state folder, as its gate has it.
     let root = std::path::PathBuf::from(&desk.root);
     let rr = r.clone();
     let scripts = tokio::task::spawn_blocking(move || {
@@ -790,7 +759,7 @@ async fn process(
 /// What the hook said at a turn's end in a routine's panel: the session's
 /// run is over, with its last line. A turn that failed ends it too.
 pub(crate) fn heard(
-    app: &App,
+    app: &Arc<App>,
     pane: &str,
     stopped: Option<&str>,
     stop: Option<&super::turn_end::StopBody>,
@@ -823,6 +792,32 @@ pub(crate) fn heard(
         routine::five_after(c, r.id, five)
     });
     changed(app, r.desk_id);
+    end_soon(app, &r, app.panes.status(pane).pid);
+}
+
+/// After `END_AFTER_DONE`, stop the finished run's session -- the same
+/// process, if the reader has not taken the panel over (pressed Enter in it
+/// since the run began) and no run of the routine has started since. The
+/// panel keeps its text, as any process that ends does.
+fn end_soon(app: &Arc<App>, r: &Routine, pid: Option<u32>) {
+    let Some(pid) = pid else { return };
+    let (app, id, pane, since) = (app.clone(), r.id, r.pane.clone(), r.running_since);
+    tokio::spawn(async move {
+        tokio::time::sleep(END_AFTER_DONE).await;
+        let again = app.store.clocked(|c, _| routine::get(c, id)).ok().flatten();
+        if again.is_none_or(|r| !r.running.is_empty() || r.pane != pane) {
+            return;
+        }
+        if ends_now(&app.panes.status(&pane), pid, since) {
+            app.panes.get(&pane).stop();
+        }
+    });
+}
+
+/// Whether a finished run's session is still the run's to end: the process
+/// it ran as, and nobody has typed a line into it since the run began.
+fn ends_now(status: &crate::pane::Status, pid: u32, since: i64) -> bool {
+    status.running && status.pid == Some(pid) && status.entered_at <= since
 }
 
 /// The last line a reply said, without its Markdown marks.
@@ -975,11 +970,6 @@ async fn tick(app: &Arc<App>) {
         return;
     };
     let now = crate::store::now();
-    for r in &all {
-        if r.running_since == 0 && r.state() == "live" {
-            event_run(app, r, now);
-        }
-    }
     for r in all.into_iter().filter(|r| !r.pane.is_empty()) {
         if r.running_since != 0 {
             watch(app, &r, now);
@@ -1014,35 +1004,6 @@ async fn tick(app: &Arc<App>) {
             let _ = start_with(&app, r.id, "answer", Some(begin), Wake::default()).await;
         });
     }
-}
-
-/// A live, idle routine whose watch's lines have waited out their batch
-/// starts a run woken by them (1.63). Held a while after one that could
-/// not start, so it is said once.
-fn event_run(app: &Arc<App>, r: &Routine, now: i64) {
-    let held = EVENT_HOLD
-        .lock()
-        .map(|h| h.get(&r.id).is_some_and(|until| *until > now))
-        .unwrap_or(false);
-    if held {
-        return;
-    }
-    let ready = app
-        .store
-        .clocked(|c, now| events::ready(c, r.id, r.fast, now))
-        .unwrap_or(false);
-    if !ready || (!r.pane.is_empty() && app.panes.status(&r.pane).agent == "working") {
-        return;
-    }
-    // Held at once, so the next tick does not start it twice while this
-    // one is on its way; a start lets go of the hold.
-    if let Ok(mut h) = EVENT_HOLD.lock() {
-        h.insert(r.id, now + 30);
-    }
-    let (app, id) = (app.clone(), r.id);
-    tokio::spawn(async move {
-        let _ = start_with(&app, id, "event", None, Wake::default()).await;
-    });
 }
 
 /// A run under way: over its minutes, taken over, or gone?
@@ -1242,25 +1203,41 @@ mod tests {
             gated: true,
             at: "09:30".into(),
         };
-        assert_eq!(woke_words("clock", &w, &[]), "at its hour (09:30) · case");
-        assert_eq!(
-            woke_words(
-                "event",
-                &Wake::default(),
-                &["tag 5304".into(), "tag 5311".into()]
-            ),
-            "tag 5304 ; tag 5311"
-        );
+        assert_eq!(woke_words("clock", &w), "at its hour (09:30) · case");
+        assert_eq!(woke_words("you", &Wake::default()), "");
         let t = Wake {
             words: "tag 5304".into(),
             ..Wake::default()
         };
-        assert_eq!(woke_words("try", &t, &[]), "a try with words · tag 5304");
+        assert_eq!(woke_words("try", &t), "a try with words · tag 5304");
     }
 
     /// The clock and a watch's batch came due in one moment on the 1.63
     /// stage, and the second start stopped the first's panel: one start of
     /// a routine at a time.
+    #[test]
+    fn a_finished_runs_session_is_ended_unless_taken_over_or_replaced() {
+        let st = |running, pid, entered_at| crate::pane::Status {
+            running,
+            pid,
+            entered_at,
+            ..Default::default()
+        };
+        assert!(
+            ends_now(&st(true, Some(7), 100), 7, 100),
+            "the run's own, untouched"
+        );
+        assert!(
+            !ends_now(&st(true, Some(7), 101), 7, 100),
+            "the reader typed into it"
+        );
+        assert!(
+            !ends_now(&st(true, Some(8), 0), 7, 100),
+            "another process now"
+        );
+        assert!(!ends_now(&st(false, None, 0), 7, 100), "already gone");
+    }
+
     #[test]
     fn a_routine_starts_once_at_a_time() {
         let first = Starting::claim(-41).expect("free");

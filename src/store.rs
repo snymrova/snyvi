@@ -5,7 +5,7 @@ use crate::accounts;
 use crate::config::Paths;
 use crate::desk::{self, Desk, Opened, Origin, Placed};
 use crate::render::Kind;
-use crate::{peer, thread, widget};
+use crate::{layout, peer, thread};
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -542,19 +542,19 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (14, accounts::COLUMNS_1_30[2]),
     (15, thread::GROUP_COLUMN), // 1.30 too: the questions an agent asked as one card (#110)
     // 1.30: widgets on chosen desks, for a chosen while, and their card (#111).
-    (16, widget::PREFS_COLUMNS_1_30[0]),
-    (16, widget::PREFS_COLUMNS_1_30[1]),
-    (16, widget::PREFS_COLUMNS_1_30[2]),
+    (16, layout::PREFS_COLUMNS_1_30[0]),
+    (16, layout::PREFS_COLUMNS_1_30[1]),
+    (16, layout::PREFS_COLUMNS_1_30[2]),
     (16, thread::SUGGEST_COLUMNS_1_30[0]),
     (16, thread::SUGGEST_COLUMNS_1_30[1]),
     (16, thread::SUGGEST_COLUMNS_1_30[2]),
-    (17, widget::TITLE_COLUMN_1_31), // 1.31: a widget file's own title (#112)
-    // 1.32: a widget file, its prefs and its seats are a desk's or shared (`widget::OWNER_1_32`).
-    (18, widget::OWNER_1_32[0]),
-    (18, widget::OWNER_1_32[1]),
-    (18, widget::OWNER_1_32[2]),
-    (18, widget::OWNER_1_32[3]),
-    (18, widget::OWNER_1_32[4]),
+    (17, layout::TITLE_COLUMN_1_31), // 1.31: a widget file's own title (#112)
+    // 1.32: a widget file, its prefs and its seats are a desk's or shared (`layout::OWNER_1_32`).
+    (18, layout::OWNER_1_32[0]),
+    (18, layout::OWNER_1_32[1]),
+    (18, layout::OWNER_1_32[2]),
+    (18, layout::OWNER_1_32[3]),
+    (18, layout::OWNER_1_32[4]),
     // 1.33: the conversation a document came from (`NewDoc::session`).
     (19, "ALTER TABLE docs ADD COLUMN session TEXT NOT NULL DEFAULT ''"),
     (20, desk::HELD_COLUMN),
@@ -565,7 +565,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (23, thread::PR_STATE_1_43), // 1.43: where a thread's PR is, as GitHub says it
     (24, crate::links::COLUMN_1_43), // 1.43: a desk's links in the rail's foot
     (25, thread::AWAY_COLUMN_1_44), // 1.44: why an agent put an On you card away
-    (26, widget::PROPOSED_BY_1_46), // 1.46: which pane proposed a widget file
+    (26, layout::PROPOSED_BY_1_46), // 1.46: which pane proposed a widget file
     (27, desk::NAME_BY_COLUMNS_1_46), // 1.46.2: who named a pane, the reader or its agent (#176)
     (28, crate::due::COLUMNS_1_47), // 1.47: a date on a line, its card (`crate::due`)
     (28, crate::due::TURN_COLUMN_1_47),
@@ -587,22 +587,159 @@ const MIGRATIONS: &[(i64, &str)] = &[
     // slot), the groups, and the tab a document's panel was in
     (35, desk::groups::COLUMNS_1_57),
     (35, desk::groups::DOCS_COLUMN_1_57),
-    (36, desk::checks::COLUMNS_1_58), // 1.58: checks the reader holds on a note (H2.1)
-    (37, crate::page::COLUMNS_1_62), // 1.62: the page's main link, points and story
+    (36, COLUMNS_1_58), // 1.58: checks the reader held on a note (H2.1; gone in 1.79)
+    (37, COLUMNS_1_62), // 1.62: the page's main link, points and story (gone in 1.79)
     (38, crate::routine::TRIGGER_COLUMNS_1_63), // 1.63: a routine's times, gate, watch, events
     (39, crate::thread::ASKED_COLUMN_1_64), // 1.64: a question asked again folds into its card
     // 1.66: a routine's two hashes, its ask and try, copies folded into one
     // (`crate::routine`), after News (`crate::news`), which says each fold
     (40, crate::news::SCHEMA_1_66),
     (40, crate::routine::YOU_COLUMNS_1_66),
-    (41, desk::line::COLUMNS_1_67), // 1.67: a desk's goal, its queue, a note's claim
+    (41, COLUMNS_1_67), // 1.67: a desk's goal, its queue, a note's claim (the queue gone in 1.79)
     (42, peer::COLUMNS_1_67), // 1.67: a line's folder, a document asked to be reviewed
     (43, crate::record::SCHEMA_1_71), // 1.71: an organization's records, their access table and log
     (44, crate::record::SCHEMA_1_72), // 1.72: a record's facts and guesses, a proposal's facts
     (45, crate::record::SCHEMA_1_73), // 1.73: pause, gaps, a run's words, undo, a proposal changed
     (46, crate::record::SCHEMA_1_75), // 1.75: how far a reply may go through each service
     (47, crate::record::SCHEMA_1_76), // 1.76: routines' runs, skills used, learned rules
+    (48, crate::org::SCHEMA_1_77), // 1.77: organizations above desks, the org tables keyed by them
+    (49, crate::record::fields::SCHEMA_1_78), // 1.78: where a field's value came from; a proposal or a gap that is one field's
+    (50, crate::record::number::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
+    (51, crate::vault::SCHEMA_1_80), // 1.80: one key vault, granted to organizations
 ];
+
+/// Version 36 (1.58): checks the reader held on a note. The feature went in
+/// 1.79 (`desk/checks.rs`); the table stays, as every table does, so a
+/// database from any version still opens.
+pub const COLUMNS_1_58: &str = "
+CREATE TABLE note_checks (
+  id INTEGER PRIMARY KEY,
+  desk_id INTEGER NOT NULL REFERENCES desks(id) ON DELETE CASCADE,
+  note_id INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  suggested_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  removed_at INTEGER NOT NULL DEFAULT 0,
+  ok_at INTEGER NOT NULL DEFAULT 0,
+  fail_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX note_checks_note ON note_checks(desk_id, note_id, removed_at);
+";
+
+/// A desk's page, its moments, the agents' offers for it, the pages friends
+/// sent and what waited for the wall (1.59). The page and the wall went in
+/// 1.79; the tables stay, as every table does, so a database from any
+/// version still opens. Run at open beside the other schemas, not a migration.
+pub const PAGE_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS pages (
+  id INTEGER PRIMARY KEY,
+  desk_id INTEGER NOT NULL UNIQUE REFERENCES desks(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  lede TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT '',
+  tone TEXT NOT NULL DEFAULT 'software',
+  stage TEXT NOT NULL DEFAULT '',
+  looking_for TEXT NOT NULL DEFAULT '',
+  logo TEXT NOT NULL DEFAULT '',
+  cover TEXT NOT NULL DEFAULT '',
+  hero TEXT NOT NULL DEFAULT 'mark',
+  facts TEXT NOT NULL DEFAULT 'stage,kind,last,looking',
+  github TEXT NOT NULL DEFAULT '',
+  links TEXT NOT NULL DEFAULT '[]',
+  accent TEXT NOT NULL DEFAULT 'passion',
+  wash TEXT NOT NULL DEFAULT '',
+  count_shown INTEGER NOT NULL DEFAULT 1,
+  visibility TEXT NOT NULL DEFAULT 'off',
+  published_at INTEGER NOT NULL DEFAULT 0,
+  up_at INTEGER NOT NULL DEFAULT 0,
+  down_at INTEGER NOT NULL DEFAULT 0,
+  checked_at INTEGER NOT NULL DEFAULT 0,
+  provenance TEXT NOT NULL DEFAULT '{}',
+  hearts INTEGER NOT NULL DEFAULT 0,
+  heart_names TEXT NOT NULL DEFAULT '[]',
+  hearts_since INTEGER NOT NULL DEFAULT 0,
+  hearts_at INTEGER NOT NULL DEFAULT 0,
+  reports INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS moments (
+  id INTEGER PRIMARY KEY,
+  page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  about TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  body_md TEXT NOT NULL DEFAULT '',
+  files TEXT NOT NULL DEFAULT '[]',
+  doc_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  published_at INTEGER NOT NULL DEFAULT 0,
+  hidden_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS moments_of ON moments(page_id, hidden_at, published_at);
+CREATE TABLE IF NOT EXISTS pageoffers (
+  id INTEGER PRIMARY KEY,
+  desk_id INTEGER NOT NULL REFERENCES desks(id) ON DELETE CASCADE,
+  about TEXT NOT NULL,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  by TEXT NOT NULL DEFAULT '',
+  pane TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(desk_id, about)
+);
+CREATE TABLE IF NOT EXISTS pages_from (
+  id INTEGER PRIMARY KEY,
+  peer_id INTEGER NOT NULL REFERENCES peers(id),
+  slug TEXT NOT NULL,
+  page TEXT NOT NULL,
+  moment TEXT NOT NULL DEFAULT '',
+  arrived_at INTEGER NOT NULL,
+  removed_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS pages_from_at ON pages_from(removed_at, arrived_at);
+CREATE TABLE IF NOT EXISTS page_outbox (
+  id INTEGER PRIMARY KEY,
+  page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  what TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  tries INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  queued_at INTEGER NOT NULL,
+  sent_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS page_outbox_held ON page_outbox(sent_at, queued_at);
+"#;
+
+/// Version 37 (1.62): the page's main link, points and story, the wall's
+/// follows and reads, and the pages this reader followed (`wall_follows`).
+/// Gone with the page in 1.79; the columns stay unread.
+pub const COLUMNS_1_62: &str = "
+ALTER TABLE pages ADD COLUMN cta_label TEXT NOT NULL DEFAULT '';
+ALTER TABLE pages ADD COLUMN cta_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE pages ADD COLUMN points TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE pages ADD COLUMN story TEXT NOT NULL DEFAULT '';
+ALTER TABLE pages ADD COLUMN follows INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pages ADD COLUMN follower_names TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE pages ADD COLUMN reads INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS wall_follows (
+  slug TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0
+);
+";
+
+/// Version 41 (1.67): a desk's goal, and the line's queue, done-when and
+/// claims on a note. The line went in 1.79 (`desk/line.rs`); the goal stays
+/// (`desk::set_goal`), and the other columns stay unread.
+pub const COLUMNS_1_67: &str = "ALTER TABLE desks ADD COLUMN goal TEXT NOT NULL DEFAULT '';
+ALTER TABLE desk_notes ADD COLUMN ord INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE desk_notes ADD COLUMN done_when TEXT NOT NULL DEFAULT '';
+ALTER TABLE desk_notes ADD COLUMN claim_pane TEXT NOT NULL DEFAULT '';
+ALTER TABLE desk_notes ADD COLUMN claim_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE desk_notes ADD COLUMN tree TEXT NOT NULL DEFAULT '';";
 
 /// 1.23's column, named so the old-database tests can take it away again.
 pub const SAVED_PATH_COLUMN: &str = "ALTER TABLE docs ADD COLUMN saved_path TEXT";
@@ -695,15 +832,16 @@ impl Store {
         // Friends, and what is on its way to or from one (`crate::peer`).
         conn.execute_batch(peer::SCHEMA)?;
         // Threads, turns and suggested panels (`crate::thread`), the sidebars'
-        // widgets (`crate::widget`), Lately, and pipelines (`crate::pipeline`).
+        // layout and the galleries (`crate::layout`, with the widgets' tables
+        // kept), Lately, and pipelines (`crate::pipeline`).
         conn.execute_batch(thread::SCHEMA)?;
-        conn.execute_batch(widget::SCHEMA)?;
+        conn.execute_batch(layout::SCHEMA)?;
         conn.execute_batch(crate::lately::SCHEMA)?;
         conn.execute_batch(crate::pipeline::SCHEMA)?;
         // A desk's routines (1.50): their own tables, as threads have (`crate::routine`).
         conn.execute_batch(crate::routine::SCHEMA)?;
-        // A desk's page and its moments (1.59, `crate::page`).
-        conn.execute_batch(crate::page::SCHEMA)?;
+        // A desk's page and its moments (1.59; the page went in 1.79, its tables stay).
+        conn.execute_batch(PAGE_SCHEMA)?;
         migrate(&conn)?;
         // After the columns are there on every database, old or new.
         //
@@ -1769,12 +1907,21 @@ impl Store {
     // Every read of the library goes through `live_docs` and none of these
     // touch it, which is what "a desk is not a document" means in practice.
 
+    /// 1.80: each desk's keys are the vault's grants (`vault::fill`).
     pub fn desks(&self) -> Result<Vec<Desk>> {
-        desk::list(&self.conn.lock().unwrap())
+        let conn = self.conn.lock().unwrap();
+        let mut desks = desk::list(&conn)?;
+        crate::vault::fill(&conn, &mut desks)?;
+        Ok(desks)
     }
 
     pub fn desk(&self, id: i64) -> Result<Option<Desk>> {
-        desk::get(&self.conn.lock().unwrap(), id)
+        let conn = self.conn.lock().unwrap();
+        let Some(mut d) = desk::get(&conn, id)? else {
+            return Ok(None);
+        };
+        d.keys = crate::vault::for_desk(&conn, d.id)?;
+        Ok(Some(d))
     }
 
     /// What the panes on a desk have sent, newest first. The desk is named
@@ -1978,7 +2125,7 @@ impl Store {
     }
 
     /// Threads, turns and suggested panels (`crate::thread`), and the
-    /// sidebars' layout and widgets (`crate::widget`), with the clock: the SQL
+    /// sidebars' layout (`crate::layout`), and the rest, with the clock: the SQL
     /// is those files' and the lock is this one's, through one door rather
     /// than a wrapper for each of thirty.
     pub fn clocked<T>(&self, f: impl FnOnce(&mut Connection, i64) -> Result<T>) -> Result<T> {
@@ -2071,7 +2218,8 @@ impl Store {
         let held = Held::of(&conn)?;
         conn.execute_batch(
             "DELETE FROM docs_fts; DELETE FROM docs; DELETE FROM workflows; DELETE FROM projects;
-             DELETE FROM desk_keys; DELETE FROM claude_accounts;",
+             DELETE FROM desk_keys; DELETE FROM vault_keys; DELETE FROM vault_grants; DELETE FROM vault_desks;
+             DELETE FROM claude_accounts;",
         )?;
         // Desks are not documents, and a reset still takes them: what it
         // promises is a store as `open` makes it on a machine that has never
@@ -2080,6 +2228,7 @@ impl Store {
         desk::clear(&conn)?;
         peer::clear(&conn)?;
         crate::record::clear(&conn)?;
+        crate::org::clear(&conn)?;
         conn.execute_batch("VACUUM;")?;
         drop(conn);
         if let Ok(entries) = fs::read_dir(&self.docs_dir) {
@@ -2164,7 +2313,7 @@ fn row_to_doc(r: &rusqlite::Row) -> rusqlite::Result<Doc> {
 /// One thing a removal took that can still come back (`Store::removed`).
 #[derive(Debug, Serialize)]
 pub struct Removed {
-    /// "doc", "note", "panel" or "aside".
+    /// "doc", "note", "panel", "lately", or "aside" (a row kept from 1.78).
     pub kind: &'static str,
     pub id: String,
     /// What the row says: a document's title, a note's text, a panel's name.

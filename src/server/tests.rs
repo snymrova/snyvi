@@ -3,8 +3,8 @@
 use super::{
     desk_key, desk_refusal, dir_of, hello_allows, in_downloads, opens, parse_range, Span, Ui,
     ABOUT_JS, APP_CSS, APP_JS, BOOT_JS, BROWSE_JS, COPY_JS, CORNER_JS, DESK_JS, DIFF_JS, FIND_JS,
-    FRAME_JS, GAME_JS, HOME_JS, INDEX_HTML, KEYS_JS, LOOK_JS, MENU_JS, MMD_JS, NAV_JS, PALETTE_JS,
-    PATHS_JS, PEER_JS, TIP_JS, TOAST_JS,
+    FRAME_JS, GAME_JS, INDEX_HTML, KEYS_JS, LOOK_JS, MENU_JS, MMD_JS, NAV_JS, PALETTE_JS, PATHS_JS,
+    PEER_JS, TIP_JS, TOAST_JS,
 };
 use super::{
     new_app, router, App, Body, Paths, Router, StatusCode, Store, CAPABILITY_HEADER, NOT_THIS_HOST,
@@ -392,8 +392,7 @@ async fn every_route_answers_to_its_gate_and_to_this_host_only() {
         + routes_in("\nfn peer_routes(")
         + routes_in("\nfn setting_routes(")
         + routes_in("\nfn thread_routes(")
-        + routes_in("\nfn widget_routes(")
-        + routes_in("\nfn media_routes(")
+        + routes_in("\nfn sidebar_routes(")
         + routes_in("\nfn routine_routes(")
         + routes_in("\nfn receive_route(")
         + routes_in("\nfn group_routes(")
@@ -482,7 +481,6 @@ async fn answers_to_its_gate(
             ("authorization", bearer),
         ],
         Gate::Reader => vec![("host", host), (CAPABILITY_HEADER, cap)],
-        Gate::DeskOrToken => vec![("host", host), ("origin", origin)],
         Gate::Open => unreachable!(),
     };
     let (s, _) = ask(&router, method, path, body, &wrong).await;
@@ -518,11 +516,6 @@ async fn answers_to_its_gate(
             vec![("host", host), ("origin", origin), (CAPABILITY_HEADER, cap)],
         ],
         Gate::Mint => vec![vec![("host", host), (WINDOW_HEADER, window)]],
-        Gate::DeskOrToken => vec![
-            vec![("host", host), ("authorization", bearer)],
-            vec![("host", host), ("origin", origin), (CAPABILITY_HEADER, cap)],
-            vec![("host", host), (CAPABILITY_HEADER, cap)],
-        ],
         Gate::Open => unreachable!(),
     };
     for h in rights {
@@ -768,7 +761,6 @@ fn every_id_the_script_uses_unguarded_is_in_the_page() {
         ("copy.js", COPY_JS),
         ("corner.js", CORNER_JS),
         ("tip.js", TIP_JS),
-        ("home.js", HOME_JS),
         ("peer.js", PEER_JS),
         ("toast.js", TOAST_JS),
         ("diff.js", DIFF_JS),
@@ -1004,76 +996,6 @@ async fn an_oversize_send_is_refused_with_its_size_not_a_bare_413() {
     assert!(text.contains("larger than 32 MB"), "{text}");
 }
 
-/// An aside sent from a panel carries the desk and slot it came from, so a
-/// click on it goes there. A pane snyvi does not know -- closed, or made up --
-/// is no reason to refuse it: the token is the gate, the pane only the way back.
-#[tokio::test]
-async fn an_aside_from_a_panel_says_which_and_one_from_nowhere_is_still_taken() {
-    let pane = std::sync::Mutex::new(String::new());
-    let (_tmp, router, leaves) = gated_router_with("snyvi-aside-from", |store| {
-        let desk = store.create_desk("/tmp/ledger", Some("ledger")).unwrap();
-        for _ in 0..2 {
-            if let crate::desk::Opened::Pane(p) =
-                store.open_pane(desk.id, "/tmp/ledger", "", false).unwrap()
-            {
-                *pane.lock().unwrap() = p.id;
-            }
-        }
-    });
-    let pane = pane.into_inner().unwrap();
-    let send = |body: serde_json::Value| {
-        axum::http::Request::builder()
-            .method("POST")
-            .uri("/api/notes")
-            .header("host", &leaves.host)
-            .header("origin", &leaves.origin)
-            .header("authorization", &leaves.bearer)
-            .header("content-type", "application/json")
-            .body(Body::from(body.to_string()))
-            .unwrap()
-    };
-    let said = |resp: axum::response::Response| async move {
-        assert_eq!(resp.status(), StatusCode::CREATED);
-        let bytes = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
-        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["note"].clone()
-    };
-
-    let note = said(
-        router
-            .clone()
-            .oneshot(send(
-                serde_json::json!({ "text": "Four evenings, and it held.", "pane": pane }),
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(note["from"]["name"], "ledger");
-    assert_eq!(note["from"]["slot"], 2, "the second pane opened");
-
-    for pane in ["0123456789abcdef0123456789abcdef", "../not-an-id"] {
-        let note = said(
-            router
-                .clone()
-                .oneshot(send(
-                    serde_json::json!({ "text": "From nowhere.", "pane": pane }),
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        assert!(note["from"].is_null(), "{pane}: {note}");
-    }
-    let note = said(
-        router
-            .oneshot(send(serde_json::json!({ "text": "No pane at all." })))
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert!(note["from"].is_null());
-}
-
 /// A Ctrl-clicked folder opens in the folder reader, never the file manager:
 /// under the panel's desk when it is inside it, at its path there, or else as
 /// a root of its own. A folder that is not there is a 404.
@@ -1176,52 +1098,6 @@ async fn a_desk_opens_its_own_folder() {
     let words = why["error"].as_str().unwrap_or_default();
     assert!(words.contains("is not there any more"), "{why}");
     assert_eq!(ask(9999).await.unwrap().status(), StatusCode::NOT_FOUND);
-}
-
-/// Asides turned off in About: an agent's aside is refused with words it can
-/// read back, nothing is kept, and turning them on takes the next one.
-#[tokio::test]
-async fn an_aside_is_refused_while_asides_are_off() {
-    let (tmp, router, leaves) = gated_router("snyvi-asides-off");
-    let send = || {
-        axum::http::Request::builder()
-            .method("POST")
-            .uri("/api/notes")
-            .header("host", &leaves.host)
-            .header("origin", &leaves.origin)
-            .header("authorization", &leaves.bearer)
-            .header("content-type", "application/json")
-            .body(Body::from(r#"{"text":"Four evenings, and it held."}"#))
-            .unwrap()
-    };
-    let off = tmp.path.join("config").join("asides-off");
-    std::fs::write(&off, b"").unwrap();
-    let resp = router.clone().oneshot(send()).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
-    assert!(String::from_utf8_lossy(&bytes).contains("asides are off in About"));
-    async fn kept(router: Router, host: &str) -> usize {
-        let req = axum::http::Request::builder()
-            .uri("/api/notes")
-            .header("host", host)
-            .body(Body::empty())
-            .unwrap();
-        let resp = router.oneshot(req).await.unwrap();
-        let bytes = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
-        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["notes"]
-            .as_array()
-            .map_or(0, Vec::len)
-    }
-    assert_eq!(
-        kept(router.clone(), &leaves.host).await,
-        0,
-        "a refused aside is not kept"
-    );
-
-    std::fs::remove_file(&off).unwrap();
-    let resp = router.clone().oneshot(send()).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    assert_eq!(kept(router, &leaves.host).await, 1);
 }
 
 /// Home's Keep on…: a friend's waiting line goes on a desk in one click,
@@ -1716,15 +1592,15 @@ async fn a_layout_is_kept_normalized_and_reaches_the_next_page() {
         .header("origin", &leaves.origin)
         .header("content-type", "application/json")
         .body(Body::from(
-            r#"{"left":["widgets","inbox","nope"],"right":["notes","turn"],"hidden":["desks","turn"]}"#,
+            r#"{"left":["desks","widgets","inbox","nope"],"right":["notes","turn"],"hidden":["desks","turn"]}"#,
         ))
         .unwrap();
     let resp = router.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
     let kept: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(kept["left"][0], "widgets");
-    assert_eq!(kept["left"].as_array().unwrap().len(), 3);
+    // The widgets' slot went in 1.79: dropped, as any unknown id is.
+    assert_eq!(kept["left"], serde_json::json!(["desks", "inbox"]));
     // Your turn is the desk corner's since 1.32, not a section: dropped.
     assert_eq!(kept["right"][0], "panels");
     assert!(!kept["right"]
@@ -1745,7 +1621,7 @@ async fn a_layout_is_kept_normalized_and_reaches_the_next_page() {
         .unwrap();
     let page = String::from_utf8_lossy(&page);
     assert!(
-        page.contains(r#""layout":{"left":["widgets","#),
+        page.contains(r#""layout":{"left":["desks","inbox"]"#),
         "the first paint has the layout"
     );
 }
@@ -1993,17 +1869,18 @@ mod first_desk;
 mod friends;
 mod keys;
 mod pastes;
+mod peep;
 mod routes;
-mod widgets;
 use routes::{Gate, ROUTES};
 
-/// Lately keeps what came: an aside is a row there, listed newest first,
-/// and it is still there for the next daemon on the same database -- an
-/// update restarts the daemon, and asides used to go with it. A ✕ takes it
-/// out of the list and into Removed, whose restore brings it back.
+/// Lately keeps what came: a document sent is a row there, listed newest
+/// first, and it is still there for the next daemon on the same database --
+/// an update restarts the daemon. An aside kept by 1.78 or older stays a row
+/// too, removable and restorable like the rest. A ✕ takes a row out of the
+/// list and into Removed, whose restore brings it back.
 #[tokio::test]
-async fn an_aside_outlives_a_restart_and_a_removed_row_comes_back() {
-    let (tmp, _app, router, l) = gated_app_with("snyvi-lately", |_| {});
+async fn lately_outlives_a_restart_and_a_removed_row_comes_back() {
+    let (_tmp, app, router, l) = gated_app_with("snyvi-lately", |_| {});
     let call = |method: &str, path: &str, body: Option<serde_json::Value>, token: bool| {
         let mut req = axum::http::Request::builder()
             .method(method)
@@ -2023,47 +1900,62 @@ async fn an_aside_outlives_a_restart_and_a_removed_row_comes_back() {
         let bytes = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
         serde_json::from_slice(&bytes).unwrap_or_default()
     }
-    let said = json(
+    json(
         call(
             "POST",
-            "/api/notes",
-            Some(serde_json::json!({ "text": "It held.", "sender": "claude-code" })),
+            "/api/docs",
+            Some(serde_json::json!({
+                "content": "It held.", "title": "It held", "lang": "md",
+                "origin": "mcp", "sender": "claude-code",
+            })),
             true,
         )
         .await
         .unwrap(),
     )
     .await;
-    let id = said["note"]["id"].as_i64().unwrap();
     let lately = json(call("GET", "/api/lately", None, false).await.unwrap()).await;
-    assert_eq!(lately["rows"][0]["kind"], "aside");
+    assert_eq!(lately["rows"][0]["kind"], "doc");
     assert_eq!(lately["rows"][0]["who"], "claude-code");
     assert_eq!(lately["unseen"], true);
+    let id = lately["rows"][0]["id"].as_i64().unwrap();
     json(call("POST", "/api/lately/seen", None, false).await.unwrap()).await;
     let lately = json(call("GET", "/api/lately", None, false).await.unwrap()).await;
     assert_eq!(lately["unseen"], false);
     assert_eq!(lately["rows"][0]["seen"], true);
 
-    // The next daemon, on the same database.
-    let paths = Paths {
-        data_dir: tmp.path.join("data"),
-        config_dir: tmp.path.join("config"),
-        docs_dir: tmp.path.join("data").join("docs"),
-        db_path: tmp.path.join("data").join("snyvi.db"),
-        token_path: tmp.path.join("config").join("token"),
-    };
-    let store = Store::open(&paths).unwrap();
-    let kept = store.clocked(|c, _| Ok(crate::aside::list(c))).unwrap();
+    // The next daemon, on the same database, with an old aside beside it.
+    let store = Store::open(&app.paths).unwrap();
+    let kept = store
+        .clocked(|c, now| crate::lately::list(c, 0, now))
+        .unwrap();
     assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].text, "It held.");
+    assert_eq!(kept[0].text, "It held");
     assert!(kept[0].seen);
+    let old = store
+        .clocked(|c, now| {
+            crate::lately::add(
+                c,
+                &crate::lately::New {
+                    kind: "aside",
+                    text: "Four evenings.".into(),
+                    who: "claude-code".into(),
+                    from: None,
+                    doc: String::new(),
+                    data: serde_json::json!({}),
+                    lit: true,
+                },
+                now,
+            )
+        })
+        .unwrap();
     drop(store);
 
     json(
         call(
             "POST",
             "/api/lately/remove",
-            Some(serde_json::json!({ "ids": [id] })),
+            Some(serde_json::json!({ "ids": [id, old.id] })),
             false,
         )
         .await
@@ -2073,19 +1965,22 @@ async fn an_aside_outlives_a_restart_and_a_removed_row_comes_back() {
     let lately = json(call("GET", "/api/lately", None, false).await.unwrap()).await;
     assert!(lately["rows"].as_array().unwrap().is_empty());
     let removed = json(call("GET", "/api/removed", None, false).await.unwrap()).await;
-    let row = removed["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["kind"] == "aside")
-        .cloned()
-        .unwrap();
-    assert_eq!(row["restore"], "/api/lately/restore");
+    let row = |kind: &str| {
+        removed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["kind"] == kind)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(row("lately")["restore"], "/api/lately/restore");
+    assert_eq!(row("aside")["title"], "Four evenings.");
     json(
         call(
             "POST",
             "/api/lately/restore",
-            Some(serde_json::json!({ "ids": [id] })),
+            Some(serde_json::json!({ "ids": [id, old.id] })),
             false,
         )
         .await
@@ -2093,7 +1988,13 @@ async fn an_aside_outlives_a_restart_and_a_removed_row_comes_back() {
     )
     .await;
     let lately = json(call("GET", "/api/lately", None, false).await.unwrap()).await;
-    assert_eq!(lately["rows"][0]["id"], id);
+    let back: Vec<i64> = lately["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_i64())
+        .collect();
+    assert_eq!(back, [old.id, id]);
 }
 
 /// An ask raises a desktop notification only with no page in front, not
@@ -2114,4 +2015,61 @@ fn an_ask_reaches_the_desktop_only_when_no_page_is_in_front() {
         "a burst is one"
     );
     assert!(super::ask_notifies(false, false, 900, 1_000));
+}
+
+/// An agent's event stream is its presence and nothing more: a `doc` that a
+/// page's stream carries never goes down it (memory audit 2026-12-13). Eight
+/// sessions open used to mean every event serialized eight more times.
+#[tokio::test]
+async fn an_agents_stream_carries_no_events_a_pages_does() {
+    use tokio_stream::StreamExt as _;
+    let (_tmp, app, router, leaves) = gated_app_with("snyvi-agent-stream", |_| {});
+    let open = |path: &'static str| {
+        let router = router.clone();
+        let host = leaves.host.clone();
+        async move {
+            let req = axum::http::Request::builder()
+                .uri(path)
+                .header("host", host)
+                .body(Body::empty())
+                .unwrap();
+            router
+                .oneshot(req)
+                .await
+                .unwrap()
+                .into_body()
+                .into_data_stream()
+        }
+    };
+    let mut page = open("/api/events").await;
+    let mut agent = open("/api/events?agent=claude").await;
+    // Both begin with the updater's line.
+    for s in [&mut page, &mut agent] {
+        let first = s.next().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&first).contains("event: update"));
+    }
+    super::emit(&app, "doc", serde_json::json!({ "id": "x" }));
+    // The page heard the agent come in (`agents`) before the doc.
+    let mut heard = String::new();
+    while let Some(said) = next_within(&mut page).await {
+        heard += &said;
+        if heard.contains("event: doc") {
+            break;
+        }
+    }
+    assert!(heard.contains("event: doc"), "{heard}");
+    assert_eq!(
+        next_within(&mut agent).await,
+        None,
+        "nothing but keep-alives"
+    );
+}
+
+/// The next piece of an event stream, if one comes within 300 ms.
+async fn next_within(s: &mut axum::body::BodyDataStream) -> Option<String> {
+    use tokio_stream::StreamExt as _;
+    let n = tokio::time::timeout(std::time::Duration::from_millis(300), s.next()).await;
+    n.ok()
+        .flatten()
+        .map(|b| String::from_utf8_lossy(&b.unwrap()).into_owned())
 }

@@ -144,12 +144,12 @@ export async function leaveAndReturn() {
   const url = location.pathname;
   if (!await until(() => document.querySelector('.mmd[data-state="queued"]')))
     return { ok: false, why: "no diagram was ever queued, so nothing was interrupted" };
-  document.querySelector("[data-nav=inbox]").click();
+  document.querySelector("#side [data-nav=library]").click();
   await new Promise(r => setTimeout(r, 200));
   const leftBehind = document.querySelectorAll(".mmd").length;
-  const link = document.querySelector(`#doc a[href="${url}"], #tree a[href="${url}"]`);
+  const link = document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
   if (!link) return { ok: false, why: "no link back to the document" };
-  link.click();
+  link.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));   // 2.0: a list row opens on a double click
   await new Promise(r => setTimeout(r, 100));
   return { ok: leftBehind === 0, leftBehind,
     why: leftBehind ? `${leftBehind} diagrams survived the navigation away` : "" };
@@ -214,12 +214,12 @@ export async function revisitUsesCache() {
     return real.call(this, id, src, ...rest);
   };
   try {
-    document.querySelector("[data-nav=inbox]").click();
+    document.querySelector("#side [data-nav=library]").click();
     await new Promise(r => setTimeout(r, 200));
-    const link = document.querySelector(`#doc a[href="${url}"], #tree a[href="${url}"]`);
+    const link = document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
     if (!link) return { ok: false, why: "no link back to the document" };
     const t0 = performance.now();
-    link.click();
+    link.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));   // 2.0: a list row opens on a double click
     const back = await until(() => done() >= before);
     const ms = performance.now() - t0;
     if (!back) return { ok: false, why: `came back and only ${done()} of ${before} diagrams redrew` };
@@ -396,7 +396,7 @@ export async function floor() {
   };
 }
 
-/** The sidebar, on a library that has been used.
+/** The list of documents (the sidebar's tree until 2.0), on a library that has been used.
  *
  *  Every other number in this harness was taken against a two-document
  *  library, which is exactly why an unbounded tree went unnoticed until a
@@ -421,36 +421,37 @@ export async function sidebar() {
     }
     return false;
   };
-  // The Inbox is one list (#206): its rows are the newest documents, as
-  // many as fit and never more than its cap, whatever the library holds.
-  const tree = document.querySelector("#tree");
-  const rows = () => tree.querySelectorAll(".t-doc").length;
-  await until(() => rows() > 0);
-  const closed = rows();
-  const projects = new Set([...tree.querySelectorAll(".t-doc [data-only]")].map(x => x.dataset.only)).size;
+  // 2.0: the list of every document (ui/library.js) on the Stage. It asks
+  // for the newest 500 and draws only the rows in view, and six either side.
+  const list = document.querySelector("#doc");
+  const rows = () => list.querySelectorAll(".k-row[data-id]");
+  await until(() => rows().length > 0, 400);
+  const closed = rows().length;
+  const sel = list.querySelector(".lb-sel");
+  const projects = sel ? sel.options.length - 1 : 0;
 
-  // One project shown alone, the way a reader asks for it: its name on a
-  // row. Its documents are fetched whole, and the list still shows only
-  // what fits, with the way to the rest under it.
-  const name = tree.querySelector(".t-doc [data-only]");
-  const pid = name ? name.dataset.only : null;
-  let opened = null, offers = null, filled = false;
-  if (pid) {
-    name.click();
-    const only = () => [...tree.querySelectorAll(".t-doc [data-only]")];
-    filled = await until(() => only().length > 0 && only().every(x => x.dataset.only === pid) && !!document.querySelector("#inbox-row .ib-tok [data-only]"));
-    opened = rows();
-    offers = tree.querySelectorAll(".t-foot .t-all").length;
-    document.querySelector('#inbox-row [data-unsee="proj"]')?.click();
-    await until(() => !document.querySelector("#inbox-row .ib-tok [data-only]"));
+  // One project shown alone, the way a reader asks for it: picked in the
+  // list's project filter. The list still draws only what is in view.
+  const pick = sel && sel.options[1];
+  let opened = null, offers = 0, filled = false;
+  if (pick) {
+    const name = pick.textContent;
+    sel.value = pick.value;
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    const mine = () => [...rows()].every(r => (r.querySelector(".k-row-s")?.textContent || "").startsWith(name + " · "));
+    filled = await until(() => rows().length > 0 && mine());
+    opened = rows().length;
+    const back = list.querySelector(".lb-sel");
+    back.value = "0";
+    back.dispatchEvent(new Event("change", { bubbles: true }));
     await new Promise(r => setTimeout(r, 300));
   }
 
   // And then it should stop. Counted over a window with nothing happening in
-  // it: a settled tree does nothing at all here.
+  // it: a settled list does nothing at all here.
   let mutations = 0;
   const obs = new MutationObserver(recs => { mutations += recs.length; });
-  obs.observe(tree, { childList: true, subtree: true });
+  obs.observe(list, { childList: true, subtree: true });
   await new Promise(r => setTimeout(r, 700));
   obs.disconnect();
 
@@ -458,7 +459,7 @@ export async function sidebar() {
   return {
     closed, projects, opened, offers, filled, mutations,
     shell: Math.round(nav.transferSize || 0),
-    nodes: tree.querySelectorAll("*").length,
+    nodes: list.querySelectorAll("*").length,
   };
 }
 

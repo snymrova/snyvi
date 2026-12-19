@@ -112,7 +112,9 @@
   function toast(title, o = {}) {
     const at = "at" in o ? o.at : actedAt(), say = m => m.say(title, o, at);
     if (toastMod) return void say(toastMod);
-    (toastLoading ||= chunk("toast").then(m => (toastMod = m.init({
+    // The first says it once the chunk is in: a caller that moves the hand
+    // onto the toast's button awaits this.
+    return (toastLoading ||= chunk("toast").then(m => (toastMod = m.init({
       toastsEl: $("#toasts"), esc, glyph, mascotHead, quiet, sayErr, rectOf, UNDO_MS,
       tipGone: el => tipMod?.gone(el),
       rest: () => { clearTimeout(qbSettle); const w = queueBar.querySelector(".qb-who[data-feel]"); if (w) { delete w.dataset.feel; w.innerHTML = mascotHead("rest"); } },
@@ -171,21 +173,7 @@
     palMod.open(palDeps(lk));
   }
   const palDeps = ({ THEMES, slot, previewTheme, setTheme, loadThemes }) => ({ pal, input: $("#palette-input"), list: $("#palette-list"), state, capability, root, esc, rel, mascotHead, browsing, codePre,
-    openDialog, closeDialog, THEMES, slot, previewTheme, setTheme, loadThemes, toggleQuiet, checkUpdates, panel, showHome, showInbox, act, gotoLine, showDesk, showBrowse, showDoc, showConnect, showStart, showWelcome, showSidebars, openHelp, peerCtx, places: deskPlaces, openCorner: () => corner(m => m.open()), desk: () => desk,
-    voice: () => chunk("voice").then(m => m.sheet(voiceCtx)) });
-  /* Voice (1.70) is ui/voice.js, fetched on the first hold of ⌃⌥M or the
-   * first Voice… in the palette. It is handed the palette's own pick, so a
-   * spoken command runs as a picked one does. */
-  const voiceCtx = { capability, state, toast, sayErr, showDesk, v: boot.v, desk: () => desk,
-    pal: async () => { const [m, lk] = await Promise.all([palLoading ||= chunk("palette"), useLook()]); return (palMod = m).spoken(palDeps(lk)); } };
-  /* Voice that is on is made ready once the page is idle: its code, its
-   * audio path, its button in the foot. Not the microphone, which opens on
-   * the key and no sooner. The daemon is asked, not this window's own memory
-   * of it: a window that has never taken a take -- a new one, or one whose
-   * storage was cleared -- has voice as much as any, and showed no button.
-   * A window where voice is off fetches nothing more than the answer. */
-  if (capability) (window.requestIdleCallback || setTimeout)(() => fetch("/api/voice", { headers: { "x-snyvi-capability": capability } })
-    .then(r => r.ok && r.json()).then(st => st && st.on && chunk("voice").then(m => m.ready(voiceCtx)), () => {}), { timeout: 3000 });
+    openDialog, closeDialog, THEMES, slot, previewTheme, setTheme, loadThemes, toggleQuiet, checkUpdates, panel, showHome, showInbox, act, gotoLine, showDesk, showOrg, showBrowse, showDoc, showConnect, showStart, showWelcome, showSidebars, openHelp, peerCtx, places: deskPlaces, openCorner: () => corner(m => m.open()), desk: () => desk });
   const closePalette = () => { if (palMod) palMod.close(); };
   const browsing = () => state.view === "browse" && state.browseRoot;
   $("#btn-search").addEventListener("click", openPalette);
@@ -199,7 +187,7 @@
   const useLook = () => (lookLoading ||= chunk("look")
     .then(m => (look = m.init({ root, $, store, boot, toast, control, onDesk, desk: () => desk, mmd: () => mmd, sayTermSize })), e => { lookLoading = null; throw e; }));
   (window.requestIdleCallback || setTimeout)(() => useLook().catch(() => {}), { timeout: 1500 });
-  for (const ev of ["pointerenter", "focusin"]) $(".foot-set").addEventListener(ev, () => useLook().catch(() => {}));
+  for (const ev of ["pointerenter", "focusin"]) $(".side-foot").addEventListener(ev, () => useLook().catch(() => {}));
   /* Which controls mean something where the reader is, in one place: the
    * column paints from it and `w` and `z` ask it, so the two cannot
    * disagree. A control that does nothing here is dimmed, not hidden -- it
@@ -237,8 +225,8 @@
     paintControls();
   };
   // It is only seen while the column is open, so that is when it is painted.
-  $(".foot-set").addEventListener("pointerenter", paintControls);
-  $(".foot-set").addEventListener("focusin", paintControls);
+  $("#btn-settings").addEventListener("click", paintControls);
+
   /** A setting that is on or off says which, to the eye and to a reader. */
   const pressed = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); };
   function toggleWide() {
@@ -294,7 +282,7 @@
   addEventListener("snyvi:hover-focus", paintHover);
   addEventListener("storage", e => { if (e.key === HOVER) paintHover(); });
   // The focus zone changed (#241): the desks list and the Inbox follow.
-  addEventListener("snyvi-focus", () => { renderDesks(); if (state.view === "inbox") showInbox(false); });
+  addEventListener("snyvi-focus", () => { renderDesks(); listAgain(); });
   paintHover();
 
   /** The terminal's text size, after Aa on a desk: the panels' text is the
@@ -303,21 +291,25 @@
   // ---------- dialogs: focus goes in, stays in, and comes back ----------
   const appEl = $("#app"), help = $("#help"), aboutDlg = $("#about"), resetDlg = $("#reset");
   const dialogs = [pal, help, aboutDlg, resetDlg];
-  const anyDialogOpen = () => dialogs.some(d => !d.hidden);
+  /* 2.0: the shortcuts card, About and Reset are <dialog> Sheets, open by
+   * their own `open` and modal in the top layer (the browser keeps Tab in
+   * and the page out); the palette is still a box over the page. */
+  const isOpen = d => d.tagName === "DIALOG" ? d.open : !d.hidden;
+  const anyDialogOpen = () => dialogs.some(isOpen);
   const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
   let dialogOpener = null;
   /** Show a dialog. The page behind it goes inert, so Tab and a screen
    *  reader stay inside it, and whatever had focus gets it back on close. */
   function openDialog(el, focusEl) {
-    if (!el.hidden) { (focusEl || el).focus(); return; }
+    if (isOpen(el)) { (focusEl || el).focus(); return; }
     if (!anyDialogOpen()) dialogOpener = document.activeElement;
-    el.hidden = false;
-    appEl.inert = true;
+    if (el.tagName === "DIALOG") el.showModal();
+    else { el.hidden = false; appEl.inert = true; }
     (focusEl || el.querySelector(FOCUSABLE) || el.firstElementChild).focus();
   }
   function closeDialog(el) {
-    if (el.hidden) return;
-    el.hidden = true;
+    if (!isOpen(el)) return;
+    if (el.tagName === "DIALOG") el.close(); else el.hidden = true;
     if (anyDialogOpen()) return;
     appEl.inert = false;
     const back = dialogOpener; dialogOpener = null;
@@ -325,7 +317,7 @@
   }
   document.addEventListener("keydown", e => {
     if (e.key !== "Tab") return;
-    const box = dialogs.find(d => !d.hidden)?.firstElementChild;
+    const box = dialogs.find(d => d.tagName !== "DIALOG" && !d.hidden)?.firstElementChild;
     if (!box) return;
     const f = [...box.querySelectorAll(FOCUSABLE)].filter(x => x.offsetParent !== null);
     if (!f.length) { e.preventDefault(); return; }
@@ -334,12 +326,17 @@
       e.preventDefault(); (e.shiftKey ? last : first).focus();
     }
   }, true);
-  help.addEventListener("click", e => { if (e.target === help) closeDialog(help); });
+  // A Sheet's Escape (its `cancel`) and a click on its backdrop close it
+  // the one way, so the focus goes back to what opened it.
+  for (const d of [help, aboutDlg, resetDlg]) {
+    d.addEventListener("cancel", e => { e.preventDefault(); closeDialog(d); });
+    d.addEventListener("click", e => { if (e.target === d) closeDialog(d); });
+  }
   /* The card opens at once with its title and foot; its rows of keys ride
    * with the about chunk (ui/about.js) and are put in the first time. */
   /** The shortcuts card opens filled: about.js fills it and carries its
    *  look, so the first `?` waits the moment it takes to arrive. */
-  async function openHelp() { if (!help.querySelector(".hk")) await panel("help"); openDialog(help, help.firstElementChild); }
+  async function openHelp() { if (!help.querySelector(".hk")) await panel("help"); openDialog(help, help); }
   $("#btn-help").addEventListener("click", openHelp);
 
   // ---------- the rocket: a game, over the sidebar and nowhere else ----------
@@ -368,7 +365,7 @@
     let m;
     try { m = await panelMod(); }
     catch (e) { panelLoading = null; toast("Could not open that panel", { sub: e }); return; }
-    m.open(which, { $, openDialog, closeDialog, help, aboutDlg, resetDlg, plural, rel, capability, deskApi, sayErr, panel, showConnect, showStart, showWelcome });
+    return m.open(which, { $, openDialog, closeDialog, help, aboutDlg, resetDlg, plural, rel, capability, deskApi, sayErr, panel, showConnect, showStart, showWelcome });
   }
   // The shortcuts card's box, and its foot's buttons, are built and wired
   // by about.js (`fillHelp`), the first time it opens.
@@ -440,11 +437,6 @@
    * corner.js draws; opening it is looking, so the dot goes everywhere. */
   const openLately = b => corner(m => { m.lately(); useActs().then(a => a.pop(actsCtx, "lately", b)); });
   for (const b of document.querySelectorAll(".lt-btn")) b.addEventListener("click", () => openLately(b));
-  /* Music (#204) is the reader's, on every page, so the
-   * sidebar's, like Lately: in its head, and in the rail when it is folded.
-   * A chunk, fetched on the first press; never an agent's. */
-  const media = name => chunk(name).then(m => (m.init(actsCtx), m));
-  for (const b of document.querySelectorAll("[data-media]")) b.addEventListener("click", () => media(b.dataset.media).then(m => m.toggle(b)));
   if (LATELY_SHOWN && boot.lately_unseen) root.dataset.lately = "1";
   // A toolbar: the arrows walk it, Tab leaves it.
   railNav.addEventListener("keydown", e => {
@@ -499,7 +491,7 @@
   /* What the letters act on, handed to keys.js with each one. */
   const keyCtx = { state, browsing, docEl, showBrowse, order, siblings, showDoc, showCompare, togglePin, toggleSplit, togglePreview,
     openFind, deleteCurrent, openNext, showInbox, showHome, rawUrl, mmd: () => mmd,
-    noteBar: () => state.view === "home" && !!homeMod?.focusBar(),
+    noteBar: () => tdOn && !!tdMod.focusBar(), walk: () => tdOn && !!tdMod.walk(),
     wide: () => control("wide", toggleWide)(), wrap: () => control("wrap", toggleWrap)(),
     copyAll: () => copyAll($("#chrome .over:not([hidden]) #btn-copy-top")),
     rail: () => railNarrow.matches ? rail.classList.contains("empty") || toggleSheet("rail") : fold("rail"),
@@ -509,14 +501,6 @@
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
     if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.code === "KeyB" && !inField) { e.preventDefault(); keys(!keysOn); return; }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); pal.hidden ? openPalette() : closePalette(); return; }
-    // Voice: held, from anywhere, a panel included (its keys hand ⌃⌥M back).
-    // The take ends when any of the three keys comes up. Not AltGr, which
-    // Windows reports as Ctrl+Alt: AltGr M is a µ on its way, not a take.
-    if (e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyM" && capability && !e.getModifierState?.("AltGraph")) {
-      e.preventDefault();
-      if (!e.repeat) chunk("voice").then(m => m.hold(voiceCtx, new Promise(up => addEventListener("keyup", up, { once: true }))), () => {});
-      return;
-    }
     // Find, on the key every other app has it on (#156), letters awake or
     // not, and over the browser's own bar, which searched the sidebar and the
     // rail with the page. Not from a panel, where Ctrl+F, F3 and Ctrl+G are
@@ -536,6 +520,8 @@
       // Esc takes down whatever is over the page, one press for all of it;
       // only with nothing over it, and the hand in no field and no panel,
       // does it leave the page, the way its ✕ does.
+      // A Peep or a Walk first: one press, the one thing on top.
+      if (peepMod?.escape()) { e.preventDefault(); return; }
       const over = keysOn || anyDialogOpen() || !!root.dataset.sheet || !!root.dataset.pop || !findBar.hidden || !!docEl.querySelector(".mmd[data-full]") || !!document.querySelector("#ctx:not([hidden])");
       keys(false);
       if (mmd) mmd.escape();
@@ -573,7 +559,7 @@
     if (inField || e.metaKey || e.ctrlKey || e.altKey) return;
     // `?` answers asleep too: the help box is where a reader finds out the
     // letters sleep at all, so the key that opens it cannot be one of them.
-    if (e.key === "?") { e.preventDefault(); help.hidden ? openHelp() : closeDialog(help); return; }
+    if (e.key === "?") { e.preventDefault(); isOpen(help) ? closeDialog(help) : openHelp(); return; }
     if (!keysOn) { if (e.key.length === 1 || e.key === "Delete") useKeys().then(m => m.hint(), () => {}); return; }
     // The letters themselves are keys.js's, which ⌃B fetched before any of
     // them could act; one pressed in the milliseconds before it landed is dropped.

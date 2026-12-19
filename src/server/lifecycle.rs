@@ -204,25 +204,6 @@ pub(crate) fn waiting_named(app: &App, ids: &[String]) -> Vec<serde_json::Value>
 const RESTART_TICK: std::time::Duration = std::time::Duration::from_secs(5);
 const RESTART_IDLE_TICK: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// What the wall did not take yet (1.59, `crate::wall`): tried again at
-/// most once a minute, off this task, one flush at a time. One query when
-/// nothing waits.
-fn wall_tick(app: &Arc<App>) {
-    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::SeqCst};
-    static LAST: AtomicI64 = AtomicI64::new(0);
-    static RUNNING: AtomicBool = AtomicBool::new(false);
-    let now = crate::store::now();
-    if now - LAST.load(SeqCst) < 60 || RUNNING.swap(true, SeqCst) {
-        return;
-    }
-    LAST.store(now, SeqCst);
-    let a = app.clone();
-    tokio::task::spawn_blocking(move || {
-        super::api_wall::flush_held(&a);
-        RUNNING.store(false, SeqCst);
-    });
-}
-
 /// The dates on notes whose hour has come (`crate::due::ring`): a card each,
 /// on the clock this watcher already keeps. One query when nothing is due.
 fn ring_due(app: &Arc<App>) {
@@ -300,7 +281,6 @@ pub(crate) fn spawn_restart_watcher(app: Arc<App>) {
             // pending restart waits on; nothing else would say so.
             emit_update_if_changed(&app);
             ring_due(&app);
-            wall_tick(&app);
             let pending = *app.restart.lock().unwrap();
             match pending {
                 Some(p) => {
@@ -598,10 +578,10 @@ pub(crate) async fn health(State(app): S) -> Json<serde_json::Value> {
         // upgrade can tell it is running another one's and reload.
         "v": app.asset_v(),
         "languages": app.renderer.languages().len(),
-        // 1.71: whether this daemon was started with `SNYVI_ORG`, so the
-        // page offers the organization's records where its agents have the
-        // tools, by the one switch (ui/palette.js `orgHere`).
-        "org": crate::mcp::org_on(),
+        // 1.71 said here whether the daemon was started with `SNYVI_ORG`.
+        // 1.77: every desk is in an organization and the setting is gone;
+        // the field stays, true, for whatever still reads it.
+        "org": true,
         "uptime_s": app.started.elapsed().as_secs(),
         // When this process started, so a restart can be seen to have
         // happened even when the version did not change.

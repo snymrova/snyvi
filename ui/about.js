@@ -276,18 +276,17 @@ export function open(which, d) {
  * scripts that close every dialog on Esc -- and are built here the first
  * time either is asked for, since nothing else ever shows them. */
 const ABOUT = `
-<div class="help-box about-box" role="dialog" aria-modal="true" aria-labelledby="about-title" tabindex="-1">
-  <button class="icon help-close" id="about-close" data-tip="Close" data-key="esc" aria-label="Close"><svg class="g-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-  <h2 class="dlg-title" id="about-title">snyvi</h2>
+<header class="k-sheet-h"><h2 id="about-title">snyvi</h2><button type="button" class="icon" id="about-close" data-tip="Close" aria-label="Close" data-key="esc"><svg class="g-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+<div class="k-sheet-b dlg-b">
   <p id="about-say">All your passion projects, in one calm place.</p>
   <section id="about-upd" class="ab-upd" aria-label="Updates"></section>
   <div id="about-facts"></div>
 </div>
 `;
 const RESET = `
-<form class="help-box reset-box" role="dialog" aria-modal="true" aria-labelledby="reset-title" tabindex="-1">
-  <button class="icon help-close" id="reset-close" type="button" data-tip="Close" data-key="esc" aria-label="Close"><svg class="g-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-  <h2 class="dlg-title" id="reset-title">Reset snyvi</h2>
+<form class="dlg-f">
+  <header class="k-sheet-h"><h2 id="reset-title">Reset snyvi</h2><button type="button" class="icon" id="reset-close" data-tip="Close" aria-label="Close" data-key="esc"><svg class="g-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="k-sheet-b dlg-b">
   <p id="reset-say">Reading what there is…</p>
   <label id="reset-pinned-row" hidden><input type="checkbox" id="reset-pinned"> <span id="reset-pinned-say"></span></label>
   <label class="reset-ask">Type the number of documents to continue
@@ -295,6 +294,7 @@ const RESET = `
   </label>
   <p id="reset-err" class="reset-err" role="alert" hidden></p>
   <div class="reset-act"><button class="text" type="button" id="reset-cancel">Cancel</button><button class="btn btn-danger fill" type="submit" id="reset-go" disabled>Reset</button></div>
+  </div>
 </form>
 `;
 /** The keys as this machine names them, the words app.js's keyHint uses
@@ -313,68 +313,18 @@ const kb = (...ks) => ks.map(k => `<kbd>${KEY[k] || k}</kbd>`).join("");
  * came with them, and the connect page's with its markup below, by the same
  * argument: a style the page cannot need before the chunk is loaded is not
  * first paint's to carry. */
-const HELP = `
-<div class="help-col">
-  <section>
-    <h3>Everywhere</h3>
-    <div class="hk"><span>Letter keys on / off</span><span class="keys">${kb("ctrl", "B")}</span></div>
-    <div class="hk"><span>Search</span><span class="keys">${kb("mod", "K")}</span></div>
-    <div class="hk"><span>These shortcuts</span><span class="keys"><kbd>?</kbd></span></div>
-    <div class="hk"><span>Close</span><span class="keys"><kbd>Esc</kbd></span></div>
-  </section>
-  <section>
-    <h3>Move</h3>
-    <div class="hk"><span>Next / previous document</span><span class="keys"><kbd>j</kbd><i>/</i><kbd>k</kbd></span></div>
-    <div class="hk"><span>Older / newer version</span><span class="keys"><kbd>[</kbd><i>/</i><kbd>]</kbd></span></div>
-    <div class="hk"><span>The next document waiting</span><span class="keys"><kbd>n</kbd></span></div>
-    <div class="hk"><span>Home</span><span class="keys"><kbd>h</kbd></span></div>
-    <div class="hk"><span>Inbox</span><span class="keys"><kbd>i</kbd></span></div>
-    <div class="hk"><span>A note, on Home</span><span class="keys"><kbd>a</kbd></span></div>
-    <div class="hk"><span>Back / forward</span><span class="keys">${kb("alt", "←")}<i>/</i><kbd>→</kbd></span></div>
-    <div class="hk"><span>Go to a line</span><span class="keys">${kb("mod", "K")}<code>:120</code></span></div>
-  </section>
-  <section>
-    <h3>Read</h3>
-    <div class="hk"><span>Find in document</span><span class="keys">${kb("mod", "F")}<i>/</i><kbd>/</kbd></span></div>
-    <div class="hk"><span>Compare with previous version</span><span class="keys"><kbd>c</kbd></span></div>
-    <div class="hk"><span>Split / inline diff</span><span class="keys"><kbd>s</kbd></span></div>
-    <div class="hk"><span>Preview / source</span><span class="keys"><kbd>v</kbd></span></div>
-    <div class="hk"><span>Maximise width</span><span class="keys"><kbd>w</kbd></span></div>
-    <div class="hk"><span>Wrap long lines</span><span class="keys"><kbd>z</kbd></span></div>
-    <div class="hk"><span>Open source</span><span class="keys"><kbd>o</kbd></span></div>
-    <div class="hk"><span>Copy all</span><span class="keys"><kbd>y</kbd></span></div>
-    <div class="hk"><span>Download a picture, film or song</span><span class="keys"><kbd>d</kbd></span></div>
-  </section>
-</div>
-<div class="help-col" id="help-col-2">
-  <section>
-    <h3>Diagram</h3>
-    <div class="hk"><span>Fill the screen <em>a diagram, or an HTML page</em></span><span class="keys"><kbd>f</kbd></span></div>
-    <div class="hk"><span>Fit to window</span><span class="keys"><kbd>0</kbd></span></div>
-    <div class="hk"><span>Zoom</span><span class="keys">${kb("mod")}<i>+</i>scroll</span></div>
-    <div class="hk"><span>Pan</span><span class="keys">drag</span></div>
-  </section>
-  <section>
-    <h3>Layout</h3>
-    <div class="hk"><span>Contents</span><span class="keys"><kbd>t</kbd></span></div>
-    <div class="hk"><span>Sidebar</span><span class="keys"><kbd>\</kbd></span></div>
-  </section>
-  <section>
-    <h3>Keep</h3>
-    <div class="hk"><span>Pin <em>kept by prune</em></span><span class="keys"><kbd>p</kbd></span></div>
-    <div class="hk"><span>Remove</span><span class="keys"><kbd>Del</kbd></span></div>
-    <div class="hk"><span>Undo</span><span class="keys">${kb("mod", "Z")}</span></div>
-  </section>
-</div>
-`;
+/* 2.0: the rows are keys.js's KEYMAP, the table the letters themselves are
+ * answered from, drawn here in two columns of its groups. A key said in the
+ * table's tokens comes out as this machine names it. */
+const COLS = [["Everywhere", "Move", "Read"], ["Diagram", "Layout", "Keep"]];
+const GESTURE = new Set(["scroll", "drag"]);
+const keyTok = t => KEY[t] ? `<kbd>${KEY[t]}</kbd>` : t === "+" ? "<i>+</i>" : t[0] === ":" && t.length > 1 ? `<code>${t}</code>` : GESTURE.has(t) ? t : `<kbd>${t}</kbd>`;
+const keysOf = alts => alts.map(a => a.split(" ").map(keyTok).join("")).join("<i>/</i>");
+const helpRows = map => COLS.map((groups, n) => `<div class="help-col"${n ? ' id="help-col-2"' : ""}>${groups.map(g => `<section><h3>${g}</h3>${map.filter(r => r[0] === g).map(([, keys, say, note]) => `<div class="hk"><span>${say}${note ? ` <em>${note}</em>` : ""}</span><span class="keys">${keysOf(keys)}</span></div>`).join("")}</section>`).join("")}</div>`).join("");
 
 /** The shortcuts card's box: in index.html until 1.8, and built here now,
  *  since this is what fills it and opens it. */
-const HELP_BOX = `<div class="help-box" role="dialog" aria-modal="true" aria-labelledby="help-title" tabindex="-1">
-    <div class="help-head">
-      <h2 class="dlg-title" id="help-title">Keyboard shortcuts</h2>
-      <button class="icon help-close" id="help-close" data-tip="Close" data-key="esc" aria-label="Close"><svg class="g-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    </div>
+const HELP_BOX = `<header class="k-sheet-h"><h2 id="help-title">Keyboard shortcuts</h2><button type="button" class="icon" id="help-close" data-tip="Close" aria-label="Close" data-key="esc"><svg class="g-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
     <div class="help-body"></div>
     <div class="help-foot">
       <button class="text" id="btn-welcome">Welcome</button>
@@ -384,10 +334,11 @@ const HELP_BOX = `<div class="help-box" role="dialog" aria-modal="true" aria-lab
       <span class="help-gap"></span>
       <button class="text" id="btn-reset">Reset snyvi…</button>
     </div>
-  </div>`;
+  `;
 
-function fillHelp(d) {
+async function fillHelp(d) {
   const { help, closeDialog } = d;
+  const { KEYMAP } = await import(`/assets/keys.js${new URL(import.meta.url).search}`);
   if (help.querySelector(".hk")) return;
   if (!help.firstElementChild) {
     help.innerHTML = HELP_BOX;
@@ -399,7 +350,7 @@ function fillHelp(d) {
     on("#btn-start", () => { closeDialog(help); d.showStart(true, ""); });
     on("#btn-welcome", () => { closeDialog(help); d.showWelcome(true); });
   }
-  help.querySelector(".help-body").innerHTML = HELP;
+  help.querySelector(".help-body").innerHTML = helpRows(KEYMAP);
   // The native window adds its own rows (ui/frame.js) once these are in.
   help.dispatchEvent(new Event("snyvi:help"));
 }
@@ -595,6 +546,9 @@ pre.cmd code { background: none; padding: 0; font-size: inherit; }
 .upd-act .btn { padding: 4px 12px; border-radius: var(--r-sm); }
 .upd-notes { margin-left: auto; font-size: var(--fs-small); }
 /* A switch, beside the sentence it turns on and off, or with its own words. */
+.ab-lic > summary { cursor: pointer; color: var(--fg-2); }
+.ab-lic > summary:hover { color: var(--fg); }
+.ab-lic > pre { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); font-family: var(--mono); font-size: var(--fs-micro); line-height: 1.5; white-space: pre-wrap; }
 .ab-tog { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-ui); color: var(--fg-2); cursor: pointer; }
 .ab-sw { flex: none; position: relative; width: 26px; height: 16px; border-radius: var(--r-pill); background: var(--rule-2); transition: background var(--t); }
 .ab-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg-raise); box-shadow: var(--shadow); transition: transform var(--t); }
@@ -625,10 +579,8 @@ function fill(d) {
 function wire(d) {
   const { $, closeDialog, aboutDlg, resetDlg } = d;
   $("#about-close").addEventListener("click", () => closeDialog(aboutDlg));
-  aboutDlg.addEventListener("click", e => { if (e.target === aboutDlg) closeDialog(aboutDlg); });
   $("#reset-close").addEventListener("click", () => closeDialog(resetDlg));
   $("#reset-cancel").addEventListener("click", () => closeDialog(resetDlg));
-  resetDlg.addEventListener("click", e => { if (e.target === resetDlg) closeDialog(resetDlg); });
   $("#reset-n").addEventListener("input", () => resetArm(d));
   $("#reset-pinned").addEventListener("change", () => resetArm(d));
   resetDlg.firstElementChild.addEventListener("submit", e => submitReset(e, d));
@@ -643,7 +595,7 @@ async function openAbout(d) {
   const aboutFacts = $("#about-facts");
   closeDialog(help);
   aboutFacts.replaceChildren(); $("#about-upd").replaceChildren();
-  openDialog(aboutDlg, aboutDlg.firstElementChild);
+  openDialog(aboutDlg, aboutDlg);
   let a;
   try { a = await (await fetch("/api/about")).json(); } catch { noReach($("#about-say"), () => openAbout(d)); return; }
   $("#about-say").classList.remove("no-reach");
@@ -668,7 +620,6 @@ async function openAbout(d) {
   if (d.capability) {
     group("In panels");
     fact("Desk brief", switchRow(d, "/api/brief", "Desk brief", "A Claude starting in a panel is told about its desk", "Claude starts in a panel knowing nothing of its desk"));
-    fact("Asides", switchRow(d, "/api/asides", "Asides", "An agent may leave a line in the corner", "An agent's aside is refused; snyvi's own first lines still show"));
     fact("Claude Code mod", switchRow(d, "/api/claude-mod", "Claude Code mod in panels", "A panel's Claude shows its thread above the prompt, puts its questions on On you, and takes /note", "Panels start Claude Code without the snyvi mod (it needs Claude Code 2.1.287 or later); a panel started before picks this up at its next start"));
   }
   group("This snyvi");
@@ -689,7 +640,22 @@ async function openAbout(d) {
   fact("Binary", a.binary, "path");
   fact("Documents", a.data_dir, "path");
   fact("Settings", a.config_dir, "path");
+  // What snyvi is drawn with that is not its own, each with the notice its
+  // licence asks to travel with every copy: the build strips the comments
+  // that carried them, so the binary's one copy is here.
+  group("Made with");
+  for (const [name, lic, text] of MADE_WITH) {
+    const det = document.createElement("details"); det.className = "ab-lic";
+    const sum = document.createElement("summary"); sum.textContent = lic;
+    const pre = document.createElement("pre"); pre.textContent = text;
+    det.append(sum, pre);
+    fact(name, det);
+  }
 }
+/** The notices, word for word: ui/lit.LICENSE, ui/lucide.LICENSE,
+ *  ui/fonts/OFL.txt and ui/fonts/symbols-nerd.LICENSE. Change one there and
+ *  here together. */
+const MADE_WITH = [["lit-html 3.3.1", "BSD-3-Clause", "BSD 3-Clause License\n\nCopyright (c) 2017 Google LLC. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\n   contributors may be used to endorse or promote products derived from\n   this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."], ["Lucide icons", "ISC, parts from Feather (MIT)", "ISC License\n\nCopyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.\n\nPermission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted, provided that the above\ncopyright notice and this permission notice appear in all copies.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\nWITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\nMERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR\nANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\nWHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\nACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\nOR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n\n---\n\nThe MIT License (MIT) (for portions derived from Feather)\n\nCopyright (c) 2013-2026 Cole Bemis\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."], ["The fonts", "Inter, Literata, Source Serif 4, Atkinson Hyperlegible Next and JetBrains Mono: SIL Open Font License 1.1", "The five faces snyvi embeds are licensed under the SIL Open Font License,\nVersion 1.1, whose text follows the copyright lines below. The sixth,\nSymbols Nerd Font, is MIT and carries its own file beside this one.\n\nCopyright 2016 The Inter Project Authors (https://github.com/rsms/inter)\n    ui/fonts/inter.woff2, ui/fonts/inter-italic.woff2\n\nCopyright 2014 - 2023 Adobe (http://www.adobe.com/), with Reserved Font\nName 'Source'. All Rights Reserved. Source is a trademark of Adobe in the\nUnited States and/or other countries.\n    ui/fonts/source-serif.woff2, ui/fonts/source-serif-italic.woff2\n\nCopyright 2020 The JetBrains Mono Project Authors\n(https://github.com/JetBrains/JetBrainsMono)\n    ui/fonts/jetbrains-mono.woff2\n\nCopyright 2017 The Literata Project Authors\n(https://github.com/googlefonts/literata)\n    ui/fonts/literata.woff2, ui/fonts/literata-italic.woff2\n\nCopyright 2020-2024 The Atkinson Hyperlegible Next Project Authors\n(https://github.com/googlefonts/atkinson-hyperlegible-next)\n    ui/fonts/atkinson.woff2, ui/fonts/atkinson-italic.woff2\n\nEach is a latin cut of the release the URL above points to, and\nunmodified otherwise.\n\nhttps://openfontlicense.org\n\n\n-----------------------------------------------------------\nSIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n-----------------------------------------------------------\n\nPREAMBLE\nThe goals of the Open Font License (OFL) are to stimulate worldwide\ndevelopment of collaborative font projects, to support the font creation\nefforts of academic and linguistic communities, and to provide a free and\nopen framework in which fonts may be shared and improved in partnership\nwith others.\n\nThe OFL allows the licensed fonts to be used, studied, modified and\nredistributed freely as long as they are not sold by themselves. The\nfonts, including any derivative works, can be bundled, embedded,\nredistributed and/or sold with any software provided that any reserved\nnames are not used by derivative works. The fonts and derivatives,\nhowever, cannot be released under any other type of license. The\nrequirement for fonts to remain under this license does not apply\nto any document created using the fonts or their derivatives.\n\nDEFINITIONS\n\"Font Software\" refers to the set of files released by the Copyright\nHolder(s) under this license and clearly marked as such. This may\ninclude source files, build scripts and documentation.\n\n\"Reserved Font Name\" refers to any names specified as such after the\ncopyright statement(s).\n\n\"Original Version\" refers to the collection of Font Software components as\ndistributed by the Copyright Holder(s).\n\n\"Modified Version\" refers to any derivative made by adding to, deleting,\nor substituting -- in part or in whole -- any of the components of the\nOriginal Version, by changing formats or by porting the Font Software to a\nnew environment.\n\n\"Author\" refers to any designer, engineer, programmer, technical\nwriter or other person who contributed to the Font Software.\n\nPERMISSION & CONDITIONS\nPermission is hereby granted, free of charge, to any person obtaining\na copy of the Font Software, to use, study, copy, merge, embed, modify,\nredistribute, and sell modified and unmodified copies of the Font\nSoftware, subject to the following conditions:\n\n1) Neither the Font Software nor any of its individual components,\nin Original or Modified Versions, may be sold by itself.\n\n2) Original or Modified Versions of the Font Software may be bundled,\nredistributed and/or sold with any software, provided that each copy\ncontains the above copyright notice and this license. These can be\nincluded either as stand-alone text files, human-readable headers or\nin the appropriate machine-readable metadata fields within text or\nbinary files as long as those fields can be easily viewed by the user.\n\n3) No Modified Version of the Font Software may use the Reserved Font\nName(s) unless explicit written permission is granted by the corresponding\nCopyright Holder. This restriction only applies to the primary font name as\npresented to the users.\n\n4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font\nSoftware shall not be used to promote, endorse or advertise any\nModified Version, except to acknowledge the contribution(s) of the\nCopyright Holder(s) and the Author(s) or with their explicit written\npermission.\n\n5) The Font Software, modified or unmodified, in part or in whole,\nmust be distributed entirely under this license, and must not be\ndistributed under any other license. The requirement for fonts to\nremain under this license does not apply to any document created\nusing the Font Software.\n\nTERMINATION\nThis license becomes null and void if any of the above conditions are\nnot met.\n\nDISCLAIMER\nTHE FONT SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT\nOF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE\nCOPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,\nINCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL\nDAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING\nFROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM\nOTHER DEALINGS IN THE FONT SOFTWARE."], ["Symbols Nerd Font", "MIT", "The MIT License (MIT)\n\nCopyright (c) 2014 Ryan L McIntyre\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."]];
 
 /** The updates row: `1.7.1 is ready · applies tomorrow, when the desks
  *  are quiet`, with `Check now` beside it, and what a press finds -- the
@@ -717,9 +683,7 @@ function noReach(el, again) {
 /** One of the daemon's switches, the window's to change; a tab has no
  *  desks, and no row. The desk brief: whether a Claude starting in a desk's
  *  panel is handed where it is, the open notes, what was done and where the
- *  work was left, as context before its first reply. Asides: whether an
- *  agent's line in the corner is taken at all -- the one
- *  consent for every agent at once, beside each aside's own ✕. */
+ *  work was left, as context before its first reply. */
 function switchRow(d, path, name, onSay, offSay) {
   const box = document.createElement("div"); box.className = "ab-swrow";
   const say = document.createElement("span"); say.className = "upd-say";
@@ -1103,6 +1067,9 @@ function tourPlay(tb) {
  *  shows them at once. */
 let tourNext = null;
 function tourAhead(i) {
+  // The clip fetched for this step has done its work: let it go, or the
+  // last one stayed buffered for the page's life after the tour ended.
+  if (tourNext) { tourNext.removeAttribute("src"); tourNext.load(); tourNext = null; }
   if (i + 1 >= TOUR.length) return;
   for (const pic of TOUR[i + 1][1]) new Image().src = tourPic(pic, tourDark());
   if (tourCalm()) return;
@@ -1259,14 +1226,18 @@ async function makeNew(c, f, name) {
 export function another(made, { esc, tilde, first, mascot }) {
   const last = made.length - 1;
   // The first desk of all (1.70, plan 980648bb8b): one optional sentence
-  // before it opens, kept as the desk's goal, which is what the agent reads
-  // first. Still Welcome's page, so still no sidebar (`.w-first`), and no
+  // before it opens, kept as the desk's goal, which Home's card for it
+  // shows. Still Welcome's page, so still no sidebar (`.w-first`), and no
   // second project asked for before the first has begun.
   if (first) return `<div class="connect welcome w-first"><div class="w-mark">${mascot}</div><h1 class="w-done">✓ ${esc(made[0].name)} has a desk.</h1>` +
     `<p class="w-root">${esc(tilde(made[0].root))}</p>` +
     `<form class="w-goal" data-w-goal><label for="w-goal-in">What is it, in a sentence? <i>optional</i></label>` +
     `<input id="w-goal-in" maxlength="120" autocomplete="off" placeholder="A book about dog breeds, one chapter per breed">` +
-    `<div class="w-go"><span class="w-fine">Your agent reads this first. You can change it later.</span><button type="submit" class="w-btn">Open its desk →</button></div></form>` +
+    // 1.77 (frame new-d): the second question, after the one a person can
+    // always answer. Empty, the desk is in Personal, which takes a name later.
+    `<label for="w-org-in" style="margin-top:14px">Is it part of something bigger? <i>optional</i></label>` +
+    `<input id="w-org-in" maxlength="60" autocomplete="off" placeholder="A business, a club, a family of projects">` +
+    `<div class="w-go"><span class="w-fine">Home shows it on this desk's card. You can change it later.</span><button type="submit" class="w-btn">Open its desk →</button></div></form>` +
     `<p class="w-priv">No account. Nothing leaves this machine. Nothing is ever deleted.</p></div>`;
   return `<div class="connect welcome"><h1 class="w-done">✓ ${esc(made.map(d => d.name).join(", "))} ${made.length === 1 ? "has a desk" : "have desks"}.</h1>` +
     `<ul class="w-added">${made.map((d, i) => `<li><div><b>${esc(d.name)}</b><span>${esc(tilde(d.root))}</span></div><button type="button" class="${i === last ? "w-btn" : "text"}" data-w="w-open" data-i="${i}">Open desk →</button></li>`).reverse().join("")}</ul>` +
@@ -1275,7 +1246,7 @@ export function another(made, { esc, tilde, first, mascot }) {
 
 /** The first desk's one sentence, wired: Enter or the button keeps it as the
  *  desk's goal -- the reader's own line -- and opens the desk. A desk that
- *  could not keep it still opens, and its rail can take the goal later. */
+ *  could not keep it still opens, and `> goal` in search sets it later. */
 function firstGoal(c, id) {
   const f = c.docEl.querySelector("[data-w-goal]");
   if (!f) return;
@@ -1286,7 +1257,11 @@ function firstGoal(c, id) {
     e.preventDefault();
     const goal = f.querySelector("input").value.trim();
     f.querySelector("button").disabled = true;
-    if (goal) try { await c.deskApi(`/api/desks/${id}/line`, { goal }); } catch (err) { c.toast("Could not keep that sentence", { sub: err }); }
+    if (goal) try { await c.deskApi(`/api/desks/${id}/goal`, { goal }); } catch (err) { c.toast("Could not keep that sentence", { sub: err }); }
+    // The organization it is part of, made with this desk in it. It opens
+    // the desk all the same: the first loop happens there, not on Today.
+    const org = f.querySelector("#w-org-in").value.trim();
+    if (org) try { await c.deskApi("/api/orgs", { name: org, desks: [id] }); await c.loadDesks(); } catch (err) { c.toast("Could not make the organization", { sub: err }); }
     c.go(id);
   });
   f.querySelector("input").focus();
@@ -1306,31 +1281,30 @@ function firstGoal(c, id) {
  *  page is read makes the first one true. */
 const folded = () => document.documentElement.dataset.side === "0";
 const q = s => document.querySelector(s);
+// 2.0: the Nav's rows (ui/app/07-nav.js); folded, the rail's icons.
+const inboxRow = () => folded() ? q("#rail-inbox") : q('#nav-top [data-nav="inbox"]');
 const SHOW = {
-  // What has arrived is the page's to say, not the tree's: on a direct load
-  // the tree is not drawn yet, and nothing in it is not nothing arrived.
-  arrives: { at: () => startDocs && (folded() ? q('#rail-nav [data-pop="inbox"]') : q("#tree a[data-id]") || q("#tree")),
+  // What has arrived is the page's to say, not the Nav's: nothing counted
+  // there is not nothing arrived.
+  arrives: { at: () => startDocs && inboxRow(),
     none: `Nothing has arrived yet. <a href="/connect" data-nav="connect">Agents</a>` },
-  waiting: { at: () => q("#inbox-row .sec-n.accent") && (folded() ? q('#rail-nav [data-pop="inbox"]') : q("#inbox-row .sec-n.accent")), none: "Nothing is waiting right now." },
-  desks: { at: () => startCap && (folded() ? q('#rail-nav [data-pop="desks"]') : q("#desk-nav .sec-head")), none: "Desks live in the window: <code>snyvi app</code>." },
+  waiting: { at: () => q('#nav-top [data-nav="inbox"] .n') && (folded() ? q("#rail-inbox") : q('#nav-top [data-nav="inbox"] .n')), none: "Nothing is waiting right now." },
+  desks: { at: () => startCap && (folded() ? q('#rail-nav [data-pop="desks"]') : q("#desk-nav > :first-child")), none: "Desks live in the window: <code>snyvi app</code>." },
   notes: { at: () => q("#cn:not([hidden]) .oy-pill, .dk-head .oy-btn:not(.none), #onyou .oy-pill"), none: "Nothing on you right now. Ctrl Alt Y opens On you." },
-  keys: { at: () => q("#btn-help"), none: "" },
+  keys: { at: () => q("#btn-search"), none: "" },
 };
 let startCap = false, startDocs = false;
 const showLink = k => (SHOW[k].at() ? `<a href="#${k}" class="show-me" data-show="${k}">Show me</a>` : `<span class="show-none">${SHOW[k].none}</span>`);
 
 /** Light the thing a section is about, and nothing else: no navigation, no
- *  focus moved, nothing opened. The foot's ? is only on screen while its
- *  column is open, so the column is held open for as long as the light is. */
+ *  focus moved, nothing opened. */
 function showMe(a) {
   const k = a.dataset.show, el = SHOW[k] && SHOW[k].at();
   if (!el) { a.outerHTML = `<span class="show-none">${SHOW[k].none}</span>`; return; }
   el.scrollIntoView({ block: "nearest" });
-  const held = k === "keys" ? el : null;
-  held?.classList.add("said");
   el.classList.remove("wash", "show-lit"); void el.offsetWidth;
   el.classList.add("wash", "show-lit");
-  setTimeout(() => { el.classList.remove("wash", "show-lit"); held?.classList.remove("said"); }, 1500);
+  setTimeout(() => el.classList.remove("wash", "show-lit"), 1500);
 }
 
 /** The page, drawn into the document pane. `cap` says whether this window
@@ -1346,12 +1320,11 @@ export function start({ cap, docs }) {
       `<p>When an agent writes something worth reading, it sends it here and replies with a link, and by the time you read the reply the document is already open. It is filed under its project, the folder the agent was working in, and under its workflow, one per Claude Code session. There is nothing to import or save: what arrives stays until you remove it, and Undo brings it back. ${showLink("arrives")}</p>`,
       `${kb("mod", "K")} search everything · ${kb("j")} ${kb("k")} next / previous document · ${kb("mod", "F")} find in this one`) +
     sec("waiting", "What is waiting",
-      `<p>A document that arrives while you read never takes the page away. It waits: Recent in the sidebar lights up with how many, and lists them first until they are read, and a bar above what you are reading says what came (or a number on the inbox icon, when the sidebar is folded). ${kb("n")} opens the newest and takes it off, so the next ${kb("n")} is the one before it: one key, from the latest back. Opening one any other way counts as read too, and Mark all read clears the list without opening anything. Opened one from the bar in the middle of another? ‹ at the top left takes you back to it, where you were, and once more to the panels; hold it for the last ten places. ${showLink("waiting")}</p>`,
+      `<p>A document that arrives while you read never takes the page away. It waits: the Inbox in the sidebar counts it, and opens on what waits until it is read, and a bar above what you are reading says what came (or a number on the Inbox icon, when the sidebar is folded). ${kb("n")} opens the newest and takes it off, so the next ${kb("n")} is the one before it: one key, from the latest back. Opening one any other way counts as read too, and Mark all read clears the list without opening anything. Opened one from the bar in the middle of another? ‹ at the top left takes you back to it, where you were, and once more to the panels; hold it for the last ten places. ${showLink("waiting")}</p>`,
       `${kb("n")} the next one waiting · ${kb("alt", "←")} ${kb("alt", "→")} back / forward · ${kb("h")} home · ${kb("i")} the inbox · ${kb("Del")} remove, ${kb("mod", "Z")} put it back`) +
-    sec("notes", "Out of your head: notes, points and asides",
-      `<p>Three small things, each going one way. <em>Notes</em> are yours: a list kept with each desk (+ New note), ticked off as things get done. An agent in that desk's panels can read it and tick a line, and nothing more. <em>Points</em> go from you to a panel: select a passage in a document you read over a desk and press + Point for panel 2. They gather under the panel until Put it in panel 2 types them into its input, quoted. Nothing is sent until you press Enter there.</p>` +
-      `<ul class="dk-list start-sample" inert aria-hidden="true"><li class="dk-note dk-point"><span class="nm">From PLAN.md: the cache is per project, not per desk</span></li></ul><button type="button" class="dk-new dk-put start-sample" inert aria-hidden="true" tabindex="-1">Put it in panel 2</button>` +
-      `<p><em>Asides</em> come from an agent to you: a line about what it noticed, never a document and never counted as waiting. They rise in the corner, bottom right, as a card: open what it is about, or put it away with Later. ${showLink("notes")}</p>`,
+    sec("notes", "Out of your head: notes and points",
+      `<p>Two small things, each going one way. <em>Notes</em> are yours: a list kept with each desk (+ New note), ticked off as things get done. An agent in that desk's panels can read it and tick a line, and nothing more. <em>Points</em> go from you to a panel: select a passage in a document you read over a desk and press + Point for panel 2. They gather under the panel until Put it in panel 2 types them into its input, quoted. Nothing is sent until you press Enter there. ${showLink("notes")}</p>` +
+      `<ul class="dk-list start-sample" inert aria-hidden="true"><li class="dk-note dk-point"><span class="nm">From PLAN.md: the cache is per project, not per desk</span></li></ul><button type="button" class="dk-new dk-put start-sample" inert aria-hidden="true" tabindex="-1">Put it in panel 2</button>`,
       `Right-click anything for what it can do · ${kb("☰")} or ${kb("shift", "F10")} the same menu from the keyboard`) +
     sec("versions", "Versions",
       `<p>A document is never changed. When an agent revises its plan it sends it again, and you keep both: the newest waits for you, the older ones are one key away. ${kb("c")} shows what changed since the one before, in green and red, and ${kb("s")} turns that between side by side and inline. Every version of the same file, from any session, is listed under Versions in the contents.</p>` +
@@ -1404,17 +1377,17 @@ button.start-sample.dk-put { color: var(--accent); }
  * this file was loaded, so they came here to leave first paint. */
 const CSS_MOVED = `
 /* The dialogs, which this file fills and opens (1.8: out of first paint). */
-/* The overlay places the box 12vh down, so the cap leaves that and a little
-   below it: a box that outgrew the window would put its foot -- About,
-   Connect, Reset -- past the bottom edge, where no click can reach it. */
-.help-box { padding: 18px 22px 20px; position: relative; outline: none; max-height: 84vh; overflow-y: auto; }
-.help-close { position: absolute; top: 12px; right: 12px; }
-/* One dialog title, every dialog's (docs/DESIGN.md §8): About, Reset and the
-   shortcuts card, whose head holds it beside its ✕. */
-.dlg-title { margin: 0 0 4px; font-size: var(--fs-h3); font-weight: 600; letter-spacing: -.01em; color: var(--fg); }
-.help-box dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; font-size: var(--fs-body-s); }
-.help-box dt { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg-2); }
-.help-box dd { margin: 0; }
+/* 2.0: About, Reset and the shortcuts card are Sheets (ui/kit.js's
+   .k-sheet, app.css), like Settings: one head, a body that scrolls, the
+   browser's own top layer, focus trap and Escape. Only their width and the
+   room their prose wants are theirs. */
+#help { width: min(700px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 64px)); }
+#about { width: min(560px, calc(100vw - 32px)); }
+#reset { width: min(520px, calc(100vw - 32px)); }
+.dlg-f { display: contents; }
+.dlg-b { padding: var(--sp-6) var(--sp-7) var(--sp-7); }
+#about dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; font-size: var(--fs-body-s); }
+#about dd { margin: 0; }
 .help-foot { display: flex; align-items: center; gap: 4px; }
 .help-gap { flex: 1; }
 
@@ -1422,10 +1395,6 @@ const CSS_MOVED = `
    scrolls, and on a normal screen it never has to. Each row is the meta
    panel's own shape -- what it does, then the key, small and flat -- so
    there is no key column to line up; the keys sit on the right edge. */
-#help .help-box { width: min(700px, 92vw); padding: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-md); }
-.help-head { flex: none; display: flex; align-items: center; padding: 14px 14px 12px 24px; }
-.help-head .dlg-title { margin: 0; flex: 1; }
-#help .help-close { position: static; }
 #help .help-foot { flex: none; margin: 0; padding: 10px 14px 10px 16px; border-top: 1px solid var(--rule); background: var(--bg-side); }
 /* Updates (renderUpd): the dot on the mascot, the card over the sidebar's
    foot, the strip over the main area. None of them is in the flow. */
@@ -1465,21 +1434,19 @@ html[data-upd="waiting"] .brand-mark::after { animation: upd-breathe 1.6s ease-i
 #restart-strip { position: fixed; top: 0; left: 0; right: 0; z-index: 50; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px;
   background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border-bottom: 1px solid var(--rule); color: var(--fg); font-size: var(--fs-small); pointer-events: none; }
 #restart-strip[hidden] { display: none; }
-.about-box { width: min(560px, 92vw); }
-.about-box p { margin: 0 0 14px; font-size: var(--fs-body-s); color: var(--fg-2); }
-.about-box dl { grid-template-columns: 9.5em 1fr; gap: 7px 20px; }
-.about-box .ab-h { margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); font-size: var(--fs-micro); font-weight: 600; color: var(--fg-3); }
-.about-box dt { font-family: inherit; font-size: var(--fs-ui); color: var(--fg-3); }
-.about-box dd { min-width: 0; overflow-wrap: anywhere; }
-.about-box dd.path { font-family: var(--mono); font-size: var(--fs-small); }
-.about-box dd.pre { white-space: pre-line; }
-.about-box .muted { color: var(--fg-3); }
-.about-box a { color: var(--accent); text-decoration: none; }
-.about-box a:hover { text-decoration: underline; }
-.reset-box { width: min(520px, 92vw); margin: 0; }
-.reset-box p { margin: 0 0 12px; font-size: var(--fs-body-s); line-height: 1.5; }
-.reset-box label { display: block; font-size: var(--fs-body-s); margin: 0 0 12px; }
-.reset-box label[hidden] { display: none; }
+#about p { margin: 0 0 14px; font-size: var(--fs-body-s); color: var(--fg-2); }
+#about dl { grid-template-columns: 9.5em 1fr; gap: 7px 20px; }
+#about .ab-h { margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); font-size: var(--fs-micro); font-weight: 600; color: var(--fg-3); }
+#about dt { font-family: inherit; font-size: var(--fs-ui); color: var(--fg-3); }
+#about dd { min-width: 0; overflow-wrap: anywhere; }
+#about dd.path { font-family: var(--mono); font-size: var(--fs-small); }
+#about dd.pre { white-space: pre-line; }
+#about .muted { color: var(--fg-3); }
+#about a { color: var(--accent); text-decoration: none; }
+#about a:hover { text-decoration: underline; }
+#reset p { margin: 0 0 12px; font-size: var(--fs-body-s); line-height: 1.5; }
+#reset label { display: block; font-size: var(--fs-body-s); margin: 0 0 12px; }
+#reset label[hidden] { display: none; }
 .reset-ask input { display: block; width: 100%; margin-top: 6px; font: inherit; font-family: var(--mono); font-size: var(--fs-body-s); padding: 8px 10px; border: 1px solid var(--rule-2); border-radius: var(--r-sm); background: var(--bg); color: inherit; outline: none; }
 .reset-ask input:focus { border-color: var(--accent); }
 .reset-err { color: var(--danger); }

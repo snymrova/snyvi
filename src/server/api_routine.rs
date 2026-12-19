@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::due::every::every_times;
-use crate::routine::{self, events, places, times, waits, Added, Made, Routine};
+use crate::routine::{self, places, times, waits, Added, Made, Routine};
 
 type Q = Query<std::collections::HashMap<String, String>>;
 
@@ -30,46 +30,27 @@ fn row_json(r: &Routine, root: &std::path::Path) -> serde_json::Value {
     let file = routine::file_state(root, r);
     v["file"] = json!(file);
     v["state"] = json!(r.state());
-    // 1.63: its watch as it stands, for the row's line.
-    let live = (!r.watch.is_empty())
-        .then(|| super::routine_watch::live(r.id))
-        .flatten();
-    v["health"] = json!(routine_health(r, file, live.as_ref()));
+    v["health"] = json!(routine_health(r, file));
     v["next_at"] = json!(r.due_at);
-    if let Some(l) = &live {
-        v["heard_at"] = json!(l.heard_at);
-    }
-    if !r.watch.is_empty() {
-        v["watch_live"] = json!(live);
-    }
     v
 }
 
 /// A routine's health in one word (1.66), for its row's dot and the brief:
-/// `ok`; `late`, it ran badly or its watch is backing off and it will try
-/// again; `stopped`, it cannot run until the reader does something; and
-/// `paused`, `draft` or `offer` for the ones that are not meant to run.
-pub(crate) fn routine_health(
-    r: &Routine,
-    file: &str,
-    live: Option<&super::routine_watch::Live>,
-) -> &'static str {
+/// `ok`; `late`, it ran badly and will try again; `stopped`, it cannot run
+/// until the reader does something; and `paused`, `draft` or `offer` for
+/// the ones that are not meant to run.
+pub(crate) fn routine_health(r: &Routine, file: &str) -> &'static str {
     match r.state() {
         "offer" => return "offer",
         "draft" => return "draft",
         "paused" => return "paused",
         _ => {}
     }
-    if !r.stuck.is_empty()
-        || matches!(file, "changed" | "gone" | "two")
-        || live.is_some_and(|l| l.stopped)
-    {
+    if !r.stuck.is_empty() || matches!(file, "changed" | "gone" | "two") {
         return "stopped";
     }
     let bad = ["failed", "skipped", "gate failed", "limit", "stopped"];
-    if bad.iter().any(|b| r.last_state.starts_with(b))
-        || live.is_some_and(|l| !l.watching && !l.said.is_empty())
-    {
+    if bad.iter().any(|b| r.last_state.starts_with(b)) {
         return "late";
     }
     "ok"
@@ -354,20 +335,18 @@ async fn sheet_json(app: &Arc<App>, r: &Routine, desk: &crate::desk::Desk) -> se
         String::new()
     };
     let ready = ready(r, desk, text, state).await;
-    let (runs, when, waiting) = app
+    let (runs, when) = app
         .store
         .clocked(|c, _| {
             Ok((
                 routine::runs_of(c, r.id, 30)?,
                 times::lines(&times::times_of(c, r.id)?),
-                events::waiting(c, r.id)?,
             ))
         })
         .unwrap_or_default();
     let scripts = scripts_json(&root, r).await;
     json!({
         "times": when,
-        "waiting": waiting,
         "scripts": scripts,
         "models": routine::MODELS,
         "efforts": routine::EFFORTS,
@@ -638,8 +617,6 @@ pub(crate) struct SaveBody {
     /// 1.63: the When, whole. Absent keeps the times as they are.
     times: Option<Vec<TimeBody>>,
     gate: Option<String>,
-    watch: Option<String>,
-    shape: Option<String>,
     model: Option<String>,
     effort: Option<String>,
     slim: Option<bool>,
@@ -657,10 +634,10 @@ pub(crate) struct TimeBody {
     pub(crate) gated: Option<bool>,
 }
 
-/// The longest gate or watch line.
+/// The longest gate line.
 const LINE_MAX: usize = 400;
 
-/// A gate's or watch's line: one line, not too long.
+/// A gate's line: one line, not too long.
 fn command_ok(what: &str, line: &str) -> Result<String, String> {
     let line = line.trim();
     if line.chars().any(char::is_control) || line.chars().count() > LINE_MAX {
@@ -709,23 +686,13 @@ pub(crate) fn read_times(sent: &[TimeBody]) -> Result<Vec<times::Line>, String> 
     Ok(v)
 }
 
-/// A routine's gate, watch, shape, model and effort, each read.
+/// A routine's gate, model and effort, each read.
 pub(crate) fn triggers_ok(
     gate: &str,
-    watch: &str,
-    shape: &str,
     model: &str,
     effort: &str,
 ) -> Result<routine::Triggers, String> {
     let gate = command_ok("Only if", gate)?;
-    let watch = command_ok("Wakes on", watch)?;
-    let shape = shape.trim().to_string();
-    if !events::shape_ok(&shape) {
-        return Err(
-            "a shape is words and holes: tag <number>, id <number>, <word>, several joined by |"
-                .into(),
-        );
-    }
     let (model, effort) = (model.trim().to_lowercase(), effort.trim().to_lowercase());
     if !routine::MODELS.contains(&model.as_str()) || !routine::EFFORTS.contains(&effort.as_str()) {
         return Err(
@@ -734,8 +701,6 @@ pub(crate) fn triggers_ok(
     }
     Ok(routine::Triggers {
         gate,
-        watch,
-        shape,
         model,
         effort,
     })
@@ -783,8 +748,6 @@ pub(crate) async fn save_routine(
     let pick = |sent: &Option<String>, was: &str| sent.clone().unwrap_or_else(|| was.to_string());
     let t = match triggers_ok(
         &pick(&b.gate, &r.gate),
-        &pick(&b.watch, &r.watch),
-        &pick(&b.shape, &r.shape),
         &pick(&b.model, &r.model),
         &pick(&b.effort, &r.effort),
     ) {
@@ -826,8 +789,8 @@ pub(crate) async fn save_routine(
             }
         }
     };
-    // A live routine keeps a when (C3): saved with no time and no watch, it
-    // would never run, and Start refused it for that.
+    // A live routine keeps a when (C3): saved with no time, it would never
+    // run, and Start refused it for that.
     let kept_times = match &when {
         Some(t) => !t.is_empty(),
         None => app
@@ -836,10 +799,10 @@ pub(crate) async fn save_routine(
             .map(|t| !t.is_empty())
             .unwrap_or(true),
     };
-    if r.started_at != 0 && !kept_times && t.watch.is_empty() {
+    if r.started_at != 0 && !kept_times {
         return refused(
             StatusCode::BAD_REQUEST,
-            "a started routine needs a when: a time, or Wakes on -- or Pause it",
+            "a started routine needs a when: a time -- or Pause it",
         );
     }
     let s = routine::Save {
@@ -862,7 +825,6 @@ pub(crate) async fn save_routine(
             if r.started_at != 0 && !r.words() {
                 keep_allowed(&app.paths.data_dir, r.id, &text);
             }
-            super::routine_watch::forgive(r.id);
             super::routine_run::changed(&app, id);
             Json(json!({ "ok": true })).into_response()
         }
@@ -897,7 +859,7 @@ fn allow_now(app: &App, r: &Routine, root: &std::path::Path, start: bool) -> Res
             .clocked(|c, _| routine::has_when(c, r))
             .unwrap_or(false)
     {
-        return Err("give it a when first: a time, or Wakes on".into());
+        return Err("give it a when first: a time".into());
     }
     let done = app
         .store
@@ -909,7 +871,6 @@ fn allow_now(app: &App, r: &Routine, root: &std::path::Path, start: bool) -> Res
             }
         })
         .map_err(|e| format!("{e:#}"))?;
-    super::routine_watch::forgive(r.id);
     if done && !r.words() {
         keep_allowed(&app.paths.data_dir, r.id, &text);
         // 1.66: what it may run and its words, as the reader allowed them;
@@ -934,12 +895,10 @@ struct ActBody {
     words: String,
 }
 
-/// A try's words (B6) are held to what a run could be woken with: a line
-/// in the routine's shape, as its watch's would be, or the words of one of
-/// its times. None is always fine.
+/// A try's words (B6) are held to what a run could be woken with: the
+/// words of one of its times. None is always fine.
 fn try_words_ok(app: &App, r: &Routine, words: &str) -> bool {
     words.is_empty()
-        || events::ok(&r.shape, words)
         || app
             .store
             .clocked(|c, _| times::times_of(c, r.id))
@@ -978,7 +937,7 @@ pub(crate) async fn routine_act(
             if !try_words_ok(&app, &r, &words) {
                 return refused(
                     StatusCode::BAD_REQUEST,
-                    "not in its shape: a try's words are what its watch would print, or one of its times' words",
+                    "a try's words are one of its times' words",
                 );
             }
             let ran = if act == "run" {
@@ -1003,12 +962,7 @@ pub(crate) async fn routine_act(
             Err(why) => return refused(StatusCode::CONFLICT, why),
         },
         word => match routine::Act::of(word) {
-            Some(a) => {
-                if a == routine::Act::Resume || a == routine::Act::Restore {
-                    super::routine_watch::forgive(r.id);
-                }
-                app.store.clocked(|c, now| routine::act(c, r.id, a, now))
-            }
+            Some(a) => app.store.clocked(|c, now| routine::act(c, r.id, a, now)),
             None => return StatusCode::NOT_FOUND.into_response(),
         },
     };
@@ -1163,9 +1117,9 @@ mod save_tests {
     }
 
     #[test]
-    fn a_gate_or_watch_is_one_line() {
+    fn a_gate_is_one_line() {
         assert_eq!(command_ok("Only if", " gate.sh ").unwrap(), "gate.sh");
         assert!(command_ok("Only if", "a\nb").is_err());
-        assert!(command_ok("Wakes on", &"x".repeat(401)).is_err());
+        assert!(command_ok("Only if", &"x".repeat(401)).is_err());
     }
 }

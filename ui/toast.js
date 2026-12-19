@@ -197,7 +197,10 @@ function say(title, o, acted) {
     // is (#189): it went from under a reader reaching for it. Its time
     // starts again once the pointer leaves.
     el.addEventListener("pointerenter", () => { clearTimeout(mine.timer); el.classList.remove("out"); });
-    el.addEventListener("pointerleave", () => { if (said === mine) { clearTimeout(mine.timer); fade(1500); } });
+    el.addEventListener("pointerleave", () => { if (said === mine && !el.matches(":focus-within")) { clearTimeout(mine.timer); fade(1500); } });
+    // And while the hand is on its button: a removal by key puts it there.
+    el.addEventListener("focusin", () => { clearTimeout(mine.timer); el.classList.remove("out"); });
+    el.addEventListener("focusout", e => { if (said === mine && !el.contains(e.relatedTarget) && !el.matches(":hover")) { clearTimeout(mine.timer); fade(1500); } });
   }
   said = mine;
   return el;

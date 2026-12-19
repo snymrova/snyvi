@@ -2,15 +2,17 @@
  * one function scope (src/strip.rs `source`); SNYVI_UI_DIR serves the same join. */
   // ---------- navigation ----------
   document.addEventListener("click", e => {
-    const a = e.target.closest("a[data-id], a[data-browse], a[data-desk], [data-nav]");
+    const a = e.target.closest("a[data-id], a[data-browse], a[data-desk], a[data-org], [data-nav]");
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
     e.preventDefault();
     if (a.dataset.nav === "inbox") showInbox(true, a.getAttribute("href") === "/inbox?recent");
     else if (a.dataset.nav === "home") showHome(true);
+    else if (a.dataset.nav === "library") showLibrary(true);
     else if (a.dataset.nav === "connect") showConnect(true);
     else if (a.dataset.nav === "start") showStart(true, a.hash || "");
     else if (a.dataset.nav === "welcome") showWelcome(true);
     else if (a.dataset.nav === "desks") showDesk(null, true);
+    else if (a.dataset.org) showOrg(a.dataset.org, true, +a.dataset.oid || 0);
     else if (a.dataset.browse !== undefined) showBrowse(a.dataset.browse, a.dataset.path, true);
     else if (a.dataset.desk !== undefined) showDesk(+a.dataset.desk, true, +a.dataset.slot || 0, +a.dataset.grp || 0);
     else showDoc(a.dataset.id, true);
@@ -56,6 +58,7 @@
     if (b) return showBrowse(b[1], decodeURIComponent(b[2] || ""), true);
     if (u.pathname === "/") return showHome(true);
     if (u.pathname === "/inbox") return showInbox(true, u.search === "?recent");
+    if (u.pathname === "/library") return showLibrary(true);
     if (u.pathname === "/connect") return showConnect(true);
     if (u.pathname === "/sidebars") return showSidebars(true);
     // Show me → on the What's new page (#191): an id, never a selector; the
@@ -75,7 +78,8 @@
    * daemon told them it (`data-size`). */
   let dwell = 0, dwellOn = null;
   document.addEventListener("mouseover", e => {
-    const a = e.target.closest("a[data-id]");
+    // The list's rows too (ui/library.js), which open on a second click.
+    const a = e.target.closest("a[data-id], .k-row[data-id]:not(.lb-ghost)");
     if (a === dwellOn) return;
     clearTimeout(dwell);
     dwellOn = a;
@@ -135,6 +139,7 @@
     if (d) return showDoc(d[1], false, true, !!(history.state && history.state.over != null));
     const b = location.pathname.match(/^\/b\/([a-z0-9]+)(?:\/(.*))?$/);
     if (b) return showBrowse(b[1], decodeURIComponent(b[2] || ""), false, true);
+    if (location.pathname === "/library") return showLibrary(false);
     if (location.pathname === "/connect") return showConnect(false);
     if (location.pathname === "/sidebars") return showSidebars(false);
     if (location.pathname === "/start") return showStart(false);
@@ -144,6 +149,9 @@
     if (location.pathname === "/inbox") return showInbox(false, location.search === "?recent");
     const f = location.pathname.match(/^\/friend\/(\d+)$/);
     if (f) return showFriend(+f[1], false);
+    // A section of an organization (1.77): a place, like any other.
+    const o = location.pathname.match(/^\/org\/(\d+)$/);
+    if (o) return showOrg(new URLSearchParams(location.search).get("v"), false, +o[1]);
     showHome(false);
   });
 
@@ -221,7 +229,9 @@
         sessionStorage.setItem("snyvi.window", p.get("window") || "1");
         // Out of the address bar at once, and out of the history entry, so
         // Back never returns to a marked URL and no copied link carries it.
-        history.replaceState(history.state, "", location.pathname + location.hash);
+        // Only the mark: a friend's code (`?pair=`) is the page's to read.
+        p.delete("window");
+        history.replaceState(history.state, "", location.pathname + (p.size ? `?${p}` : "") + location.hash);
       }
       return sessionStorage.getItem("snyvi.window") || "";
     } catch { return ""; }

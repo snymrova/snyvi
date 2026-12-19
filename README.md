@@ -88,9 +88,7 @@ Pair once, with three words said over a call, and a document's menu gains
 **Send to…** It lands in your friend's sidebar under *From you* within a
 second, sealed to their key on the way; a relay holds the ciphertext for a
 week at most, reads none of it, and keeps it for a snyvi that is asleep. An agent can offer a document to a friend, and you press
-Send. Nothing else travels, but your desk's page when you put it on the
-wall: Home's *What people are building*, and `snyvi.page/<you>`
-([docs/WALL.md](docs/WALL.md)).
+Send. Nothing else travels.
 
 ## Room to focus
 
@@ -162,16 +160,14 @@ snyvi init codex           # also cursor, claude-desktop, gemini, windsurf, vsco
 
 ## Your sidebars
 
-Arrange both sidebars on `/sidebars`: drag, switch off, reset. Give a desk
-a small status box an agent keeps up to date, or one a script fills, or one
-snyvi runs for you on a timer, like the branch you're on and how far ahead
-it is. [Write a widget](docs/WIDGETS.md). A desk's gallery holds what an
-image or video model made for you, as it lands: click one to see it big,
-and pick one to tell the agent ([A gallery](docs/WIDGETS.md#a-gallery)).
+Arrange both sidebars on `/sidebars`: drag, switch off, reset. A desk's
+gallery holds what an image or video model made for you, as it lands, in
+its rail: click one to see it big, and pick one to tell the agent
+([The sidebars, and a desk's gallery](docs/GUIDE.md#the-sidebars-and-a-desks-gallery)).
+A figure you want kept in view is a number on your organization's
+dashboard.
 
 ```
-snyvi widget set backups --tone ok "Nightly backup **done**"
-snyvi widget new git && snyvi widget check git
 snyvi gallery add out/hero.png --caption "warm" --model flux --cost 0.04 --desk 3
 ```
 
@@ -194,7 +190,7 @@ document sent from anywhere else lands in the inbox, under its project.
 ## Private, and fast
 
 - One static binary, and a small window that opens it, listening on `127.0.0.1` only.
-- No account, no telemetry, and nothing leaves your machine unless you press: a document to a friend, sealed, or your desk's page to the wall, signed, and down again whenever you choose.
+- No account, no telemetry, and nothing leaves your machine unless you press: a document to a friend, sealed.
 - Up in 11 ms, and [every budget is checked](docs/GUIDE.md#measured-so-far) on every push.
 - Updates are signed, and checked before they're applied.
 
@@ -211,8 +207,7 @@ Yes, and open source under the MIT licence. There is no paid tier.
 
 No. snyvi listens only on `127.0.0.1`, has no account and sends no
 telemetry. The one request it makes to the outside on its own is the daily
-update check, and `snyvi update off` turns that off. Music fetches a
-station's stream only while you play it.
+update check, and `snyvi update off` turns that off.
 </details>
 
 <details>

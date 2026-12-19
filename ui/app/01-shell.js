@@ -7,8 +7,8 @@
    *  that makes a browser drop a stale copy across an upgrade. */
   const chunk = name => import(`/assets/${name}.js${boot.v ? `?v=${boot.v}` : ""}`);
   const root = document.documentElement;
-  const main = $("#main"), docEl = $("#doc"), treeEl = $("#tree"), tocEl = $("#toc"), metaEl = $("#meta"), rail = $("#rail");
-  const treesEl = $("#trees"), inboxRowEl = $("#inbox-row"), queueBar = $("#queue-bar");
+  const main = $("#main"), docEl = $("#doc"), tocEl = $("#toc"), metaEl = $("#meta"), rail = $("#rail");
+  const treesEl = $("#trees"), queueBar = $("#queue-bar");
 
   const state = {
     tree: boot.tree || [],          // one row per project; what it holds is fetched when it is expanded
@@ -28,7 +28,6 @@
     split: (() => { try { return localStorage.getItem("snyvi.split") === "1"; } catch { return false; } })(),
     comparing: null,            // {a, b} while a comparison is shown
     browse: boot.browse || [],  // folders opened with `snyvi browse`
-    widgets: boot.widgets || [],   // the global widgets' seats (src/widget.rs `Seat`), oldest first
     browseRoot: boot.browseRoot || null,
     browsePath: boot.browsePath || "",
     preview: null,              // "html" | "pdf" when the open file can be shown as a page
@@ -69,41 +68,6 @@
     if (d < 7 * 86400) return `${Math.round(d / 86400)}d`;
     return new Date(ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   };
-  /* A title's budget is pixels, not characters: "S23 · The Desk — session
-   * plan" and "snyvi launch post" are 29 and 17 characters, 192 and 109
-   * pixels. A canvas measures text without touching layout. */
-  const ctx2d = () => { try { return document.createElement("canvas").getContext("2d"); } catch { return null; } };
-  const fitCtx = ctx2d();
-  let fitFont = "", titleRoom = 154, recut = false;
-  /* A row's padding, 8 a side, its 14px icon and the 8 after it: the title
-   * has its line to itself (#206), the time and the project under it. */
-  const roomIn = w => Math.max(60, w - 40);
-  // Titles are measured at 550, the weight an unread row is set in
-  // (`.t-doc a.new .title`), so a row does not change length when it is read.
-  const wide = t => fitCtx.measureText(t).width;
-  /** Cut in the middle, not the end: what tells one agent's document from
-   *  the next is usually the end of its title, and four rows reading
-   *  "Session panes: the…" tell a reader nothing. The head takes the word
-   *  boundary nearest 60% of the budget, the tail as many whole words as the
-   *  rest holds. The whole title is the row's tip, which only a cut row has
-   *  (`cut`). */
-  const mid = (t, px) => {
-    t = String(t);
-    if (!fitCtx || wide(t) <= px) return t;
-    let head = 0;
-    while (head < t.length && wide(t.slice(0, head + 1)) <= px * 0.6) head++;
-    const back = t.lastIndexOf(" ", head);
-    if (back > 0 && head - back < 8) head = back;
-    const out = t.slice(0, head).trimEnd() + "…";
-    let from = t.length;
-    while (from > head && wide(out + t.slice(from - 1)) <= px) from--;
-    const fwd = t.indexOf(" ", from - 1);
-    if (fwd > 0 && fwd - from < 8) from = fwd + 1;
-    return out + t.slice(from).trimStart();
-  };
-  /** A row's tip, only when its name had to be cut to fit (docs/DESIGN.md
-   *  §8.1): the whole name, and when it came. */
-  const cut = (d, shown) => shown === String(d.title) ? "" : ` data-tip="${esc(d.title)}" data-tip-sub="${fmt(d.received_at)}${waitingRow(d) ? " · waiting" : ""}"`;
 
   // One formatter, made once: `toLocaleString` with options builds a new one
   // per call, and the sidebar calls this for every row it draws.

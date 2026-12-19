@@ -18,6 +18,8 @@ pub const FRESH_SECS: i64 = 30 * 60;
 const MAX_ITEMS: usize = 50;
 const MAX_ITEM: usize = 80;
 const MAX_PATH: usize = 512;
+/// A line the reader selected in a document they read in a Peep (2.1).
+const MAX_QUOTE: usize = 240;
 
 /// Where the reader is. `view` is `folder` or `board:<name>`; `path` the
 /// file (Folder) or the board's folder (Board); `items` the lines, as
@@ -51,7 +53,6 @@ impl Focus {
     /// `panels`, the desk's own view, which is no focus at all.
     pub fn from_page(view: &str, path: &str, items: &[String], now: i64) -> Option<Focus> {
         let ok = view == "folder"
-            || view == "page"
             || view
                 .strip_prefix("board:")
                 .is_some_and(crate::board::valid_name);
@@ -68,6 +69,24 @@ impl Focus {
                 .collect(),
             at: now,
         })
+    }
+
+    /// 2.1: the reader reading the document `doc` in a Peep, with what they
+    /// selected in it before replying to the panel that sent it. Set by the
+    /// daemon on their Reply (`api_peep::pane_say`), never by a page: so
+    /// the words they meant reach the agent through `read_desk` and the
+    /// brief, and nothing the agent sent is typed back into its panel.
+    pub fn reading(doc: &str, title: &str, quote: &str, now: i64) -> Option<Focus> {
+        let doc = clean(doc, MAX_ITEM);
+        let quote = clean(quote, MAX_QUOTE);
+        (!doc.is_empty() && doc.chars().all(|c| c.is_ascii_hexdigit()) && !quote.is_empty()).then(
+            || Focus {
+                view: format!("doc:{doc}"),
+                path: clean(title, MAX_PATH),
+                items: vec![quote],
+                at: now,
+            },
+        )
     }
 
     /// Whether it is recent enough to say.
@@ -88,9 +107,16 @@ impl Focus {
                 )
             };
         }
-        if self.view == "page" {
-            // 1.59: the desk's page, which the reader alone publishes.
-            return "The reader is at this desk's page (the Page view); what goes on it is theirs to press, offer only offers.".to_string();
+        if let Some(doc) = self.view.strip_prefix("doc:") {
+            let title = if self.path.is_empty() {
+                String::new()
+            } else {
+                format!(" \"{}\"", self.path)
+            };
+            return format!(
+                "The reader replied from the document {doc}{title}; selected: \u{201c}{}\u{201d}. When they say \"this\", they mean that.",
+                self.items.join(" ")
+            );
         }
         let lines = match self.items.first() {
             Some(l) if l.contains('-') => format!(", lines {}", l.replace('-', "–")),
@@ -189,6 +215,29 @@ mod tests {
                 .items
                 .len(),
             MAX_ITEMS
+        );
+    }
+
+    #[test]
+    fn a_reply_from_a_document_names_it_and_what_was_selected() {
+        assert!(
+            Focus::reading("../x", "t", "q", 0).is_none(),
+            "a document's id only"
+        );
+        assert!(
+            Focus::reading("abc123", "t", " ", 0).is_none(),
+            "nothing selected, no focus"
+        );
+        let f = Focus::reading("abc123", "Phase 3\nplan", "Deploy the API\nfirst", 7).unwrap();
+        assert_eq!(f.view, "doc:abc123");
+        assert_eq!(
+            f.line(),
+            "The reader replied from the document abc123 \"Phase 3 plan\"; selected: \u{201c}Deploy the API first\u{201d}. When they say \"this\", they mean that."
+        );
+        let long = "x".repeat(1000);
+        assert_eq!(
+            Focus::reading("abc123", "", &long, 0).unwrap().items[0].len(),
+            MAX_QUOTE
         );
     }
 

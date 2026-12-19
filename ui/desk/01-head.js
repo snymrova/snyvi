@@ -69,9 +69,8 @@ let docOff = [], offShown = false, docGone = null, docTimer = 0;
 /** The document the list last scrolled into view, so the list is scrolled
  *  to a document when it is opened and not at every redraw after. */
 let docSeen = null;
-/** The reader's own list for this desk, and which desk it belongs to. Not
- *  asides (`crate::aside`): those are an agent's sentences and the daemon
- *  forgets them. These are written here, ticked here, and kept in the database. */
+/** The reader's own list for this desk, and which desk it belongs to:
+ *  written here, ticked here, and kept in the database. */
 let noteList = [], notesAt = null, notesGet = null;
 /** The field that is open on the list, while one is: a new line at the end, or
  *  a line being rewritten in place. Held here rather than in the DOM because

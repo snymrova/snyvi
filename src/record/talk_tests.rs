@@ -24,6 +24,7 @@ fn agent(pane: &'static str) -> Agent<'static> {
         by: "claude-code",
         pane,
         gone: false,
+        desk: "",
     }
 }
 
@@ -252,7 +253,7 @@ fn a_gap_is_not_sent_a_change_counts_and_an_old_press_asks_again() {
     )
     .unwrap();
     assert_eq!(r.state, talk::NEW);
-    assert!(talk::brief(&c, 1)
+    assert!(talk::brief(&c, 1, "", T)
         .unwrap()
         .unwrap()
         .starts_with("1 need a draft"));

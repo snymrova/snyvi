@@ -119,6 +119,76 @@ export function hint() {
   offT = setTimeout(() => { if (!sleep) pill.className = ""; }, HINT);
 }
 
+/* 2.0 (plan bc3cece875, "one key map"): every key the page answers, once.
+ * The shortcuts card is drawn from it (ui/about.js), so the card says what
+ * the keys do and cannot drift from them; a row's `do` is what each of its
+ * letters does, handed the page's context (09-answers.js `keyCtx`), and a
+ * `do` that answers false leaves the key alone. A row with no `do` is
+ * answered elsewhere: the page's own keydown, or the diagram's.
+ * A row: [group, keys, words, note, do]. `keys` are the alternatives the
+ * card joins with a slash, each said in tokens: mod, ctrl and alt are this
+ * machine's modifier, "+" joins, ":120" is typed text, scroll and drag are
+ * gestures, and the rest are the keys as they read on the keyboard. */
+const here = c => { const ids = c.order(); return [ids, c.state.doc ? ids.indexOf(c.state.doc.id) : -1]; };
+const sibs = c => { const sib = c.siblings(); return [sib, c.state.doc ? sib.indexOf(c.state.doc.id) : -1]; };
+const go = (c, id) => { if (id) c.showDoc(id, true); };
+export const KEYMAP = [
+  ["Everywhere", ["ctrl B"], "Letter keys on / off"],
+  ["Everywhere", ["mod K"], "Search"],
+  ["Everywhere", ["?"], "These shortcuts"],
+  ["Everywhere", ["Esc"], "Close"],
+  ["Move", ["j", "k"], "Next / previous document", "", {
+    j: c => { const [ids, i] = here(c); go(c, i < 0 ? ids[0] : ids[i + 1]); },
+    k: c => { const [ids, i] = here(c); if (i > 0) go(c, ids[i - 1]); } }],
+  // The sidebar is newest-first, so older is one further down.
+  ["Move", ["[", "]"], "Older / newer version", "", {
+    "[": c => { const [sib, si] = sibs(c); go(c, sib[si + 1]); },
+    "]": c => { const [sib, si] = sibs(c); if (si > 0) go(c, sib[si - 1]); } }],
+  ["Move", ["n"], "The next document waiting", "", { n: c => { c.openNext(); } }],
+  ["Move", ["h"], "Today", "", { h: c => { c.showHome(true); } }],
+  ["Move", ["i"], "Inbox", "", { i: c => { c.showInbox(true); } }],
+  // A note, from Today's bar; anywhere else the key is not one of these.
+  ["Move", ["a"], "A note, on Today", "", { a: c => c.noteBar() }],
+  // 2.1: Needs you a row at a time (ui/peep.js); on Today only.
+  ["Move", ["W"], "Walk what needs you, on Today", "", { W: c => c.walk() }],
+  ["Move", ["alt ←", "→"], "Back / forward"],
+  ["Move", ["mod K :120"], "Go to a line"],
+  ["Read", ["mod F", "/"], "Find in document", "", { "/": c => { c.openFind(); } }],
+  // A second `c` leaves the comparison: over a desk, the meta's Back button
+  // is not drawn, and the key that opened it is the natural way out.
+  ["Read", ["c"], "Compare with previous version", "", {
+    c: c => { const { state } = c; if (state.comparing) { state.cache.delete(state.doc.id); c.showDoc(state.doc.id, false); } else c.showCompare(); } }],
+  ["Read", ["s"], "Split / inline diff", "", { s: c => { c.toggleSplit(); } }],
+  ["Read", ["v"], "Preview / source", "", { v: c => { c.togglePreview(); } }],
+  ["Read", ["w"], "Maximise width", "", { w: c => { c.wide(); } }],
+  ["Read", ["z"], "Wrap long lines", "", { z: c => { c.wrap(); } }],
+  ["Read", ["o"], "Open source", "", {
+    o: c => {
+      const { state } = c;
+      if (state.doc) window.open(`/api/docs/${state.doc.id}/raw`, "_blank");
+      else if (c.browsing() && state.browsePath) window.open(c.rawUrl(state.browseRoot.id, state.browsePath), "_blank");
+    } }],
+  ["Read", ["y"], "Copy all", "", { y: c => { c.copyAll(); } }],
+  // Download (#183): the bar's own button, which copy.js shows only on a
+  // page that is a file to keep, and points at its bytes.
+  ["Read", ["d"], "Download a picture, film or song", "", {
+    d: () => { const b = document.querySelector("#chrome .over.dl:not([hidden]) .over-d"); if (!b) return false; b.click(); } }],
+  // The diagram under the cursor, or the last one used: fit it, or fill the
+  // screen with it. Both are no-ops on a page with no diagram on it.
+  ["Diagram", ["f"], "Fill the screen", "a diagram, or an HTML page", { f: (c, e) => { c.mmd()?.key(e.key); } }],
+  ["Diagram", ["0"], "Fit to window", "", { 0: (c, e) => { c.mmd()?.key(e.key); } }],
+  ["Diagram", ["mod + scroll"], "Zoom"],
+  ["Diagram", ["drag"], "Pan"],
+  ["Layout", ["t"], "Contents", "", { t: c => { c.rail(); } }],
+  ["Layout", ["\\"], "Sidebar", "", { "\\": c => { c.side(); } }],
+  ["Keep", ["p"], "Pin", "kept by prune", { p: c => { c.togglePin(); } }],
+  // Delete and not Backspace: a key a reader leans on while thinking is
+  // not a key to lose a document to.
+  ["Keep", ["Del"], "Remove", "", { Delete: c => { c.deleteCurrent(true); } }],
+  ["Keep", ["mod Z"], "Undo"],
+];
+const ACT = Object.fromEntries(KEYMAP.flatMap(r => Object.entries(r[4] || {})));
+
 /** A single letter, once ⌃B has woken them: what it does, through what the
  *  page hands over. False for a key that is not one of them, so the page
  *  leaves it alone. They were a switch in app.js, carried by every first
@@ -133,44 +203,6 @@ export function letter(e, c) {
     if (next) c.showBrowse(next.dataset.browse, next.dataset.path, true);
     return true;
   }
-  const ids = c.order(), i = state.doc ? ids.indexOf(state.doc.id) : -1;
-  const sib = c.siblings(), si = state.doc ? sib.indexOf(state.doc.id) : -1;
-  switch (e.key) {
-    case "j": if (ids[i + 1]) c.showDoc(ids[i + 1], true); else if (i < 0 && ids[0]) c.showDoc(ids[0], true); break;
-    case "k": if (i > 0) c.showDoc(ids[i - 1], true); break;
-    case "[": if (sib[si + 1]) c.showDoc(sib[si + 1], true); break;   // sidebar is newest-first, so older is +1
-    case "]": if (si > 0) c.showDoc(sib[si - 1], true); break;
-    // A second `c` leaves the comparison: over a desk, the meta's Back button
-    // is not drawn, and the key that opened it is the natural way out.
-    case "c": if (state.comparing) { state.cache.delete(state.doc.id); c.showDoc(state.doc.id, false); } else c.showCompare(); break;
-    case "p": c.togglePin(); break;
-    case "s": c.toggleSplit(); break;
-    case "v": c.togglePreview(); break;
-    case "/": c.openFind(); break;
-    // Delete and not Backspace: a key a reader leans on while thinking is
-    // not a key to lose a document to.
-    case "Delete": c.deleteCurrent(true); break;
-    case "n": c.openNext(); break;
-    case "i": c.showInbox(true); break;
-    case "h": c.showHome(true); break;
-    // A note, from Home's bar; anywhere else the key is not one of these.
-    case "a": if (!c.noteBar()) return false; break;
-    case "w": c.wide(); break;
-    case "z": c.wrap(); break;
-    case "y": c.copyAll(); break;
-    // Download (#183): the bar's own button, which copy.js shows only on a
-    // page that is a file to keep, and points at its bytes.
-    case "d": { const b = document.querySelector("#chrome .over.dl:not([hidden]) .over-d"); if (!b) return false; b.click(); break; }
-    case "t": c.rail(); break;
-    // The diagram under the cursor, or the last one used: fit it, or fill the
-    // screen with it. Both are no-ops on a page with no diagram on it.
-    case "0": case "f": c.mmd()?.key(e.key); break;
-    case "\\": c.side(); break;
-    case "o":
-      if (state.doc) window.open(`/api/docs/${state.doc.id}/raw`, "_blank");
-      else if (c.browsing() && state.browsePath) window.open(c.rawUrl(state.browseRoot.id, state.browsePath), "_blank");
-      break;
-    default: return false;
-  }
-  return true;
+  const act = ACT[e.key];
+  return !!act && act(c, e) !== false;
 }

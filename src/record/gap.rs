@@ -75,7 +75,7 @@ pub fn report(
     }
     let open: Vec<(i64, String)> = {
         let mut st = conn
-            .prepare("SELECT id, question FROM org_gaps WHERE desk_id = ?1 AND answered_at = 0")?;
+            .prepare("SELECT id, question FROM org_gaps WHERE org_id = ?1 AND answered_at = 0")?;
         let rows = st.query_map(params![desk], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
@@ -97,7 +97,7 @@ pub fn report(
         ));
     }
     conn.execute(
-        "INSERT INTO org_gaps(desk_id, question, looked, by, pane, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO org_gaps(org_id, question, looked, by, pane, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![desk, question, one_line(looked, LOOKED_CHARS), by, pane, now],
     )?;
     let id = conn.last_insert_rowid();
@@ -121,7 +121,7 @@ pub fn report(
 pub fn open(conn: &Connection, desk: i64) -> Result<Vec<Gap>> {
     let mut st = conn.prepare(
         "SELECT id, question, looked, by, created_at, asked, later_at > 0 FROM org_gaps
-         WHERE desk_id = ?1 AND answered_at = 0 ORDER BY later_at > 0, asked DESC, id",
+         WHERE org_id = ?1 AND answered_at = 0 ORDER BY later_at > 0, asked DESC, id",
     )?;
     let rows = st.query_map(params![desk], |r| {
         Ok(Gap {
@@ -160,7 +160,7 @@ pub fn answer(
 ) -> Result<Option<Option<Record>>> {
     let question: Option<String> = conn
         .query_row(
-            "SELECT question FROM org_gaps WHERE id = ?1 AND desk_id = ?2 AND answered_at = 0",
+            "SELECT question FROM org_gaps WHERE id = ?1 AND org_id = ?2 AND answered_at = 0",
             params![id, desk],
             |r| r.get(0),
         )
@@ -274,7 +274,7 @@ pub fn tell(conn: &Connection, desk: i64, mark: Option<i64>) -> Result<Vec<Told>
     let out: Vec<(i64, Told)> = {
         let mut st = conn.prepare(
             "SELECT id, question, answer, key FROM org_gaps
-             WHERE desk_id = ?1 AND answered_at > 0 AND told_at = 0 ORDER BY answered_at LIMIT 20",
+             WHERE org_id = ?1 AND answered_at > 0 AND told_at = 0 ORDER BY answered_at LIMIT 20",
         )?;
         let rows = st.query_map(params![desk], |r| {
             Ok((

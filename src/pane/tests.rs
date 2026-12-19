@@ -1331,3 +1331,56 @@ async fn a_program_that_prints_its_status_is_drawn_and_never_an_agent() {
     assert!(!st.blocked, "what the printed word blocked went with it");
     live.stop();
 }
+
+/// A pane with no process, nobody watching and nothing unsaved is let go of
+/// once quiet for `LET_GO_AFTER`, and comes back from disk with its text;
+/// one a page watches, or one still quiet for less, is kept (memory audit
+/// 2026-12-13).
+#[tokio::test]
+async fn an_idle_stopped_pane_is_let_go_and_comes_back_with_its_text() {
+    let dir = crate::store::tempdir::Dir::new("snyvi-pane-let-go");
+    let (events, _) = broadcast::channel(16);
+    let panes = Panes::new(&dir.path, events);
+    let (quiet, watched) = (
+        "1f0e0d0c0b0a09080706050403020101",
+        "2f0e0d0c0b0a09080706050403020101",
+    );
+    let long_ago = Instant::now() - idle::LET_GO_AFTER - Duration::from_secs(1);
+    for id in [quiet, watched] {
+        let live = panes.get(id);
+        let mut i = live.inner.lock().unwrap();
+        let Inner { screen, parser, .. } = &mut *i;
+        screen.feed(parser, b"kept on disk\r\n");
+        i.unsaved = true;
+        i.unsaved_lines = true;
+    }
+    panes.persist_all(false);
+    let _page = panes.get(watched).tx.subscribe();
+    panes.let_go_idle();
+    assert!(
+        panes.live.lock().unwrap().contains_key(quiet),
+        "just written: not quiet yet"
+    );
+    for id in [quiet, watched] {
+        let live = panes.get(id);
+        let mut i = live.inner.lock().unwrap();
+        i.wrote = long_ago;
+        i.saved_at = long_ago;
+    }
+    panes.let_go_idle();
+    let live = panes.live.lock().unwrap();
+    assert!(
+        !live.contains_key(quiet),
+        "quiet, stopped, unwatched: let go"
+    );
+    assert!(live.contains_key(watched), "a page is watching it");
+    drop(live);
+    let back = panes.get(quiet);
+    assert!(back
+        .inner
+        .lock()
+        .unwrap()
+        .old
+        .iter()
+        .any(|l| l.contains("kept on disk")));
+}

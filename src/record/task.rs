@@ -213,6 +213,9 @@ pub struct Agent<'a> {
     pub pane: &'a str,
     /// The panel the task says holds it is no longer there.
     pub gone: bool,
+    /// 1.77: the name of the desk its panel is on, for work that names one
+    /// (`route`). Empty when nobody knows.
+    pub desk: &'a str,
 }
 
 fn numbered(body: &str) -> String {
@@ -299,6 +302,12 @@ pub fn act(
         if !holder.is_empty() && !mine && !from.gone {
             return refuse(format!(
                 "{title} is held by {holder} in another panel; pick a free one (org_find with kind task)"
+            ));
+        }
+        if let Some(other) = route::held(conn, desk, &facts, from.desk)? {
+            return refuse(format!(
+                "{title} is for the desk {other}, and you are on {}; pick one that names no desk or yours (org_find with kind task)",
+                from.desk
             ));
         }
         set(&mut facts, "Holder", by);
@@ -473,20 +482,37 @@ pub fn means(conn: &Connection, root: &str, desk: i64) -> Result<Vec<(String, St
 
 /// Work in a brief: how many tasks there are and where they stand. `None`
 /// when there is none.
-pub fn brief(conn: &Connection, desk: i64) -> Result<Option<String>> {
-    let tasks: Vec<Record> = list(conn, desk)?
-        .into_iter()
-        .filter(|r| r.kind == "task" && r.state != DONE)
-        .collect();
+pub fn brief(conn: &Connection, desk: i64, me: &str) -> Result<Option<String>> {
+    let mut tasks: Vec<Record> = Vec::new();
+    let mut elsewhere = 0;
+    for r in list(conn, desk)? {
+        if r.kind != "task" || r.state == DONE {
+            continue;
+        }
+        // One for another desk is not this agent's to take, so it is not
+        // counted as free here.
+        if route::held(conn, desk, &r.facts, me)?.is_some() {
+            elsewhere += 1;
+        } else {
+            tasks.push(r);
+        }
+    }
     if tasks.is_empty() {
-        return Ok(None);
+        return Ok((elsewhere > 0).then(|| {
+            format!("{elsewhere} open tasks, each for another desk of this organization. None is yours here.\n")
+        }));
     }
     let n = |f: &dyn Fn(&Record) -> bool| tasks.iter().filter(|r| f(r)).count();
     let free = n(&|r| fact(&r.facts, "Holder").is_empty());
     let back = n(&|r| r.state == BACK);
     let check = n(&|r| r.state == CHECK);
+    let other = if elsewhere > 0 {
+        format!("{elsewhere} more are for another desk (their Desk fact names it); leave those.\n")
+    } else {
+        String::new()
+    };
     Ok(Some(format!(
-        "{} open tasks: {free} free, {back} handed back, {check} waiting for the user's check.\norg_find with kind task lists them. Take one with org_task before you work on it; never work on one another holds.\n",
+        "{} open tasks: {free} free, {back} handed back, {check} waiting for the user's check.\norg_find with kind task lists them. Take one with org_task before you work on it; never work on one another holds.\n{other}",
         tasks.len()
     )))
 }

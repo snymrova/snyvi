@@ -1,21 +1,23 @@
-//! A desk's gallery over HTTP (`crate::widget::gallery`): an agent or a
-//! script adds what a model made, the page reads the outputs for its
-//! viewer, the reader picks one, and the files are served by their hash.
+//! A desk's gallery over HTTP (`crate::gallery`): an agent or a script
+//! adds what a model made, the rail and the viewer read the outputs, the
+//! reader picks one, and the files are served by their hash.
 //!
-//! Adding is the token's, as `set_widget` is, and a panel's first add on a
-//! desk asks with the same card a box does; the outputs added while it
-//! waits are kept and drawn on Allow. Reading the list and picking are the
-//! window's: they need the desk's capability. The files are read as a
-//! document's blob is, by anyone on this host who has the name, which is
-//! the hash of the bytes.
+//! Adding is the token's, and lands at once: until 1.79 a panel's first
+//! add asked with a card, as a widget box did; a picture an agent made for
+//! its own desk is no box taking room, so it asks nothing now. Each add is
+//! a `gallery` event, which redraws the desk's Gallery section. Reading the
+//! list and picking are the window's: they need the desk's capability. The
+//! files are read as a document's blob is, by anyone on this host who has
+//! the name, which is the hash of the bytes.
 
 use super::*;
-use crate::widget::{self, gallery};
+use crate::gallery;
 use axum::body::Bytes;
 
-/// What an add carries: the box's name (default `gallery`), the file, and
-/// what is known about it. A `job` with no file is a tile being made; the
-/// same job with a file fills it, with `failed` says why it did not.
+/// What an add carries: the gallery's name (default `gallery`), the file,
+/// and what is known about it. A `job` with no file is a tile being made;
+/// the same job with a file fills it, with `failed` says why it did not.
+/// Fields a 1.78 caller still sends (`lines`, `for`) are let by.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct AddBody {
@@ -28,13 +30,9 @@ pub(crate) struct AddBody {
     cost: Option<f64>,
     poster: String,
     failed: String,
-    lines: Option<u8>,
     /// The token's route: the desk it goes on.
     desk: Option<i64>,
     writer: String,
-    /// A panel's first add: how long it suggests the gallery lasts.
-    #[serde(rename = "for")]
-    lasts: String,
 }
 
 /// An add, read with a field sent as `null` taken as not sent: the CLI
@@ -98,15 +96,15 @@ pub(crate) async fn add_gallery(State(app): S, headers: HeaderMap, body: Bytes) 
     add(&app, desk, "", &writer, b).await
 }
 
-/// Check, copy in, keep, and draw: the one way both routes add. `pane` is
-/// the panel's id, or empty for a script, which asks no card.
+/// Check, copy in, keep, and say: the one way both routes add. `pane` is
+/// the panel's id, or empty for a script.
 async fn add(app: &Arc<App>, desk: i64, pane: &str, writer: &str, b: AddBody) -> Response {
     let name = if b.name.trim().is_empty() {
         "gallery".to_string()
     } else {
         b.name.trim().to_string()
     };
-    if !widget::name_ok(&name) {
+    if !gallery::name_ok(&name) {
         return refused(
             StatusCode::BAD_REQUEST,
             "a gallery's name is lowercase letters, digits and dashes, at most 32",
@@ -132,13 +130,6 @@ async fn add(app: &Arc<App>, desk: i64, pane: &str, writer: &str, b: AddBody) ->
             None => return refused(StatusCode::BAD_REQUEST, "cost is dollars, 0 or more"),
         },
     };
-    if let Some(no) = said_no(app, desk, pane, &name) {
-        return no;
-    }
-    let allowed = match room_for(app, desk, pane, &name) {
-        Ok(yes) => yes,
-        Err(no) => return *no,
-    };
     let (stored, poster) = match copy_files(app, &b.file, &b.poster).await {
         Ok(x) => x,
         Err(no) => return *no,
@@ -163,105 +154,13 @@ async fn add(app: &Arc<App>, desk: i64, pane: &str, writer: &str, b: AddBody) ->
         Ok(id) => id,
         Err(e) => return err(e),
     };
-    let lines = b
-        .lines
-        .unwrap_or(gallery::LINES_DEFAULT)
-        .clamp(widget::LINES_MIN, widget::LINES_MAX);
-    let said = [a.caption.as_str(), a.model.as_str()]
-        .iter()
-        .filter(|s| !s.is_empty())
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let raw = gallery::raw(lines, if said.is_empty() { &a.job } else { &said });
-    let w = widget::Writer {
-        source: widget::Source::Push,
-        writer,
-        pane,
-        title: "",
-        owner: 0,
-    };
-    let r = if allowed {
-        super::api_widget::push(app, desk, &name, &raw, &w)
-    } else {
-        let pb = super::api_widget::PushBody {
-            name: name.clone(),
-            body: serde_json::Value::String(raw.clone()),
-            lasts: b.lasts.clone(),
-            ..Default::default()
-        };
-        super::api_widget::ask_for_box(app, desk, pane, writer, &pb, &raw)
-    };
-    let status = r.status();
-    if !status.is_success() {
-        return r;
-    }
-    let waiting = status == StatusCode::ACCEPTED;
     let file = a
         .stored
         .as_ref()
         .map(|s| s.file.clone())
         .unwrap_or_default();
-    (
-        status,
-        Json(json!({ "ok": true, "id": id, "desk": desk, "name": name, "file": file, "waiting": waiting })),
-    )
-        .into_response()
-}
-
-/// Room for its box, and a card to ask with, before anything is kept: an
-/// output kept and then refused would be added again, twice over. Ok says
-/// whether it is drawn now (a script's, or one the user said yes to).
-fn room_for(app: &Arc<App>, desk: i64, pane: &str, name: &str) -> Result<bool, Box<Response>> {
-    let standing = app.store.clocked(|c, _| {
-        let held = widget::name_held(c, desk, name)?;
-        let room = widget::seat_of(c, desk, name)?.is_some() || !widget::slot_full(c, desk)?;
-        let asked = widget::ask_of(c, desk, name)?;
-        let waiting = crate::thread::box_waiting(c, desk, name)?;
-        let cards = crate::thread::suggestions(c, desk)?
-            .iter()
-            .filter(|s| s.settled_at == 0 && (s.kind == "widget" || s.kind == "box"))
-            .count() as i64;
-        Ok((held, room, asked, waiting, cards))
-    });
-    let (held, room, asked, waiting, cards) = match standing {
-        Ok(x) => x,
-        Err(e) => return Err(Box::new(err(e))),
-    };
-    if held == Some(widget::Held::File) {
-        return Err(Box::new(refused(
-            StatusCode::CONFLICT,
-            format!(
-                "a widget file is called {name} on this desk: pick another name for the gallery"
-            ),
-        )));
-    }
-    if !pane.is_empty() && held == Some(widget::Held::Box) && asked.is_none() {
-        return Err(Box::new(refused(
-            StatusCode::CONFLICT,
-            format!(
-                "a script's box is called {name} on this desk: it is the user's. Pick another name"
-            ),
-        )));
-    }
-    if !room {
-        return Err(Box::new(refused(
-            StatusCode::CONFLICT,
-            format!(
-                "this desk has {} widgets, which is all it can have: read_desk's widgets, and update one of yours",
-                widget::DESK_MAX
-            ),
-        )));
-    }
-    let needs_card =
-        !pane.is_empty() && !waiting && !asked.as_ref().is_some_and(|a| a.answer == "yes");
-    if needs_card && cards >= crate::thread::SUGGESTIONS_PER_DESK {
-        return Err(Box::new(refused(
-            StatusCode::CONFLICT,
-            "three suggestions are waiting on this desk already: the gallery can be asked for once the user answers one",
-        )));
-    }
-    Ok(pane.is_empty() || asked.as_ref().is_some_and(|a| a.answer == "yes"))
+    emit(app, "gallery", json!({ "desk_id": desk, "id": id }));
+    Json(json!({ "ok": true, "id": id, "desk": desk, "name": name, "file": file })).into_response()
 }
 
 /// The output and its poster copied in, before anything is kept: a clip
@@ -299,35 +198,10 @@ async fn copy_files(
     }
 }
 
-/// A gallery the reader said Not now to, or removed, on this desk: the
-/// refusal, before anything is copied. A panel that was not the one whose
-/// box was removed asks again, as a box does.
-fn said_no(app: &Arc<App>, desk: i64, pane: &str, name: &str) -> Option<Response> {
-    let a = match app.store.clocked(|c, _| widget::ask_of(c, desk, name)) {
-        Ok(Some(a)) => a,
-        Ok(None) => return None,
-        Err(e) => return Some(err(e)),
-    };
-    let no = a.answer == "no" || (a.answer == "removed" && (pane.is_empty() || a.pane == pane));
-    let which = if name == "gallery" {
-        "the gallery".to_string()
-    } else {
-        format!("the gallery {name}")
-    };
-    no.then(|| {
-        refused(
-            StatusCode::CONFLICT,
-            format!(
-                "the user {} {which} on this desk: leave it, or say in your reply why it would help",
-                if a.answer == "no" { "said not now to" } else { "removed" }
-            ),
-        )
-    })
-}
-
-/// `GET /api/gallery?desk=&name=&all=`: a gallery's outputs for the
-/// viewer, newest first, or with `all` every desk's, each with its desk's
-/// name. The window's.
+/// `GET /api/gallery?desk=&name=&all=`: a desk's outputs for its rail and
+/// the viewer, newest first -- one gallery's with `name`, else all of the
+/// desk's -- or with `all` every desk's, each with its desk's name; and the
+/// desk's count, as the rail's head says it. The window's.
 pub(crate) async fn list_gallery(
     State(app): S,
     headers: HeaderMap,
@@ -337,11 +211,12 @@ pub(crate) async fn list_gallery(
         return no;
     }
     let desk: i64 = q.get("desk").and_then(|d| d.parse().ok()).unwrap_or(0);
-    let name = q.get("name").map(String::as_str).unwrap_or("gallery");
+    let name = q.get("name").map(String::as_str).unwrap_or("");
     let all = q.get("all").is_some_and(|a| a == "1");
     let r = app.store.clocked(|c, _| {
         let items = gallery::items(c, desk, name, all, gallery::LIST_MAX)?;
-        Ok(items)
+        let (n, cost) = gallery::totals(c, desk, name)?;
+        Ok((items, n, gallery::count_label(n, cost)))
     });
     let desks: serde_json::Map<String, serde_json::Value> = app
         .store
@@ -351,7 +226,10 @@ pub(crate) async fn list_gallery(
         .map(|d| (d.id.to_string(), json!(d.name)))
         .collect();
     match r {
-        Ok(items) => Json(json!({ "items": items, "desks": desks, "all": all })).into_response(),
+        Ok((items, n, count)) => {
+            Json(json!({ "items": items, "desks": desks, "all": all, "total": n, "count": count }))
+                .into_response()
+        }
         Err(e) => err(e),
     }
 }

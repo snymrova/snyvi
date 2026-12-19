@@ -45,12 +45,12 @@ fn put_away(conn: &Connection, root: &str, desk: i64, key: &str, now: i64) -> Re
         return refuse(format!("\"{key}\" is not a record's key"));
     }
     let from = key_path(root, key);
-    let dir = Path::new(root).join(DIR).join(".away");
+    let dir = Path::new(root).join(".away");
     fs::create_dir_all(&dir).with_context(|| format!("making {}", dir.display()))?;
     let to = dir.join(format!("{}-{}.md", key.replace('/', "-"), stamp(now)));
     fs::rename(&from, &to).with_context(|| format!("putting away {}", from.display()))?;
     conn.execute(
-        "UPDATE org_records SET removed_at = ?3 WHERE desk_id = ?1 AND key = ?2",
+        "UPDATE org_records SET removed_at = ?3 WHERE org_id = ?1 AND key = ?2",
         params![desk, key, now],
     )?;
     Ok(())
@@ -72,7 +72,7 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
     )> = conn
         .query_row(
             "SELECT act, key, title, why, before, after, undone_at, proposal FROM org_log
-             WHERE id = ?1 AND desk_id = ?2",
+             WHERE id = ?1 AND org_id = ?2",
             params![id, desk],
             |r| {
                 Ok((
@@ -95,7 +95,7 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
         return refuse("that line was already undone");
     }
     let done = match (act.as_str(), after) {
-        ("wrote" | "accepted" | "closed", Some(after)) => {
+        ("wrote" | "accepted" | "closed" | "set", Some(after)) => {
             let now_says = fs::read_to_string(key_path(root, &key)).ok();
             if now_says.as_deref() != Some(after.as_str()) {
                 return refuse(format!(
@@ -130,6 +130,9 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
             )?;
             said
         }
+        // 1.78: what a `measured` line added is taken back by a line of
+        // its own; the values file only grows.
+        ("measured", Some(after)) => measured(conn, root, desk, (&key, &title, &why), &after, now)?,
         ("level", _) => {
             // A level line's why is "propose to do": what it was, what it became.
             let Some(was) = why
@@ -162,4 +165,31 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
         params![id, now],
     )?;
     Ok(Some(done))
+}
+
+/// What a `measured` line added, taken back by a line of the values file's
+/// own, and the undo logged. What the reader is told.
+fn measured(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    (key, title, why): (&str, &str, &str),
+    after: &str,
+    now: i64,
+) -> Result<String> {
+    number::undo(conn, root, desk, key, after, now)?;
+    log::add(
+        conn,
+        &log::Entry {
+            desk,
+            who: "you",
+            act: "undid",
+            key,
+            title,
+            why,
+            ..Default::default()
+        },
+        now,
+    )?;
+    Ok(format!("{title}: those values are taken back"))
 }

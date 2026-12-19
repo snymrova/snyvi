@@ -10,16 +10,15 @@
 //! - **One routine per command on a desk.** The same command updates the
 //!   routine that runs it (`routine::by_cmd`); it never makes a second.
 //! - **The reader approves what it may run**, and only that: what waits for
-//!   them, its watch, its gate, its shape -- and the scripts and frontmatter,
+//!   them, its gate -- and the scripts and frontmatter,
 //!   which `routine::file_state` reads. A change to any of those on a live
 //!   routine waits as `pending` for their Allow; anything else is written at
 //!   once and said in News, with Undo (`news_undo`).
 //! - **Files by where they are, never a line of shell from the agent.** The
-//!   watch is `.claude/routines/<name>/watch.sh` and the gate `gate.sh` there,
-//!   when they exist; `when` says `on watch` to use the watch.
+//!   gate is `.claude/routines/<name>/gate.sh`, when it exists. (A watch,
+//!   `watch.sh` beside it, woke a routine 1.63-1.78.)
 //! - **Checked, never run.** The command file is there and one, the scripts
-//!   are executable, `when` reads, the shape is one snyvi takes, and the
-//!   agent says what its own try did. Each refusal says what to fix.
+//!   are executable, `when` reads, and the agent says what its own try did. Each refusal says what to fix.
 //! - **The result says what happens next**, so the agent stops and waits for
 //!   the reader's press, which it hears as a message.
 //! - A token never starts a routine: only the reader's Start or Allow does.
@@ -36,7 +35,6 @@ pub(crate) struct OfferBody {
     pub asked: String,
     pub tried: String,
     pub waits: Vec<String>,
-    pub shape: String,
     pub model: String,
     pub effort: String,
     pub by: String,
@@ -46,10 +44,9 @@ fn said(code: StatusCode, error: impl Into<String>) -> Response {
     (code, Json(json!({ "error": error.into() }))).into_response()
 }
 
-/// The scripts a routine has by where they are: its watch and its gate,
-/// as the lines that run them (the folder is first on their PATH), or why
-/// one cannot be used.
-fn scripts_of(p: &places::Place, cmd: &str, watch: bool) -> Result<(String, String), String> {
+/// The gate a routine has by where it is, as the line that runs it (the
+/// folder is first on its PATH), or why it cannot be used.
+fn gate_of(p: &places::Place, cmd: &str) -> Result<String, String> {
     let dir = places::scripts(p, cmd);
     let at = places::scripts_said(p, cmd);
     let file = |name: &str| dir.as_ref().map(|d| d.join(name)).filter(|f| f.is_file());
@@ -67,26 +64,13 @@ fn scripts_of(p: &places::Place, cmd: &str, watch: bool) -> Result<(String, Stri
         let _ = (f, name);
         Ok(())
     };
-    let watch_line = match file("watch.sh") {
-        Some(f) if watch => {
-            runnable(&f, "watch.sh")?;
-            "watch.sh".to_string()
-        }
-        None if watch => {
-            return Err(format!(
-                "`on watch` needs a watch: write {at}watch.sh, a script that stays running and prints one line when something happens"
-            ))
-        }
-        _ => String::new(),
-    };
-    let gate_line = match file("gate.sh") {
+    match file("gate.sh") {
         Some(f) => {
             runnable(&f, "gate.sh")?;
-            "gate.sh".to_string()
+            Ok("gate.sh".to_string())
         }
-        None => String::new(),
-    };
-    Ok((watch_line, gate_line))
+        None => Ok(String::new()),
+    }
 }
 
 /// Two script lines are one when both run the same script by name: a
@@ -132,13 +116,13 @@ pub(crate) async fn pane_offer_routine(
         Err(why) => return said(StatusCode::BAD_REQUEST, why),
     };
     if b.tried.trim().is_empty() {
-        return said(StatusCode::BAD_REQUEST, format!("`tried` is empty: run /{} once in your panel first (and `timeout 70 watch.sh` or `gate.sh; echo $?` if it has them), then say in one line what it did", line.name));
+        return said(StatusCode::BAD_REQUEST, format!("`tried` is empty: run /{} once in your panel first (and `gate.sh; echo $?` if it has one), then say in one line what it did", line.name));
     }
-    let (watch, gate) = match scripts_of(&place, &line.cmd, when.watch) {
-        Ok(w) => w,
+    let gate = match gate_of(&place, &line.cmd) {
+        Ok(g) => g,
         Err(why) => return said(StatusCode::BAD_REQUEST, why),
     };
-    let t = match super::api_routine::triggers_ok(&gate, &watch, &b.shape, &b.model, &b.effort) {
+    let t = match super::api_routine::triggers_ok(&gate, &b.model, &b.effort) {
         Ok(t) => t,
         Err(why) => return said(StatusCode::BAD_REQUEST, why),
     };
@@ -155,7 +139,6 @@ pub(crate) async fn pane_offer_routine(
         lines: when.lines.clone(),
         model: t.model.clone(),
         effort: t.effort.clone(),
-        fast: when.fast,
         asked: b.asked.trim().to_string(),
         tried: b.tried.trim().to_string(),
     };
@@ -242,9 +225,9 @@ fn offer_again(
         conn.execute(
             "UPDATE routines SET waits = ?2, suggested_by = CASE WHEN suggested_by = '' THEN suggested_by ELSE ?3 END,
                suggested_pane = CASE WHEN suggested_by = '' THEN suggested_pane ELSE ?4 END,
-               gate = ?5, watch = ?6, shape = ?7
+               gate = ?5
              WHERE id = ?1",
-            rusqlite::params![r.id, waits.join("\n"), crate::thread::line(by, 60), pane, t.gate, t.watch, t.shape],
+            rusqlite::params![r.id, waits.join("\n"), crate::thread::line(by, 60), pane, t.gate],
         )?;
         routine::change(conn, r.id, c, now)
     });
@@ -290,14 +273,8 @@ async fn update_live(
     if waits != r.waits.as_slice() {
         pending.waits = Some(waits.to_vec());
     }
-    if !same_script(&r.watch, &t.watch) {
-        pending.watch = Some(t.watch.clone());
-    }
     if !same_script(&r.gate, &t.gate) {
         pending.gate = Some(t.gate.clone());
-    }
-    if r.shape.trim() != t.shape.trim() {
-        pending.shape = Some(t.shape.clone());
     }
     let (root2, rr) = (root.to_path_buf(), r.clone());
     let file = tokio::task::spawn_blocking(move || routine::file_state(&root2, &rr))
@@ -313,7 +290,6 @@ async fn update_live(
         "name": r.name,
         "model": r.model,
         "effort": r.effort,
-        "fast": r.fast,
         "times": was_times.iter().map(|t| json!({ "every": t.every, "words": t.words, "gated": t.gated })).collect::<Vec<_>>(),
     })
     .to_string();
@@ -358,7 +334,7 @@ async fn update_live(
     }
     let may = !pending.is_empty() || matches!(file, "changed");
     if may {
-        told.push_str(" What it may run changed (its scripts, frontmatter, waits, watch, gate or shape): it keeps running as it was allowed, and the user sees one row in Waiting to Allow the change. Stop here: their press comes to you as your next message.");
+        told.push_str(" What it may run changed (its scripts, frontmatter, waits or gate): it keeps running as it was allowed, and the user sees one row in Waiting to Allow the change. Stop here: their press comes to you as your next message.");
     } else if said_change.is_empty() && file != "reworded" {
         told.push_str(" Nothing in it changed.");
     }
@@ -376,7 +352,7 @@ async fn update_live(
 }
 
 /// News's Undo for an agent's change to a routine (1.66): its line, model,
-/// effort, pace and times put back as they were.
+/// effort and times put back as they were.
 pub(crate) fn undo_change(app: &App, undo: &serde_json::Value) -> anyhow::Result<bool> {
     let id = undo["routine"].as_i64().unwrap_or(0);
     let s = |k: &str| undo[k].as_str().unwrap_or_default().to_string();
@@ -403,7 +379,6 @@ pub(crate) fn undo_change(app: &App, undo: &serde_json::Value) -> anyhow::Result
         lines,
         model: s("model"),
         effort: s("effort"),
-        fast: undo["fast"].as_bool().unwrap_or(false),
         ..Default::default()
     };
     app.store
@@ -420,86 +395,9 @@ mod tests {
             "sh .claude/routines/omd-brief/gate.sh",
             "gate.sh"
         ));
-        assert!(same_script("watch.sh", "watch.sh"));
+        assert!(same_script("gate.sh", "gate.sh"));
         assert!(!same_script("", "gate.sh"));
-        assert!(!same_script("watch.sh", ""));
+        assert!(!same_script("gate.sh", ""));
         assert!(same_script("", ""));
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub(crate) struct WakeBody {
-    pub name: String,
-    pub line: String,
-    pub desk: Option<i64>,
-    pub cwd: String,
-}
-
-/// `snyvi routine wake <name> "<line>"` (1.66): `POST /api/routines/wake`
-/// (token). A line from a script or a local service, kept as an event the
-/// way a watch's line is -- through the routine's shape, in its batch --
-/// so a service that already knows when something happened need not be a
-/// watch. A token wakes only a live routine, and only with a line in the
-/// shape the reader allowed: it starts nothing else.
-pub(crate) async fn routine_wake(
-    State(app): S,
-    headers: HeaderMap,
-    Json(b): Json<WakeBody>,
-) -> Response {
-    if !authorized(&app, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let desks = app.store.desks().unwrap_or_default();
-    let desk = match b.desk {
-        Some(id) => desks.into_iter().find(|d| d.id == id),
-        None => desks
-            .into_iter()
-            .filter(|d| !d.root.is_empty() && FsPath::new(&b.cwd).starts_with(&d.root))
-            .max_by_key(|d| d.root.len()),
-    };
-    let Some(desk) = desk else {
-        return said(
-            StatusCode::NOT_FOUND,
-            "no desk here: run it in the desk's folder, or pass --desk",
-        );
-    };
-    let cmd = b.name.trim().trim_start_matches('/');
-    let Ok(Some(r)) = app.store.clocked(|c, _| routine::by_cmd(c, desk.id, cmd)) else {
-        return said(
-            StatusCode::NOT_FOUND,
-            format!("no routine /{cmd} on {}", desk.name),
-        );
-    };
-    if r.state() != "live" {
-        return said(
-            StatusCode::CONFLICT,
-            format!("/{cmd} is {}: only a live routine wakes", r.state()),
-        );
-    }
-    let pushed = app
-        .store
-        .clocked(|c, now| routine::events::push(c, r.id, &r.shape, b.line.trim(), now));
-    match pushed {
-        Ok(routine::events::Pushed::Kept) => {
-            super::routine_run::changed(&app, desk.id);
-            let (batch, _) = routine::events::pace(r.fast);
-            Json(json!({ "said": format!("/{cmd} woken: it runs within {batch} s with what else came") })).into_response()
-        }
-        Ok(routine::events::Pushed::Same) => {
-            Json(json!({ "said": format!("/{cmd} already has that line waiting") })).into_response()
-        }
-        Ok(routine::events::Pushed::Dropped) => said(
-            StatusCode::BAD_REQUEST,
-            format!(
-                "not in /{cmd}'s shape ({}), or too many lines wait",
-                if r.shape.is_empty() {
-                    "up to four short words"
-                } else {
-                    r.shape.as_str()
-                }
-            ),
-        ),
-        Err(e) => err(e),
     }
 }

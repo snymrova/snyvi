@@ -31,22 +31,9 @@ pub(crate) const DESK_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/desk.js
 /// nothing for it, and first paint is untouched.
 pub(crate) const BOARD_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/board.js"));
 
-/// The Page view (1.59, docs/WALL.md): imported by the desk the first time
-/// Page is pressed in its head, never before, on the same terms as the Board.
-pub(crate) const PAGE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/page.js"));
-
-/// Template A (1.62): the page's one layout, imported by page.js, and by the
-/// wall's Worker from source, so the Page view draws what snyvi.page serves.
-pub(crate) const PAGE_TEMPLATE_JS: &str =
-    include_str!(concat!(env!("OUT_DIR"), "/page-template.js"));
-
 /// The runtime inside a board's one iframe (1.62): inlined under a nonce by
 /// `/board-frame`, never served as an asset of the page.
 pub(crate) const BOARD_FRAME_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/board-frame.js"));
-
-/// Home's "What people are building" (1.59): imported by Home after its
-/// first draw, never by first paint.
-pub(crate) const WALL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/wall.js"));
 
 /// The window's frame -- the bar's three buttons and what drags -- fetched
 /// only inside the native window, since a tab has no window to frame.
@@ -83,14 +70,6 @@ pub(crate) const MENU_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/menu.js
 /// rather than meets, so first paint does not carry it.
 pub(crate) const PALETTE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/palette.js"));
 
-/// Voice (1.70), fetched on the first hold of its key or the first Voice… in
-/// the palette: the take, the bar, the match and the sheet. And the few lines
-/// that hand it the microphone's samples, which the engine loads into its
-/// audio thread by their own URL.
-pub(crate) const VOICE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/voice.js"));
-pub(crate) const VOICE_WORKLET_JS: &str =
-    include_str!(concat!(env!("OUT_DIR"), "/voice-worklet.js"));
-
 /// The theme, accent and font steppers, fetched once the page is idle or the
 /// foot column is reached: nothing on screen needs them until a click there.
 pub(crate) const LOOK_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/look.js"));
@@ -100,8 +79,8 @@ pub(crate) const NAV_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/nav.js")
 /// first click on it, it is here.
 pub(crate) const COPY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/copy.js"));
 
-/// The aside card at the sidebar's foot, fetched when there is an aside to
-/// show: a reader no agent has spoken to never pays for it.
+/// The corner: its pill, its tray and the card that rises, fetched when there
+/// is something to show: a reader nothing has come to never pays for it.
 pub(crate) const CORNER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/corner.js"));
 
 /// The one card an agent puts on the reader (1.64, C1), drawn the same on a
@@ -114,7 +93,6 @@ pub(crate) const TIP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/tip.js")
 
 /// Home, the page the mark opens: fetched when it is first shown, so a
 /// reader who goes straight to a document never pays for it.
-pub(crate) const HOME_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/home.js"));
 /// A friend's snyvi: the pairing, Send to…, a line, an agent's offer (`ui/peer.js`).
 pub(crate) const PEER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/peer.js"));
 
@@ -124,7 +102,8 @@ pub(crate) const TOAST_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/toast.
 /// A comparison and a split diff, fetched the first time either is asked for.
 pub(crate) const DIFF_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/diff.js"));
 
-/// /sidebars: arranging the sidebars and the widgets, fetched when it opens.
+/// /sidebars: arranging the sidebars, fetched when it opens; and a desk's
+/// gallery viewer, the first time a tile of its Gallery is opened.
 pub(crate) const SIDEBARS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/sidebars.js"));
 pub(crate) const GALLERY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/gallery.js"));
 
@@ -143,12 +122,12 @@ pub(crate) const ORG_DO_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-d
 /// "on its own" and Replay, fetched with `org.js`.
 pub(crate) const ORG_TALK_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-talk.js"));
 pub(crate) const ORG_RUN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-run.js"));
+/// 1.78: Numbers, a dashboard drawn, the tiles on Today, fetched with `org.js`.
+pub(crate) const ORG_NUM_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-num.js"));
 
 /// A song's own controls (audit 3c6958c2a8), fetched on the first press of
 /// one: a document with no song in it never pays for them.
 pub(crate) const PLAYER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/player.js"));
-/// Music while you work (#204), fetched on the first press of ♪.
-pub(crate) const MUSIC_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/music.js"));
 
 /// Approve on a plan's head (1.47), fetched on its first press.
 pub(crate) const PLAN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/plan.js"));
@@ -166,6 +145,19 @@ pub(crate) const FILL_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/fill.js
 
 /// A folder's page and a file read from disk, fetched when one is opened.
 pub(crate) const BROWSE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/browse.js"));
+
+/// 2.0 (plan bc3cece875): the kit every new screen is drawn with, and the
+/// one library it stands on. `lit.js` is lit-html 3.3.1 and its `repeat`
+/// (BSD-3-Clause, `ui/lit.LICENSE`), bundled and minified as shipped by its
+/// authors; `kit.js` is ours. Neither is on the way to first paint: a screen
+/// built on them fetches them when it opens. `library.js` is the first.
+pub(crate) const LIT_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/lit.js"));
+pub(crate) const KIT_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/kit.js"));
+pub(crate) const LIBRARY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/library.js"));
+pub(crate) const TODAY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/today.js"));
+/// Peep, Walk and the hover card on a ref (2.1): fetched on the first one.
+pub(crate) const PEEP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/peep.js"));
+pub(crate) const FRIENDS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/friends.js"));
 
 pub(crate) const PATHS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/paths.js"));
 
@@ -418,12 +410,11 @@ pub(crate) fn shell(
         o.insert("waiting".into(), json!(waiting(app)));
         // Who is here, for the count beside the brand mark on the first paint.
         o.insert("online".into(), app.online());
-        // The newest asides, and whether the corner has anything to say:
-        // Lately's dot and how much waits on the reader across desks, fresh,
-        // so the first paint knows whether to fetch it (`ui/corner.js`). A
-        // count only: the rows are behind the desk gate (`lately`), and a
-        // tab, which has no desks, does not show it.
-        o.insert("notes".into(), json!(aside_list(app)));
+        // Whether the corner has anything to say: Lately's dot and how much
+        // waits on the reader across desks, fresh, so the first paint knows
+        // whether to fetch it (`ui/corner.js`). A count only: the rows are
+        // behind the desk gate (`lately`), and a tab, which has no desks,
+        // does not show it.
         let (unseen, on_you) = app
             .store
             .clocked(|c, now| {
@@ -449,10 +440,9 @@ pub(crate) fn shell(
         // Whether there is a friend, so a menu offers Send to a friend… only
         // then; the menu asks again as it opens (`ui/menu.js`).
         o.insert("friends".into(), json!(friend_count(app)));
-        // The sidebars' order, so the first paint draws them in it.
+        // The sidebars' order, so the first paint draws them in it, and
+        // /sidebars arranges it with no request of its own.
         o.insert("layout".into(), layout_json(app));
-        // And the global widgets in it, drawn: no widget waits on a request.
-        o.insert("widgets".into(), global_seats_json(app));
     }
     let page = app
         .ui
@@ -508,9 +498,6 @@ pub(crate) struct Talk {
     /// The reader's own document: where it went, each friend's newest send
     /// and what became of it (1.49, F2), said in Send to…'s place.
     pub(crate) sent: Vec<SentTo>,
-    /// A friend's document they asked the reader to review, not answered
-    /// yet (1.67): the head says so, with Approve and Changes….
-    pub(crate) review: bool,
 }
 
 /// One friend a document went to, and how far it got.
@@ -570,14 +557,12 @@ pub(crate) fn talk(app: &App, doc: &Doc) -> Talk {
             })
             .collect()
     };
-    let review = reply_to.is_some() && app.store.peer_review_asked(&doc.id);
     Talk {
         replies,
         reply_to,
         from: friend.map(|p| p.name),
         plan: None,
         sent,
-        review,
     }
 }
 
@@ -706,8 +691,6 @@ pub(crate) fn doc_html(doc: &Doc, body: &str, friends: usize, talk: &Talk) -> St
 }
 
 /// One line back to the friend, in a box the page opens (`ui/peer.js`).
-/// Asked to review (1.67): Approve says it in one press, and Changes… is the
-/// same reply box; either answers the ask, under both copies' heads.
 fn answer_acts(doc: &Doc, talk: &Talk) -> String {
     let (e, q) = (
         html_escape::encode_text,
@@ -715,25 +698,12 @@ fn answer_acts(doc: &Doc, talk: &Talk) -> String {
     );
     let mut acts = String::new();
     if let Some(to) = &talk.reply_to {
-        if talk.review {
-            acts.push_str(&format!(
-                "<span class=\"doc-review\" style=\"color:var(--warn)\">{} asks you to review this</span><button type=\"button\" class=\"doc-send uc-link\" data-w=\"send\" data-act=\"approve\" data-send=\"{}\" data-send-title=\"{}\" data-to=\"{}\">Approve</button>",
-                e(to),
-                q(&doc.id),
-                q(&doc.title),
-                q(to)
-            ));
-        }
         acts.push_str(&format!(
-            "<button type=\"button\" class=\"doc-send uc-link\" data-w=\"send\" data-act=\"reply\" data-send=\"{}\" data-send-title=\"{}\" data-to=\"{}\">{}</button>",
+            "<button type=\"button\" class=\"doc-send uc-link\" data-w=\"send\" data-act=\"reply\" data-send=\"{}\" data-send-title=\"{}\" data-to=\"{}\">Reply to {}…</button>",
             q(&doc.id),
             q(&doc.title),
             q(to),
-            if talk.review {
-                "Changes…".to_string()
-            } else {
-                format!("Reply to {}…", e(to))
-            }
+            e(to)
         ));
     }
     acts
@@ -937,7 +907,7 @@ fn state_word(state: &str) -> &str {
 
 /// A reply's words, escaped, with each web link a link out: http or https,
 /// never this machine, bidi controls gone -- the page's `linkedLine`
-/// (ui/home.js), said here because the head is drawn here.
+/// (ui/friend.js), said here because the head is drawn here.
 pub(crate) fn link_line(text: &str) -> String {
     let e = html_escape::encode_text;
     let q = html_escape::encode_double_quoted_attribute;
@@ -1045,11 +1015,18 @@ pub(crate) async fn shell_start(State(app): S) -> Response {
     shell(&app, boot, "", "How snyvi works · snyvi")
 }
 
-/// Arranging the sidebars and the widgets, drawn by `ui/sidebars.js`.
+/// Arranging the sidebars, drawn by `ui/sidebars.js` from the boot's layout.
 pub(crate) async fn shell_sidebars(State(app): S) -> Response {
     let tree = app.store.projects().unwrap_or_default();
     let boot = json!({ "view": "sidebars", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
     shell(&app, boot, "", "Sidebars · snyvi")
+}
+
+/// The Library: every document, one list (`ui/library.js`).
+pub(crate) async fn shell_library(State(app): S) -> Response {
+    let tree = app.store.projects().unwrap_or_default();
+    let boot = json!({ "view": "library", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
+    shell(&app, boot, "", "Library · snyvi")
 }
 
 /// Welcome: what snyvi is, and one question -- which project first. The page
@@ -1096,6 +1073,15 @@ pub(crate) async fn shell_desk(State(app): S, Path(id): Path<i64>) -> Response {
     shell(&app, boot, "", "Desk · snyvi")
 }
 
+/// A section of an organization (1.77), at `/org/{id}?v=<section>`. Like a
+/// desk's shell it says nothing of the organization: the page asks with the
+/// capability, or cannot.
+pub(crate) async fn shell_org(State(app): S, Path(id): Path<i64>) -> Response {
+    let tree = app.store.projects().unwrap_or_default();
+    let boot = json!({ "view": "org", "org": id, "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
+    shell(&app, boot, "", "Organization · snyvi")
+}
+
 /// Every desk, which is where the sidebar's `Desks` row goes.
 pub(crate) async fn shell_desk_list(State(app): S) -> Response {
     let tree = app.store.projects().unwrap_or_default();
@@ -1136,9 +1122,6 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     // The desk view, on the same terms as the diagram driver.
     ("desk.js", DESK_JS, JS),
     ("board.js", BOARD_JS, JS),
-    ("page.js", PAGE_JS, JS),
-    ("page-template.js", PAGE_TEMPLATE_JS, JS),
-    ("wall.js", WALL_JS, JS),
     ("frame.js", FRAME_JS, JS),
     ("game.js", GAME_JS, JS),
     ("about.js", ABOUT_JS, JS),
@@ -1147,15 +1130,12 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("menu.js", MENU_JS, JS),
     ("themes.css", THEMES_CSS, CSS),
     ("palette.js", PALETTE_JS, JS),
-    ("voice.js", VOICE_JS, JS),
-    ("voice-worklet.js", VOICE_WORKLET_JS, JS),
     ("look.js", LOOK_JS, JS),
     ("nav.js", NAV_JS, JS),
     ("copy.js", COPY_JS, JS),
     ("corner.js", CORNER_JS, JS),
     ("turn.js", TURN_JS, JS),
     ("tip.js", TIP_JS, JS),
-    ("home.js", HOME_JS, JS),
     ("peer.js", PEER_JS, JS),
     ("toast.js", TOAST_JS, JS),
     ("diff.js", DIFF_JS, JS),
@@ -1169,12 +1149,18 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("org-do.js", ORG_DO_JS, JS),
     ("org-talk.js", ORG_TALK_JS, JS),
     ("org-run.js", ORG_RUN_JS, JS),
+    ("org-num.js", ORG_NUM_JS, JS),
     ("player.js", PLAYER_JS, JS),
-    ("music.js", MUSIC_JS, JS),
     ("plan.js", PLAN_JS, JS),
     ("friend.js", FRIEND_JS, JS),
     ("guide.js", GUIDE_JS, JS),
     ("fill.js", FILL_JS, JS),
+    ("lit.js", LIT_JS, JS),
+    ("kit.js", KIT_JS, JS),
+    ("library.js", LIBRARY_JS, JS),
+    ("today.js", TODAY_JS, JS),
+    ("peep.js", PEEP_JS, JS),
+    ("friends.js", FRIENDS_JS, JS),
 ];
 
 /// `/assets/{name}`: one of `ASSETS`, or nothing.

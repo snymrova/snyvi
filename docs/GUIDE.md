@@ -23,7 +23,8 @@ One direction only: agents send, snyvi shows. The rule is about the channel,
 not the window: no document in snyvi can be read back by an agent, and
 nothing a document says is ever typed into a panel. The one thing that goes
 the other way is a desk's own notes, to the agent working in that desk's
-panel, and only to read ([Asides](#asides) says where the line is).
+panel, and only to read ([A desk's notes and an agent](#a-desks-notes-and-an-agent)
+says where the line is).
 
 ## Install
 
@@ -490,14 +491,13 @@ the same rows.
 ### Claude Code
 
 `snyvi init-claude` (or `snyvi init claude`) runs `claude mcp add --scope user snyvi -- snyvi mcp`.
-That exposes two MCP tools, and more inside a desk. `send_document` is
-the one that matters: it takes a file path or inline content and returns a
+That exposes one MCP tool, and more inside a desk. `send_document` is
+the one that matters everywhere: it takes a file path or inline content and returns a
 URL, and its description tells Claude what snyvi can show and when to pick
 each -- Markdown with Mermaid for a plan, one self-contained HTML file for a
-mockup or a chart, an image or a recording, a PDF. `send_aside` is the small
-one, and [Asides](#asides) below says what it is for. Offered only to a
+mockup or a chart, an image or a recording, a PDF. Offered only to a
 Claude running in a desk's panel: `read_desk` reads the desk (its notes,
-threads, panels, checkouts, decisions, what you have open, its widgets, by
+threads, panels, checkouts, decisions, what you have open, by
 section), `mark_desk_note` says how far a line has got and, with `done`,
 ticks it (with the commit, the document and a link to where the work can be
 seen) -- it takes several lines at once, and `send_document` marks the
@@ -624,19 +624,18 @@ from every desk* puts its desks and panels back on your login and forgets
 the token, with Undo first; panels still running as it say *a removed
 account* until they restart.
 
-The server also offers seven prompts, the loop's own commands, listed in the
+The server also offers six prompts, the loop's own commands, listed in the
 `/` menu as `/snyvi:wrap-up (MCP)` and so on: `wrap-up` ticks what is
 finished and checked and says where the work was left, `plan` writes the
 plan as a document and waits, `catch-up` says where the desk stands in five
-lines, `explain-back` says what was just done and why, `widget` keeps a
-figure you name in view on the desk's rail (`docs/WIDGETS.md`), `launch`
+lines, `explain-back` says what was just done and why, `launch`
 puts the launch of what shipped on the desk as dated lines, and `post`
 drafts one post by its channel's rules, as a document you post yourself.
 Nothing is written into your `CLAUDE.md` for them.
 
 It writes a skill too, `~/.claude/skills/snyvi/`: how to send a document in
 the form you'll read it in, how a desk's notes and On you work, and how
-to write a widget, which Claude reads when the work calls for it. An update
+to fill a desk's gallery, which Claude reads when the work calls for it. An update
 keeps it in step with the binary; a `snyvi` skill of your own is left alone;
 `uninstall-claude` takes it out.
 
@@ -823,8 +822,8 @@ modifier, like ⌘K, ⌃\` and alt ←/→, always work.
 `?` works with the letters asleep: it is how you find out they sleep.
 
 **The rail.** `\` or the button at the top of the sidebar folds it to a
-44 px column of icons -- the inbox, projects, desks, folders, agents, an
-aside when there is one, and search -- and each opens its section beside
+44 px column of icons -- the inbox, projects, desks, folders, agents and
+search -- and each opens its section beside
 the rail; Esc, a click outside, or following a link closes it. The inbox
 icon counts what waits, the desks icon the panels that need you. A window
 narrower than 760 px always shows the sidebar this way.
@@ -833,10 +832,7 @@ narrower than 760 px always shows the sidebar this way.
 focus a panel, `⌃⌥]` / `⌃⌥[` the next and the previous,
 `⌃⌥H` goes Home from any desk, `⌃⌥N` a new panel, `⌃⌥W`
 close it (its row keeps Undo for 8 s), `⌃⌥R` stop or start it, `⌃⌥Z` it
-alone, and `⌃⌥⇧` with an arrow moves it. `⌃⌥S` rests the desk: both sides
-away, and the same key brings them back as they were; at rest the right
-side comes over the panels, resizing none, when the pointer rests on the
-window's right edge or on `⌃⌥⇧S`. In search, `>` and a verb acts on the
+alone, and `⌃⌥⇧` with an arrow moves it. In search, `>` and a verb acts on the
 desk without a visit to its right side: `> note` and your words adds a
 note, `> routine` starts a routine with them, `> goal` sets the goal. The ✎ in a panel's head, F2 on its
 row or Rename… in its menu names it; the ⋯ at the end of the desk's head
@@ -1230,19 +1226,6 @@ Suggested in the rail's corner, where nothing they do moves the page.
   commit reached main with no tick reads **check it**. On a note a Claude
   or a merge ticked, **not yet…** says what is still wrong and reopens it.
   Your tick keeps the commit it landed with.
-- **Checks you hold on a note** (1.58). Click a note's text and press
-  **Hold a check…**: one line of what you will try once the work is done --
-  *after Download I can see where the file went* -- and Enter holds it, up
-  to seven on a note. The note shows a small **2 checks** under its text,
-  which opens them again. The Claude building it is told only how many you
-  hold, never what they say; it may suggest a few while it plans, shown
-  greyed with **Keep** and ✕, and once you keep one it is out of its sight
-  too. When the work lands (**check it**, or a Claude's tick), the note lists
-  your lines with a ✓ and ✗ each: **✓ works** lights once every line is ✓,
-  and a ✗ opens **not yet…** with that line already written, so Enter
-  reopens the note with its words and the next Claude's brief leads with
-  them. The circle still ticks a note the old way. A ✕ on a check has an
-  Undo; nothing is deleted.
 - **A date on a line.** End a note with when it is due -- `post the 1.47
   note by fri 10`, `call the bank tomorrow`, `check the stats in 3 days`,
   `send the invoice by 28 oct` -- and snyvi takes the date off the text and
@@ -1300,18 +1283,7 @@ Suggested in the rail's corner, where nothing they do moves the page.
     Monday still runs its words). Exit 0 runs it; exit 1 is a **quiet** run,
     no panel, one grey line; anything else is a failed gate on the row, and
     three in a row put a card on On you. Only the clock asks it: your
-    answers and a watch's lines never do.
-  - **Wakes on**: a command that keeps running and prints a line when
-    something happens, and the **shape** a line must have to reach the
-    prompt: words and holes, `tag <number>`, `id <number>`, `reply <number>
-    <word>`, or a few short words when empty. A line out of its shape is
-    dropped and counted, never cut to fit, so only ids reach the prompt.
-    snyvi waits 60 seconds for more lines, then starts one run with all of
-    them (`/pro-forum tag 5304 ; tag 5311`), at most six an hour. A watch
-    starts when the routine does, stops when it is paused, parked or
-    removed, starts again with a wait after it exits, and after five exits
-    in ten minutes asks you on On you. Its `ssh` needs a key that works
-    without an agent.
+    answers never do.
   - **Runs with**: the **Model** (Default, Haiku, Sonnet, Opus, Fable), its
     **Effort** (low, medium, high), and the **Context**: everything, or
     **without my global notes**, which leaves out your `~/.claude/CLAUDE.md`
@@ -1329,8 +1301,8 @@ Suggested in the rail's corner, where nothing they do moves the page.
   - **History**: each run, what woke it, how it ended, its minutes and how
     far it moved the five-hour window; a day's quiet runs are one line.
 
-  Only if and Wakes on are commands you allow, run in the desk's folder as
-  a widget's are, with the routine's scripts folder (`.claude/routines/<name>/`,
+  Only if is a command you allow, run in the desk's folder, with the
+  routine's scripts folder (`.claude/routines/<name>/`,
   or `~/.claude/routines/<name>/` for one of your own commands) first on
   PATH and only the desk's keys their lines or scripts name; never a
   panel's environment. A changed script sends the routine back to
@@ -1356,16 +1328,16 @@ Suggested in the rail's corner, where nothing they do moves the page.
   were not watching.
 
   The row's one line is its state (**every day 07:30 · next tomorrow 7:30 ·
-  ran 12 min ago**, **watching · last heard 14:32**, **quiet 13:00**,
+  ran 12 min ago**, **quiet 13:00**,
   **running 3 min · 2 wait on you**, which opens On you), or why it did not
   run: the desk is parked, the file changed since you allowed it
   (**Allow…** opens the sheet with what changed), the five-hour window is
-  past its limit, its gate failed, its watch stopped. A paused routine
+  past its limit, its gate failed. A paused routine
   starts nothing, answers included. Its ⋯ has **Run now** (or **Stop**
   while one runs), **Pause**, **Change…**, **History** and **Remove from
   view**; a draft's has **Try once now** and **Start it**. The sheet's foot
   does the same, and its **Save** lights once something changed. A Claude
-  can write a command, its gate and watch scripts and offer it as a routine
+  can write a command and its gate script and offer it as a routine
   (`offer` routine, from the skill's `routine.md`; every panel is told to
   use it instead of cron, `/loop` or `/schedule`); **Accept…** opens the
   same sheet, and it runs on its own only after your Start. A Claude's
@@ -1388,10 +1360,8 @@ Suggested in the rail's corner, where nothing they do moves the page.
   **✓ shipped** until it is told, and **✓ told** after: *Told at…* in its
   menu takes where it went out, a URL, and a Claude can say it with
   `move_thread` `told` and `url`. Claude never posts; it drafts the note or
-  the post as a document when you ask. The first time a desk's work is
-  told, snyvi offers **Out there**, a widget of its own: the desk's GitHub
-  stars, downloads and visitors, hourly, with your own `gh`, on the same
-  card any agent's widget comes on.
+  the post as a document when you ask. Stars, downloads and visitors kept
+  in view are numbers on the organization's dashboard.
 - **A tick shows what it rests on.** A line an agent ticked with no commit,
   no document and no link reads as a hollow ✓, *claimed, ticked without
   evidence: needs a look*. One whose commit is not on main yet reads
@@ -1458,39 +1428,26 @@ panel it runs in. It never starts a turn and never approves or blocks a
 tool. About has the switch, *Claude Code mod*, under *In panels*; a panel started
 before you flip it picks the change up at its next start.
 
-## The line
+## A desk's goal
 
-A desk can have a goal and a queue (1.67). **The line** is the section over
-Notes in the desk's rail: one line saying what the desk is for, and the
-notes you chose, in the order to do them. "4 of 9 done" counts the ticked
-ones, which keep their place.
+A desk can have a goal: one line saying what it is for, in your words.
+Welcome and **Another project…** ask for it as "What is it, in a
+sentence?", `> goal` and your words in search sets it again, and Home's
+card for the desk shows it.
 
-- **Set a goal** is a click on the goal's line. Enter keeps it.
-- **+ Add a note to the line** puts an open note at the end. ↑ and ↓ over
-  a row's end move it; ✕ takes it off the line and leaves it on your list.
-- **Done when** is a command of yours a note may carry: "done when
-  `node bench/ui.mjs back` passes". snyvi does not run it. The note's agent
-  is told it and runs it before it ticks.
-- **Start next** is on the first note nobody has. One press makes a
-  worktree beside the repository (`../<repo>-<n>`, on a branch `note-<n>`
-  cut from the main line), opens a panel in it, and starts Claude there
-  with snyvi's own sentence and the note's number. The note is that
-  panel's from then on, and its row says which panel has it.
-
-An agent takes the next note with `next_work`: the first one that is open
-and free, claimed for its panel, so two panels never take the same note.
-A claim holds while its panel is open; close the panel and the note is
-free again. An agent cannot reorder the line, write a done-when, or start
-another agent: those are yours, on the page. A second agent that tries to
-mark a claimed note working is refused and told to ask for the next one.
+The line (1.67 to 1.78) put the desk's notes in an order under the goal,
+with a done-when command on each and **Start next**, which opened a panel
+in a worktree for the first free note; 1.79 took it out and kept the goal.
+A second agent that tries to mark working a note another open panel is
+working on is still refused.
 
 ## Pipelines
 
 Removed in 1.67. From 1.40 a panel could work through a list of steps, one
 step looped, or a goal a planner wrote, each stage a fresh Claude the
 daemon started; the window stopped offering it in 1.43. Its one good idea,
-working a list until it is done, is the line above, where each start is
-your press. The rows a pipeline left stay in the database; nothing reads
+working a list until it is done, became the line, where each start was
+your press (gone in 1.79). The rows a pipeline left stay in the database; nothing reads
 them.
 
 ## The rail
@@ -1531,6 +1488,65 @@ width where its rows are still readable and one past which the document
 would be the pane that does not fit: 200 to 440 px for the sidebar, 180
 to 400 for the rail. Double-click the seam for the default. The seam is
 a Tab stop too, and the arrow keys move it. The width is kept.
+
+## The sidebars, and a desk's gallery
+
+The two sidebars are made of sections, arranged on `/sidebars` (⌘K →
+Arrange sidebars, or right-click any section's head). **The left is
+global; the right is the desk you are on**, so nothing changes sides, and
+the sidebars never redraw because you clicked somewhere.
+
+| Side | Sections, in today's order |
+|---|---|
+| Left, on every page | Inbox · Desks |
+| Right, on a desk | Panels · Documents · Notes · Points, then Gallery once the desk has one |
+
+Drag a row, or move it with Alt+↑ ↓; each change is saved as you make it,
+and the sidebars move with it in every window. A switch turns a section
+off, and the same switch brings it back; **Reset to default** brings back
+today's order. Every section folds from its head, and a folded head keeps
+its count. Folds are per browser; the layout is the daemon's
+(`src/layout.rs`). Widgets went in 1.79: a figure kept in view is a number
+on the organization's dashboard.
+
+A desk's **Gallery** holds what an agent made for it with an image or a
+video model: the newest outputs as tiles in one row, each its size before
+it loads, and the count on the head. It comes last on the rail with the
+desk's first output, so its coming moves nothing. A tile being made says
+so; one that failed is marked, and says why in its tip.
+
+- **Click a tile**, or the picture on the head, to see it big, over the
+  desk: ‹ › and ← → step through the outputs, newest first, with each
+  one's caption, model, cost and prompt. A clip plays there. **All desks**
+  shows every desk's galleries instead, remembered in this browser.
+- **Pick**, with a line ("warmer, closer"): the panel that made it hears
+  the pick and the line on its next prompt, as an answer on On you
+  reaches it; if that panel has closed, the next panel on the desk does.
+- **Who adds**: an agent in a panel with MCP `add_to_gallery` (`file`,
+  `job`, `caption`, `model`, `prompt`, `cost` in dollars, `poster`,
+  `failed`, `name`), a script with `snyvi gallery add out.png --caption
+  warm --model flux --cost 0.04 --desk 3`. It shows at once: nothing asks.
+- **A file, never a URL.** snyvi copies it into `gallery/` in its data
+  folder, named by the hash of its bytes, so the gallery outlives the
+  agent's folder and nothing on the rail is fetched from another host. A
+  picture (png, jpg, gif, webp, avif) up to 32 MB, or a clip (mp4, webm,
+  mov, m4v) up to 1 GB with a picture as its `poster`. `job` alone shows
+  "making"; the same `job` with `file` fills it, with `failed` marks it.
+- **Nothing is deleted.** Every output stays, a row and a file.
+
+```mermaid
+sequenceDiagram
+  participant A as Agent in panel 2
+  participant D as snyvi
+  participant U as You
+  A->>D: add_to_gallery job r2-b, model kling
+  D-->>U: the rail's Gallery, a tile "making"
+  A->>D: add_to_gallery job r2-b, file, cost 0.42
+  D->>D: copies it in by its hash
+  D-->>U: the tile becomes the clip
+  U->>D: opens it, Pick, "keep this camera move"
+  D-->>A: with its next prompt, the pick and the line
+```
 
 ## Home
 
@@ -1729,14 +1745,14 @@ sent several times goes with all its versions, and the row says how
 many ("removed · 3 versions"); Undo brings every one back.
 
 Every Undo in snyvi -- a document, a project taken out of the
-sidebar, a folder, an aside, Mark all read, a desk's note or panel --
+sidebar, a folder, Mark all read, a desk's note or panel --
 stands for the same six seconds, and only the newest stands: removing
 something else settles the last offer, and ⌘/ctrl Z always means the
 most recent thing you did.
 
 After the six seconds it is still not gone. The foot of the Inbox says
 "3 removed · Show" while there is anything to bring back, and Show
-lists it -- documents and asides, newest first -- with an Undo on each
+lists it -- documents and Lately's rows, newest first -- with an Undo on each
 row, until `prune` deletes them for good.
 Nothing is destroyed in the meantime: the daemon marks the document
 deleted and keeps it until `prune` runs, which is what makes the offer
@@ -1765,64 +1781,18 @@ on the mark itself, not at the corner of the screen.
 
 ## Asides
 
-An arrival is work: a document an agent finished and you asked for.
-Now and then there is a sentence that is not work -- what it noticed on
-the way, what it would do next, what it is unsure of -- and until this
-existed the only way to say it was to make it a document, which put it
-in your library and your unread count as though it were one.
+Through 1.78 an agent could leave a line of its own, an aside, in the
+corner. Asides are documents now: a word of the agent's own -- rarely, and
+only about something that happened here -- comes with `send_document` as a
+few plain sentences, filed like any document. Asides kept from before stay
+in Lately and can be removed and brought back like the rest. A session
+started before the update that still calls `send_aside` (or `send_note`,
+its name through 1.4.0) is told to send a document instead.
 
-Sometimes the sentence is about you rather than the work: that the
-migration held after four evenings on it, that it is past one and the
-tests are green and the rest keeps. An agent may say that, a few times
-in a long session at most, and only about something that happened here
--- a note it ticked, a commit, a test, where the desk left off. It never
-guesses at how you feel, and an aside that gives no reason in the record
-is one it was told not to send.
+## A desk's notes and an agent
 
-`send_aside` is for that sentence, and it is deliberately small. An
-aside is at most 280 characters; past that it is a document and
-`send_document` is the tool for it. Asides are kept in memory, the last
-five of them, so a daemon restart forgets them -- an aside is about now,
-and one that outlived a restart would be about some other now. They
-never enter the queue, never mark anything unread, and never take the
-page away from what you are reading.
-
-One sits at the foot of the sidebar, under the trail of the few before
-it. A new one lights up and snyvi's own mark beside it hops once; rest
-on the aside and it is read, and the mark settles. Only one aside lights
-up every ten minutes: an agent that leaves one per edit costs you a
-single glance, and the rest join the trail quietly. An aside may name a
-document it is about, and then clicking it opens that document. One an
-agent left from a desk's panel, about no document, says which in its
-byline -- "via claude-code on ledger [2]" -- and clicking it opens that
-desk with the panel focused, which is where you answer it, if you do.
-
-An aside can be closed: the ✕ in its corner, or Esc while it has the
-focus. Its card stays where it was as one line, "Aside closed", with an
-"Undo" and the same draining six-second bar a removed document's row
-has; ⌘/ctrl Z works too. The Undo asks the daemon first, and a refusal
-keeps the line, saying so, with a Retry. When the bar runs out, the next aside you
-haven't closed takes the card, or the card goes. With a trail behind it,
-"Close all" at the foot of the trail closes every one at once. Closing
-is not muting: the next aside an agent sends shows as usual. A closed
-aside is closed in every window, and the daemon only marks it closed,
-which is why the Undo is real.
-
-It is a channel from the agent to you and nothing comes back: an aside is
-not an instruction to anything. A reply is a line you type in the panel,
-like any other.
-
-If you would rather no agent left you a line at all, About has an
-**Asides** switch: turn it off, and the daemon refuses every aside, saying
-"asides are off in About" to the agent that sent it, which is told not to
-send another. The ✕ on each aside stays the way to say no to one; this is
-the way to say no to all of them. snyvi's own first lines, which point you
-at what is new, are not an agent's and still show. Turning it on puts it back.
-
-An aside is not a desk's notes. Those are your own list, kept with the
-desk and written only by you; an agent's asides never land on it.
-
-An agent can *read* that list, and tick a line done, and nothing else of
+A desk's notes are your own list, kept with the desk and written only by
+you. An agent can *read* that list, and tick a line done, and nothing else of
 snyvi's. A Claude running in one of a desk's panels is offered
 `read_desk` with its notes section, which returns that desk's notes, open
 and done, each with its number, and `mark_desk_note` done, which marks one
@@ -1847,10 +1817,6 @@ while that panel is running, and only with its own desk's list -- never
 another desk's, and never a document. A Claude started anywhere else is
 not offered the tool at all. If a list is for your eyes only, keep it on
 a desk you do not run agents in.
-
-The tool was called `send_note` through 1.4.0. The old name still
-works, so a session that was already running when you upgraded keeps
-its asides.
 
 ## Where a link opens
 

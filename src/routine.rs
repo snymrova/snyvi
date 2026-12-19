@@ -31,15 +31,13 @@
 //! its name on it, and never words.
 //!
 //! 1.63 (plan d621276291): a routine has **times** (`times`), each hour with
-//! its own words and its own "Only if"; a **gate**, a command the reader
-//! allowed that says whether a clock run is worth a session; and a
-//! **watch**, a command that prints a line when something happens, whose
-//! lines in the reader's shape wake it (`events`). Only ids reach the
-//! prompt: `/pro-forum tag 5304 ; tag 5311`.
+//! its own words and its own "Only if"; and a **gate**, a command the reader
+//! allowed that says whether a clock run is worth a session. 1.63's watch,
+//! a command whose lines woke it, and its events went in 1.79: their
+//! columns and table stay, unread.
 //!
 //! The store's side only, as `crate::desk` is for notes: no HTTP, no panes.
 
-pub mod events;
 pub mod places;
 pub mod times;
 pub mod waits;
@@ -236,19 +234,14 @@ pub struct Routine {
     /// 1.63: the command that says whether a clock run is worth a session
     /// (exit 0 yes, 1 no), asked only for a time with "Only if" ticked.
     pub gate: String,
-    /// 1.63: the command that prints a line when something happens.
-    pub watch: String,
-    /// 1.63: the shape a watch's line must have to wake it (`events::ok`).
-    pub shape: String,
     /// 1.63: `--model` and `--effort` for its sessions; empty for the default.
     pub model: String,
     pub effort: String,
     /// 1.63: its sessions start without the reader's global CLAUDE.md.
     pub slim: bool,
-    /// 1.63: the watch's lines dropped as out of shape, all told.
-    pub dropped: i64,
-    /// 1.63: what woke the run under way, or the last: written before its
-    /// start, so the brief its session reads at once can say it.
+    /// 1.63: what woke the run under way, or the last (its hour and a
+    /// time's words): written before its start, so the brief its session
+    /// reads at once can say it.
     pub woke: String,
     /// 1.66: what it may run and its words, as allowed (`places::split_hash`);
     /// empty on a routine allowed before 1.66 until its file is read as it
@@ -266,10 +259,8 @@ pub struct Routine {
     /// 1.66: an agent's change to what a live routine may run, waiting for
     /// the reader's Allow (`Pending`, as JSON); empty with none.
     pub pending: String,
-    /// 1.66: its watch's lines run in ten seconds, thirty an hour.
-    pub fast: bool,
-    /// 1.66: why it cannot run, in the row's words (`changed · Allow`, its
-    /// watch gave up), and since when: one row in Waiting, loud, until the
+    /// 1.66: why it cannot run, in the row's words (`changed · Allow`), and
+    /// since when: one row in Waiting, loud, until the
     /// reader allows, saves, resumes or starts it. Empty while it can run.
     pub stuck: String,
     pub stuck_at: i64,
@@ -308,18 +299,13 @@ impl Routine {
         self.cmd.is_empty()
     }
 
-    /// The prompt with what woke it (1.63): a time's words, then the ids its
-    /// watch or gate printed, `/pro-forum tag 5304 ; tag 5311`. Both are
-    /// the reader's: their words, or lines in the shape they allowed.
-    pub fn prompt_with(&self, words: &str, ids: &[String]) -> String {
+    /// The prompt with what woke it (1.63): a time's words, the reader's
+    /// own, `/pro-forum news`.
+    pub fn prompt_with(&self, words: &str) -> String {
         let mut p = self.prompt();
         if !words.is_empty() {
             p.push(' ');
             p.push_str(words);
-        }
-        if !ids.is_empty() {
-            p.push(' ');
-            p.push_str(&ids.join(" ; "));
         }
         p
     }
@@ -330,7 +316,8 @@ impl Routine {
 pub struct Run {
     pub id: i64,
     /// `clock`, `you` (Run now), `try` (Try once now), `answer` (a card's
-    /// answer), `card` (a run card's command) or `event` (its watch, 1.63).
+    /// answer), `card` (a run card's command), or on an old row `event` (its
+    /// watch, 1.63-1.78).
     pub why: String,
     pub what: String,
     pub started_at: i64,
@@ -341,7 +328,7 @@ pub struct Run {
     pub late_s: i64,
     /// How long the machine slept while it ran.
     pub slept_s: i64,
-    /// What woke it (1.63): `13:00 · case`, `tag 5304 ; tag 5311`.
+    /// What woke it (1.63): `at its hour (13:00) · case`.
     pub woke: String,
     /// The five-hour window's use before and after, when both readings were
     /// fresh; -1 when not kept.
@@ -591,6 +578,8 @@ pub fn settings(deny: &[&str], waits: &[String], slim_home: Option<&Path>) -> se
     v
 }
 
+/// `watch`, `shape`, `dropped` and `fast` (28, 29, 33, 41) are read past:
+/// the watch went in 1.79 and its columns stay.
 const COLS: &str =
     "id, desk_id, name, cmd, every, due_at, waits, minutes, five_hour, pane, cmd_hash,
     allowed_at, last_at, last_state, last_line, runs, running_since, running, late_s,
@@ -629,20 +618,16 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Routine> {
         file: r.get(25)?,
         slept_s: r.get(26)?,
         gate: r.get(27)?,
-        watch: r.get(28)?,
-        shape: r.get(29)?,
         model: r.get(30)?,
         effort: r.get(31)?,
         slim: r.get::<_, i64>(32)? != 0,
-        dropped: r.get(33)?,
         woke: r.get(34)?,
         may_hash: r.get(35)?,
         words_hash: r.get(36)?,
         words_text: r.get(37)?,
         asked: r.get(38)?,
         tried: r.get(39)?,
-        pending: r.get(40)?,
-        fast: r.get::<_, i64>(41)? != 0,
+        pending: live_pending(r.get(40)?),
         stuck: r.get(42)?,
         stuck_at: r.get(43)?,
     })
@@ -774,12 +759,10 @@ pub fn add(
     Ok(Added::Routine(Box::new(r)))
 }
 
-/// What wakes a routine besides its times, and what it runs with (1.63).
+/// What lets a routine's clock run through, and what it runs with (1.63).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Triggers {
     pub gate: String,
-    pub watch: String,
-    pub shape: String,
     pub model: String,
     pub effort: String,
 }
@@ -803,7 +786,7 @@ pub struct Save {
 }
 
 /// Save the sheet: its times written whole and armed from now, its gate,
-/// watch and shape, a live routine's file allowed as it is, and an offer
+/// a live routine's file allowed as it is, and an offer
 /// made the reader's draft. One transaction: what the reader saved is
 /// what runs, all of it or none (R5). `false` when it is not on view or
 /// names more than `times::MAX` hours.
@@ -815,7 +798,7 @@ pub fn save(conn: &mut Connection, id: i64, s: &Save, now: i64) -> Result<bool> 
            file = CASE WHEN started_at = 0 OR ?6 = '' THEN file ELSE ?8 END,
            allowed_at = CASE WHEN started_at = 0 OR ?6 = '' THEN allowed_at ELSE ?7 END,
            suggested_by = '', suggested_pane = '', stuck = '', stuck_at = 0, pending = '',
-           gate = ?9, watch = ?10, shape = ?11, model = ?12, effort = ?13, slim = ?14
+           gate = ?9, model = ?10, effort = ?11, slim = ?12
          WHERE id = ?1 AND removed_at = 0",
         params![
             id,
@@ -827,8 +810,6 @@ pub fn save(conn: &mut Connection, id: i64, s: &Save, now: i64) -> Result<bool> 
             now,
             s.file,
             s.triggers.gate,
-            s.triggers.watch,
-            s.triggers.shape,
             s.triggers.model,
             s.triggers.effort,
             s.slim as i64,
@@ -847,7 +828,7 @@ pub fn save(conn: &mut Connection, id: i64, s: &Save, now: i64) -> Result<bool> 
 }
 
 /// An agent's offer, given what it would run with (1.63): its times, gate,
-/// watch, shape, model. Only on an offer row, which never runs; the
+/// model. Only on an offer row, which never runs; the
 /// reader's Save is what makes any of it theirs.
 pub fn offered(
     conn: &mut Connection,
@@ -858,9 +839,9 @@ pub fn offered(
 ) -> Result<bool> {
     let tx = conn.transaction()?;
     let n = tx.execute(
-        "UPDATE routines SET gate = ?2, watch = ?3, shape = ?4, model = ?5, effort = ?6
+        "UPDATE routines SET gate = ?2, model = ?3, effort = ?4
          WHERE id = ?1 AND suggested_by != '' AND started_at = 0",
-        params![id, t.gate, t.watch, t.shape, t.model, t.effort],
+        params![id, t.gate, t.model, t.effort],
     )?;
     if n == 0 || times::set(&tx, id, when, now)?.is_none() {
         return Ok(false);
@@ -869,9 +850,9 @@ pub fn offered(
     Ok(true)
 }
 
-/// Whether a routine has a when: a time, or a watch to wake it (C3).
+/// Whether a routine has a when: a time (C3).
 pub fn has_when(conn: &Connection, r: &Routine) -> Result<bool> {
-    Ok(!r.watch.trim().is_empty() || !times::times_of(conn, r.id)?.is_empty())
+    Ok(!times::times_of(conn, r.id)?.is_empty())
 }
 
 /// Start it: a draft or an offer made live, its file allowed as it is now
@@ -891,8 +872,7 @@ pub fn start(conn: &Connection, id: i64, hash: &str, file: &str, now: i64) -> Re
 
 /// It cannot run, and why (1.66): `true` when this is news, so the caller
 /// says it once -- a Waiting row, a redraw, a log line -- and not on every
-/// look. A watch that stopped on a changed script was a "done" row that
-/// said nothing (bug 0f204f3135).
+/// look.
 pub fn stuck(conn: &Connection, id: i64, why: &str, now: i64) -> Result<bool> {
     Ok(conn.execute(
         "UPDATE routines SET stuck = ?2, stuck_at = ?3 WHERE id = ?1 AND removed_at = 0 AND stuck != ?2",
@@ -913,25 +893,33 @@ fn line(s: &str, n: usize) -> String {
 }
 
 /// An agent's change to what a live routine may run (1.66), kept until the
-/// reader's Allow: what waits for them, what wakes it and what lets a clock
-/// run through. The routine runs as it was allowed until then.
+/// reader's Allow: what waits for them and what lets a clock run through.
+/// The routine runs as it was allowed until then. A 1.66-1.78 change to its
+/// watch or shape, kept as JSON, is read past.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct Pending {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub watch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shape: Option<String>,
     #[serde(default)]
     pub by: String,
 }
 
 impl Pending {
     pub fn is_empty(&self) -> bool {
-        self.waits.is_none() && self.gate.is_none() && self.watch.is_none() && self.shape.is_none()
+        self.waits.is_none() && self.gate.is_none()
+    }
+}
+
+/// The stored change as the reader sees it: none when it holds nothing
+/// still read. A 1.66-1.78 change to only a watch or a shape is kept JSON
+/// that reads as an empty `Pending`; shown as it was, it was an "Allow it?"
+/// row with nothing to allow, and an Allow that changed nothing.
+fn live_pending(stored: String) -> String {
+    match serde_json::from_str::<Pending>(&stored) {
+        Ok(p) if !p.is_empty() => stored,
+        _ => String::new(),
     }
 }
 
@@ -959,16 +947,9 @@ pub fn take_pending(conn: &Connection, id: i64) -> Result<Option<Pending>> {
     let p: Pending = serde_json::from_str(&r.pending).unwrap_or_default();
     conn.execute(
         "UPDATE routines SET pending = '',
-           waits = COALESCE(?2, waits), gate = COALESCE(?3, gate),
-           watch = COALESCE(?4, watch), shape = COALESCE(?5, shape)
+           waits = COALESCE(?2, waits), gate = COALESCE(?3, gate)
          WHERE id = ?1",
-        params![
-            id,
-            p.waits.as_ref().map(|w| w.join("\n")),
-            p.gate,
-            p.watch,
-            p.shape
-        ],
+        params![id, p.waits.as_ref().map(|w| w.join("\n")), p.gate],
     )?;
     Ok(Some(p))
 }
@@ -994,7 +975,7 @@ pub fn by_cmd(conn: &Connection, desk_id: i64, cmd: &str) -> Result<Option<Routi
 }
 
 /// What an agent changes on a routine that is not what it may run (1.66):
-/// its line, its times, its model, effort and pace. On a live routine it is
+/// its line, its times, its model and effort. On a live routine it is
 /// written at once and said in News with Undo; on an offer it is the offer.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Change {
@@ -1002,7 +983,6 @@ pub struct Change {
     pub lines: Vec<times::Line>,
     pub model: String,
     pub effort: String,
-    pub fast: bool,
     pub asked: String,
     pub tried: String,
 }
@@ -1012,16 +992,15 @@ pub struct Change {
 pub fn change(conn: &mut Connection, id: i64, c: &Change, now: i64) -> Result<bool> {
     let tx = conn.transaction()?;
     let n = tx.execute(
-        "UPDATE routines SET name = ?2, model = ?3, effort = ?4, fast = ?5,
-           asked = CASE WHEN ?6 = '' THEN asked ELSE ?6 END,
-           tried = CASE WHEN ?7 = '' THEN tried ELSE ?7 END
+        "UPDATE routines SET name = ?2, model = ?3, effort = ?4,
+           asked = CASE WHEN ?5 = '' THEN asked ELSE ?5 END,
+           tried = CASE WHEN ?6 = '' THEN tried ELSE ?6 END
          WHERE id = ?1 AND removed_at = 0",
         params![
             id,
             c.name,
             c.model,
             c.effort,
-            c.fast as i64,
             line(&c.asked, 300),
             line(&c.tried, 300)
         ],
@@ -1095,13 +1074,6 @@ pub fn change_said(was: &Routine, was_times: &[times::Time], c: &Change) -> Stri
                 &c.effort
             }
         ));
-    }
-    if was.fast != c.fast {
-        out.push(if c.fast {
-            "its watch is fast".into()
-        } else {
-            "its watch is at the usual pace".into()
-        });
     }
     out.join(", ")
 }

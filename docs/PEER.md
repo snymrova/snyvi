@@ -4,10 +4,10 @@ Two people, each running snyvi, hand each other documents. Sunny sends the
 plan for the garden; it shows up on Trapti's Home and in her sidebar under
 **From Sunny**, and she reads it like any document. Trapti's agent can offer
 one back, and Trapti presses Send. Nothing else travels: no typing into a
-desk, no messages, no presence. (A desk's page, sent Friends only, goes the
-same sealed way as a document; one put on the wall is the wall's, and
-docs/WALL.md says what that is.) This page writes down how it works and
-what each party sees.
+desk, no messages, no presence. (A desk's page, sent Friends only, went the
+same sealed way from 1.59 to 1.78; the page went in 1.79, and a page frame
+from an older friend opens and is dropped.) This page writes down how it
+works and what each party sees.
 
 ## The shape
 
@@ -446,6 +446,6 @@ tables), `src/peer/timeline.rs` (a friend's page's list), `src/server/api_peer.r
 (routes, pairing tasks, what to do with a frame), `src/server/api_friend.rs`
 (the page per friend, versions following), `src/server/peer_link.rs` (the
 socket to the relay), `src/store/friends.rs` (the store's side),
-`ui/peer.js` (the sheets), `ui/friend.js` (a friend's page), `ui/home.js`
-(Arrived, Friends), `relay/` (the Worker).
+`ui/peer.js` (the sheets), `ui/friend.js` (a friend's page), `ui/friends.js`
+(Settings, Friends), `ui/today.js` (a friend's lines in Needs you), `relay/` (the Worker).
 `SNYVI_RELAY` points a daemon at another relay.

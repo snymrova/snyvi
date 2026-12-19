@@ -1404,6 +1404,9 @@ impl Panes {
             };
             self.write(&l.id, text);
         }
+        if !all {
+            self.let_go_idle();
+        }
     }
 
     /// Whether `l` is still this id's pane: one let go of has had its text
@@ -2461,6 +2464,8 @@ fn display_cmd(typed: &str) -> &str {
     }
 }
 
+mod glance;
+mod idle;
 mod press;
 mod said;
 use said::{say, Told};

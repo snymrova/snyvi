@@ -6,7 +6,7 @@
  * for. Release 3, the agent's loop, is a second (org-loop.js), fetched as
  * this opens: Access, the Log, a proposal and a gap opened, Pause, the box
  * Ctrl K opens, and the "You · Agent" switch. Release 4, Do, is a third
- * (org-do.js): Work, a task, Notes, Documents, and Agents with its peek.
+ * (org-do.js): Work, a task, Notes and Documents.
  * Release 5 is a fourth (org-talk.js): Conversations, a reply in every
  * state of being sent, Integrations, and what may go out on its own.
  *
@@ -28,6 +28,15 @@ const STYLE = `
 .org-lb { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; grid-template-columns: 190px minmax(0, 1fr); background: var(--bg); color: var(--fg); font-size: var(--fs-ui); line-height: 1.45; }
 .org-lb.dock { inset: 0 0 0 auto; width: 360px; grid-template-columns: minmax(0, 1fr); border-left: 1px solid var(--rule-2); box-shadow: var(--shadow); }
 .org-lb.dock .org-side { display: none; }
+/* 1.77: in the window, not over it. The page's left side has the
+ * organization's rows, so the screen is its main column alone, and the
+ * page scrolls it. */
+.org-lb.in { position: static; inset: auto; z-index: auto; grid-template-columns: minmax(0, 1fr); background: none; }
+.org-lb.in .org-main { overflow: visible; }
+.org-hd { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+.org-dks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.org-dks .org-card { padding: 8px 12px; }
+.org-dks small { display: block; }
 .org-lb * { box-sizing: border-box; }
 .org-side { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; background: var(--rail); border-right: 1px solid var(--rule); min-width: 0; overflow: auto; }
 .org-side h5, .org-h { margin: 12px 6px 3px; font-size: var(--fs-micro); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--fg-3); }
@@ -86,6 +95,18 @@ button.org-tag { cursor: pointer; } button.org-tag[aria-pressed="true"] { backgr
 .org-fx { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
 .org-fx div { padding: 7px 10px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); overflow-wrap: anywhere; }
 .org-fx small { display: block; font-size: var(--fs-micro); }
+/* 1.78: a record's fields, a row each: its name, its value, and who set it
+   from what. A guess is dashed until the reader says it is right. */
+.org-fs { margin: 12px 0; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); }
+.org-fs > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; padding: 7px 10px; border-top: 1px solid var(--rule); }
+.org-fs > div:first-child { border-top: 0; }
+.org-fs .n { color: var(--fg-3); font-size: var(--fs-micro); }
+.org-fs .a { grid-row: span 2; align-self: center; white-space: nowrap; }
+.org-fs .v { overflow-wrap: anywhere; }
+.org-fs small { display: block; color: var(--fg-3); font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.org-fs .g { border: 1px dashed var(--warn); border-radius: var(--r-xs); padding: 0 5px; color: var(--warn); }
+.org-fs .o { opacity: .6; }
+.org-fs input { width: 100%; font: inherit; }
 .org-md { font-size: var(--fs-body-s); line-height: 1.6; overflow-wrap: anywhere; }
 .org-mu + .org-md, .org-mu + .org-fx { margin-top: 14px; }
 .org-md h4 { margin: 13px 0 1px; font-size: var(--fs-ui); }
@@ -111,6 +132,28 @@ button.org-tag { cursor: pointer; } button.org-tag[aria-pressed="true"] { backgr
 .org-lev { display: grid; grid-template-columns: 130px 1fr; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid var(--rule); }
 .org-lev:first-child { border-top: 0; }
 .org-log { display: grid; grid-template-columns: 110px 1fr; gap: 3px 10px; }
+/* 2.0: the part under Today stands in Today's column and speaks its kit:
+   the same heads, rows a hover tint with no box, the note bar's field. */
+.td-org .org-main { padding: 0 0 var(--sp-7); }
+.td-org .k-sec-h { margin: var(--sp-7) calc(var(--sp-4) * -1) var(--sp-2); }
+.td-org .k-empty { margin: 0 calc(var(--sp-4) * -1); }
+.org-wk { font-size: var(--fs-2); font-weight: 400; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.td-org .org-pb { align-items: center; min-height: 36px; margin: var(--sp-6) calc(var(--sp-4) * -1) 0; padding: 0 var(--sp-2) 0 var(--sp-4); border: 1px solid var(--rule-2); border-radius: var(--r-2); background: var(--bg-raise); }
+.td-org .org-pb:focus-within { border-color: var(--accent); }
+.td-org .org-pb textarea { height: 34px; padding: 7px 0; overflow: hidden; font-size: var(--fs-3); line-height: 20px; border: 0; outline: 0; }
+.td-org .org-pb textarea.has { height: 120px; overflow: auto; }
+.td-org .org-pb select { height: 28px; padding: 0 var(--sp-3); font-size: var(--fs-2); }
+.td-org .org-pb:has(textarea.has) { align-items: flex-end; }
+.td-org .org-pb > .org-u { flex-wrap: nowrap; padding: var(--sp-3) 0; }
+.org-shelf { margin: 0 calc(var(--sp-4) * -1); }
+.org-shelf > .org-li { align-items: center; gap: var(--sp-4); min-height: 44px; padding: var(--sp-3) var(--sp-4); border-top: 0; border-radius: var(--r-1); font-size: var(--fs-3); }
+.org-shelf > .org-li:hover { background: var(--rule); }
+.org-shelf > .org-li small { font-size: var(--fs-2); color: var(--fg-3); }
+.org-shelf > .org-li > b.k { flex: 0 0 48px; font-size: var(--fs-1); font-weight: 600; color: var(--fg-3); }
+.org-step { cursor: default; }
+.org-step:hover { background: none; }
+.org-step .org-n { flex: none; width: 20px; height: 20px; margin: 0; border-radius: 50%; background: var(--rule); color: var(--fg-2); font-size: var(--fs-1); font-weight: 600; line-height: 20px; text-align: center; }
+.org-may { margin: var(--sp-6) 0 0; font-size: var(--fs-2); color: var(--fg-3); }
 `;
 
 const LEVELS = ["none", "read", "propose", "do"];
@@ -118,15 +161,9 @@ const SOURCES = [["whatsapp", "WhatsApp"], ["telegram", "Telegram"], ["instagram
 const GUESS = "[guess]";
 /* The left side, as the frames draw it. A row with no view yet is there so
  * the shape is, and says nothing happens: its screen comes with its release. */
-const SIDE = [
-  ["", [["today", "Today"]]],
-  ["Know", [["about", "About"], ["people", "People"], ["knowledge", "Knowledge"], ["documents", "Documents"]]],
-  ["Do", [["work", "Work"], ["conversations", "Conversations"]]],
-  ["Run", [["agents", "Agents"], ["routines", "Routines"], ["integrations", "Integrations"], ["access", "Access"], ["log", "Log"]]],
-];
 /* Which list a record's page belongs under. */
-const HOME = { about: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work", message: "conversations", service: "integrations", routine: "routines", skill: "routines", review: "review" };
-const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work", conversations: "Conversations", integrations: "Integrations", routines: "Routines", review: "Weekly review" };
+const HOME = { about: "about", collection: "knowledge", desk: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work", message: "conversations", service: "integrations", routine: "routines", skill: "routines", review: "review", number: "numbers", dashboard: "numbers" };
+const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work", conversations: "Conversations", integrations: "Integrations", routines: "Routines", review: "Weekly review", numbers: "Numbers" };
 
 /** Open the organization of the desk `ctx.desk`.
  *  `ctx` is { capability, desk, esc, toast, keys() }. */
@@ -138,23 +175,24 @@ export async function show(ctx) {
   }
   close();
   const el = document.createElement("div");
-  el.className = "org-lb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Organization");
+  // 1.77: with a host (the page's middle) it is a view of the window: no
+  // dialog, no Ctrl K of its own, and Escape closes nothing.
+  el.className = "org-lb in"; el.setAttribute("aria-label", "Organization");
   S = { el, ctx, data: null, view: "today", key: "", whole: null, edit: false, form: null, open: new Set(), filter: "", q: "", from: document.activeElement,
     loop: null, pid: 0, gid: 0, before: null, pedit: false, psay: false, agent: false, agentText: "", logf: "", ask: null,
-    do: null, tab: "goals", wf: "", nf: "open", notes: [], docs: [], doc: null, docf: "", dq: "", peek: "", card: null, ag: null, tsay: false, nsay: 0,
+    do: null, tab: "goals", wf: "", nf: "open", notes: [], docs: [], doc: null, docf: "", dq: "", tsay: false, nsay: 0,
     talk: null, ticks: new Set(), cedit: false, csay: false, cwhy: false, older: false, keys: null, snew: null, os: "", went: null, rf: "", rskip: 0, replay: null,
-    run: null, rd: null, rtab: "", rid: 0, redit: false, leave: false, orgs: null };
+    run: null, rd: null, rtab: "", rid: 0, redit: false, leave: false, orgs: null,
+    num: null, nd: null, ntab: "", ndash: null, nfig: null, nsrc: "" };
   el.addEventListener("click", onClick);
   el.addEventListener("input", onInput);
   el.addEventListener("keydown", onKey);
   el.addEventListener("paste", onPaste);
-  S.moved = e => { if (S && (!e.detail || e.detail.desk === S.ctx.desk)) { clearTimeout(S.soon); S.soon = setTimeout(() => S && !S.edit && !typing() && load(), 150); } };
+  // The event names the organization (1.77). A screen whose host drew
+  // something else over it is gone, and says so by closing.
+  S.moved = e => { if (S && !S.el.isConnected) return close(); if (S && (!e.detail || !S.data || e.detail.org === S.data.org?.id)) { clearTimeout(S.soon); S.soon = setTimeout(() => S && !S.edit && !typing() && load(), 150); } };
   window.addEventListener("snyvi-org", S.moved);
-  // Ctrl K is the organization's own box while it is open, wherever the
-  // caret is; the page's palette is under this and stays shut.
-  S.hot = e => { if (S && S.loop && !S.ag && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); e.stopImmediatePropagation(); S.loop.box(loopCtx(), !S.ask); } };
-  window.addEventListener("keydown", S.hot, true);
-  document.body.append(el);
+  ctx.host.replaceChildren(el);
   const s = S;
   try { s.loop = await import(`/assets/org-loop.js${new URL(import.meta.url).search}`); s.loop.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
@@ -164,19 +202,28 @@ export async function show(ctx) {
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   try { s.run = await import(`/assets/org-run.js${new URL(import.meta.url).search}`); s.run.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
+  try { s.num = await import(`/assets/org-num.js${new URL(import.meta.url).search}`); s.num.style(); }
+  catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   if (S !== s) return;
   await load();
-  if (S && !S.data.records.length) await go("setup");
-  el.querySelector(".org-nav")?.focus();
+  if (S !== s) return;
+  S.quiet = true; await go(ctx.view || "today"); if (S === s) S.quiet = false;
+}
+
+/** The page's left side, or its back and forward, names a section: go
+ *  there without telling the page it moved. False when no screen is up. */
+export async function to(view) {
+  if (!S || !S.el.isConnected || !S.data) return false;
+  const s = S;
+  s.quiet = true; await go(view); if (S === s) s.quiet = false;
+  return true;
 }
 
 export function close() {
   if (!S) return;
-  const { el, from, moved, soon, hot, askSoon } = S;
-  S.do?.leave(S);
+  const { el, from, moved, soon, askSoon } = S;
   clearTimeout(soon); clearTimeout(askSoon);
   window.removeEventListener("snyvi-org", moved);
-  window.removeEventListener("keydown", hot, true);
   S = null;
   el.remove();
   from?.focus?.();
@@ -196,7 +243,7 @@ async function api(path, body) {
 
 /* One record whole, as the pages read it: its row's fields beside its body,
  * its file, its history and what came of it. */
-const whole = async key => { const j = await api(`/record?key=${encodeURIComponent(key)}`); return { ...j.record, file: j.file, history: j.history, came: j.came, record: j.record }; };
+const whole = async key => { const j = await api(`/record?key=${encodeURIComponent(key)}`); return { ...j.record, file: j.file, history: j.history, came: j.came, fields: j.fields || [], record: j.record }; };
 
 async function load() {
   const s = S;
@@ -208,6 +255,8 @@ async function load() {
     if (s.do) await s.do.load(doCtx());
     if (s.run) await s.run.load(runCtx());
     if (s.key) s.whole = await whole(s.key).catch(() => null);
+    if (s.num) await s.num.load(numCtx());
+    if (s.view === "keys") await vaultLoad();
   } catch (e) { s.ctx.toast("Could not read the records", { sub: e }); s.data ||= { name: "", records: [], proposals: [], access: [], log: [], handbook: null }; }
   s.data = { paused: 0, gaps: [], week: { by_agents: 0, answered: 0, unchanged: 0, undone: 0, gaps: 0 }, earned: [], budgets: [], reads: [], ...s.data };
   if (S !== s) return;
@@ -231,16 +280,9 @@ async function see() {
 async function go(view, key = "", id = 0) {
   const s = S;
   s.edit = false; s.form = null; s.pedit = s.psay = false; s.ask = null; s.tsay = false; s.nsay = 0; s.cedit = s.csay = s.cwhy = false; s.redit = s.leave = false;
-  // Agents is the desk itself: the shell keeps its left side and the edge.
-  if (view === "agents") {
-    if (!s.do) return close();
-    s.el.classList.remove("dock");
-    s.view = view; s.key = ""; s.whole = null; s.agent = false;
-    s.do.enter(doCtx());
-    return draw();
-  }
-  s.do?.leave(s);
-  s.el.classList.remove("dock"); s.el.setAttribute("aria-modal", "true");
+  // 1.77: Agents is the desk's own row in the window's left side.
+  if (view === "agents") return s.ctx.openDesk?.();
+  s.el.classList.remove("dock"); 
   if (view === "proposal") {
     // What the record says now, beside what it would say.
     const p = s.data.proposals.find(x => x.id === id);
@@ -262,12 +304,19 @@ async function go(view, key = "", id = 0) {
     catch (e) { return s.ctx.toast("Could not open that", { sub: e }); }
     if (S !== s) return;
   }
+  if (s.num && (view === "numbers" || /^(numbers|dashboards)\//.test(key))) await s.num.open(numCtx(), view, key);
+  if (S !== s) return;
   if (s.run && RUN.includes(view) && !key) {
     try { await s.run.open(runCtx(), view); }
     catch (e) { return s.ctx.toast("Could not open that", { sub: e }); }
     if (S !== s) return;
   }
   if (view !== "service" && !key.startsWith("services/")) s.snew = null;
+  if (view === "keys" && !key) {
+    try { await vaultLoad(); }
+    catch (e) { return s.ctx.toast("Could not read the keys", { sub: e }); }
+    if (S !== s) return;
+  }
   s.view = view; s.key = key;
   if (view === "setup" && !s.setupMod) {
     try { s.setupMod = await import(`/assets/org-setup.js${new URL(import.meta.url).search}`); }
@@ -278,6 +327,8 @@ async function go(view, key = "", id = 0) {
   if (S !== s) return;
   draw();
   s.el.querySelector(".org-main")?.scrollTo(0, 0);
+  // The page keeps its address, its row and its back button in step.
+  if (s.ctx.host && !s.quiet) s.ctx.went?.(onNow());
 }
 
 // ---------- small things ----------
@@ -288,7 +339,7 @@ const ago = at => {
   return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(at * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
 };
 const who = by => by === "you" ? "you" : by === "file" ? "a file edit" : by || "an agent";
-const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : key.startsWith("conversations/") ? "message" : key.startsWith("services/") ? "service" : key.startsWith("routines/") ? "routine" : key.startsWith("skills/") ? "skill" : key.startsWith("reviews/") ? "review" : "page";
+const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("collections/") ? "collection" : key.startsWith("desks/") ? "desk" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : key.startsWith("conversations/") ? "message" : key.startsWith("services/") ? "service" : key.startsWith("routines/") ? "routine" : key.startsWith("skills/") ? "skill" : key.startsWith("reviews/") ? "review" : key.startsWith("numbers/") ? "number" : key.startsWith("dashboards/") ? "dashboard" : "page";
 const recs = kind => S.data.records.filter(r => r.kind === kind);
 const titleOf = key => S.data.records.find(r => r.key === key)?.title || key;
 const waitingFor = key => S.data.proposals.filter(p => p.key === key);
@@ -329,14 +380,18 @@ function md(body, key) {
 }
 
 const short = (t, n = 48) => t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
-const readBy = p => `${S.ctx.esc(p.why.trim().replace(/[.\s]+$/, ""))}${p.read.length ? ` · Read: ${p.read.map(k => S.ctx.esc(short(titleOf(k)))).join(", ")}` : ""}${p.by ? ` · <span class="org-by">${S.ctx.esc(p.by)}</span>` : ""}`;
+const readBy = p => `${p.field ? `<b>${S.ctx.esc(p.field)}</b>: ${S.ctx.esc(fact(S.data.records.find(r => r.key === p.key) || {}, p.field) || "empty")} → ${S.ctx.esc(fact(p, p.field))}${p.source ? ` · from ${S.ctx.esc(p.source)}` : ""}` : S.ctx.esc(p.why.trim().replace(/[.\s]+$/, ""))}${p.read.length ? ` · Read: ${p.read.map(k => S.ctx.esc(short(titleOf(k)))).join(", ")}` : ""}${p.by ? ` · <span class="org-by">${S.ctx.esc(p.by)}</span>` : ""}`;
 
 /** What waits for a yes, as one row: what it is, why, what the agent read,
  *  and the answer where the row is. Read opens what it would write. */
+/* 1.77: the desk a proposal or a gap came from, as a tag before it. An
+ * organization has many desks, and Today is all of them. */
+const tagOf = (kind, id) => { const t = (S.data.tags || []).find(([k, i]) => k === kind && i === id), n = t && S.ctx.deskName?.(t[2]); return n ? `<span class="org-tag">${S.ctx.esc(n)}</span> ` : ""; };
+
 function propRow(p) {
   const { esc } = S.ctx, open = S.open.has(p.id);
   const label = S.view === HOME[p.kind] ? "" : `<b class="k">${esc(HOME_NAME[HOME[p.kind]] || "Record")}</b>`;
-  return `<div class="org-li" data-p="${p.id}">${label}<div>${p.new ? "New: " : "Change: "}${esc(p.title)}
+  return `<div class="org-li" data-p="${p.id}">${label}<div>${tagOf("p", p.id)}${p.new ? "New: " : "Change: "}${esc(p.title)}
     <small>${readBy(p)}</small>
     ${open ? `<div class="org-pre">${esc(p.body)}</div><input data-said placeholder="Say something back (optional)" aria-label="What to say back to the agent" style="width:100%">` : ""}</div>
     <span class="org-u"><button class="l" data-popen="${p.id}">Open</button> · <button class="l" data-read="${p.id}">${open ? "Close" : "Read"}</button><button class="b p sm" data-answer="yes">Yes</button><button class="b sm" data-answer="no">No</button></span></div>`;
@@ -358,7 +413,7 @@ function proposed(key, body, tint) {
 
 /* Today's rows from the chunks, each `[shelf, html]`, and the proposals that
  * have no sheet of their own (a rule has one). */
-const told = () => [...(S.talk ? S.talk.today(talkCtx()) : []), ...(S.run ? S.run.today(runCtx()) : [])];
+const told = () => [...(S.talk ? S.talk.today(talkCtx()) : []), ...(S.run ? S.run.today(runCtx()) : []), ...(S.num ? S.num.today(numCtx()) : [])];
 const plain = () => { const own = S.run ? S.run.ruled(runCtx()) : new Set(); return S.data.proposals.filter(p => !own.has(p.id)); };
 
 /** The access table as a sentence: features grouped by their level. */
@@ -372,16 +427,23 @@ function levels(access) {
 
 // ---------- the left side ----------
 
-function side() {
-  const { esc } = S.ctx, d = S.data, a = d.records.find(r => r.key === "about");
-  const count = { ...(S.do ? S.do.counts(doCtx()) : {}), ...(S.talk ? S.talk.counts(talkCtx()) : {}), ...(S.run ? S.run.counts(runCtx()) : {}), today: d.paused ? "paused" : plain().length + d.gaps.length + back().length + finished().length + told().filter(([shelf]) => shelf !== "watched").length || "", people: recs("person").length || "", knowledge: d.gaps.length ? plural(d.gaps.length, "gap", "gaps") : recs("page").length || "", about: a?.guesses ? plural(a.guesses, "guess", "guesses") : "" };
-  const on = S.key ? HOME[kindOf(S.key)] : S.view === "proposal" ? "today" : S.view === "gap" ? "knowledge" : S.view === "own" || S.view === "replay" ? "access" : S.view === "service" ? "integrations" : S.view === "review" ? "today" : S.view === "rule" ? "knowledge" : S.view;
-  const here = S.ag ? S.do.draw(doCtx(), "edge") : "";
-  return `<div class="org-side"><button class="org-nav org-name" data-view="all" aria-label="All organizations"${on === "all" ? ' aria-current="page"' : ""}>${esc(d.name || "Organization")}<small>▾</small></button>${SIDE.map(([head, rows]) =>
-    (head ? `<h5>${head}</h5>` : "") + rows.map(([view, name]) => view
-      ? `<button class="org-nav" data-view="${view}"${on === view ? ' aria-current="page"' : ""}>${name}<small>${count[view] ?? ""}</small></button>`
-      : `<button class="org-nav" aria-disabled="true" tabindex="-1">${name}<small>later</small></button>`).join("")).join("")}
-    <button class="org-nav org-mu" data-box style="margin-top:auto">Find<small>Ctrl K</small></button><button class="org-nav org-mu" data-view="features"${on === "features" ? ' aria-current="page"' : ""}>Features</button><button class="org-nav org-mu" data-view="settings"${on === "settings" ? ' aria-current="page"' : ""}>Settings</button><button class="org-nav org-mu" data-view="setup"${on === "setup" ? ' aria-current="page"' : ""}>Setup</button><button class="org-nav org-mu" data-close>Close <small>Esc</small></button>${S.loop ? S.ag ? `<div class="org-sw" aria-hidden="true" style="visibility:hidden"><button tabindex="-1">You</button></div>` : S.loop.draw(loopCtx(), "swtch") : ""}</div>${here}`;
+/* The section a screen belongs under: a record's page under its list, a
+ * proposal under Today. */
+const onNow = () => S.key ? HOME[kindOf(S.key)] : S.view === "proposal" ? "today" : S.view === "gap" ? "knowledge" : S.view === "own" || S.view === "replay" ? "access" : S.view === "service" ? "integrations" : S.view === "review" ? "today" : S.view === "rule" ? "knowledge" : S.view;
+
+/* 1.77, in the window: the section's name where the sheet had a column of
+ * them. What is set up once and looked at rarely is under one name,
+ * Settings, as tabs (frame in-settings). */
+const SET = [["routines", "Routines"], ["integrations", "Integrations"], ["keys", "Keys"], ["access", "Access"], ["log", "Log"]];
+const inSet = v => SET.some(([x]) => x === v) || ["settings", "features", "setup"].includes(v);
+function head() {
+  const on = onNow(), set = inSet(on);
+  // Today and About say their own date and title.
+  const find = `<button class="l" data-box style="margin-left:auto">Find in the records</button>`;
+  // 2.0: under Today the organization's actions are its section's (today()).
+  if (!set && on === "today") return "";
+  if (!set && on === "about") return `<div class="org-hd" style="margin:0">${find}</div>`;
+  return `<div class="org-hd"><h3>${set ? "Settings" : HOME_NAME[on] || cap(on)}</h3>${set ? `<span class="org-seg">${SET.map(([v, n]) => `<button class="b" data-view="${v}" aria-pressed="${on === v}">${n}</button>`).join("")}</span><span class="org-u"><button class="l" data-view="settings">Folder and review</button><button class="l" data-view="features">Features</button><button class="l" data-view="setup">Setup</button></span>` : ""}${find}</div>`;
 }
 
 // ---------- Today (2, 20) ----------
@@ -392,27 +454,130 @@ function today() {
   const week = Date.now() / 1000 - 7 * 86400;
   const said = d.log.filter(l => l.at > week && (l.act === "accepted" || l.act === "declined"));
   const steps = [
-    !a && ["Set up the organization", "Six short steps: what the business is, who is in it, what agents may do.", "setup", "Start setup"],
-    a?.guesses && [`Check ${plural(a.guesses, "guess", "guesses")}`, "About has lines an agent guessed. Agents treat them as unsure until you confirm.", "about", "Open About"],
-    !pastes.length && ["Paste one message", "See the whole loop once: a message, the records an agent makes of it, your yes.", "", "Use the box above"],
-    !d.log.some(l => l.who === "agent") && ["Ask an agent", "Open a panel and ask for anything about the business. It reads the brief first, and what it changes waits here.", "agents", "Open Agents"],
+    !a && ["Set up the organization", "What the business is, who is in it, what agents may do", "setup", "Start setup"],
+    a?.guesses && [`Check ${plural(a.guesses, "guess", "guesses")}`, "Agents treat a guessed line in About as unsure until you confirm it", "about", "Open About"],
+    !pastes.length && ["Paste one message", "A message, the records an agent makes of it, your yes", "", "The box above"],
+    !d.log.some(l => l.who === "agent") && ["Ask an agent", "Ask a panel about the business; what it changes waits here", "agents", "Open Agents"],
   ].filter(Boolean);
   const watched = [
     ...pastes.filter(p => p.updated_at > week).slice(-3).reverse().map(p => [`Pasted ${when(p.updated_at)}: “${p.title}”`, p.key, "What came of it"]),
     ...(a?.guesses ? [[`About has ${plural(a.guesses, "line", "lines")} still a guess`, "about", "Open"]] : []),
   ];
   const talk = told(), toldOn = which => talk.filter(([shelf]) => shelf === which).map(([, html]) => html);
-  const shelf = (name, rows, empty) => `<div class="org-h">${name}${rows.length ? ` · ${rows.length}` : ""}</div>${rows.length ? `<div class="org-card">${rows.join("")}</div>` : `<div class="org-em">${empty}</div>`}`;
-  return `<div class="org-top"><h3>${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h3>
-      <span class="org-u org-mu">${said.length ? `This week: <b>${said.filter(l => l.act === "accepted").length} of ${said.length}</b> proposals accepted` : ""}<button class="l" data-view="review">Weekly review</button>${d.paused ? ` · <span class="org-tag org-wn">Agents paused</span><button class="b p sm" data-pause="0">Resume</button>` : ` · <button class="l" data-pause="1">Pause agents</button>`}</span></div>
-    <div class="org-pb${steps.length ? " first" : ""}"><textarea data-paste rows="1" aria-label="Paste a message" placeholder="Paste a message a customer sent you, or a list. It is kept whole, and an agent files it under the right person."></textarea>
-      <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="b p" data-keep>Keep it</button></span></div>
-    ${steps.length ? `<div class="org-st">${steps.map(([t, s, v, act], i) => `<div class="org-card pad"><span class="org-n">${i + 1}</span><b>${t}</b><small>${s}</small>${v ? `<button class="l" data-view="${v}">${act}</button>` : `<span class="org-mu">${act}</span>`}</div>`).join("")}</div>` : ""}
+  // 2.0: drawn under Today, so on Today's kit: its section heads, rows and
+  // empty lines (ui/kit.js, which Today has loaded), and no date of its own.
+  const sec = (name, n, acts = "") => `<div class="k-sec-h"><span class="k-sec-n">${name}</span>${n ? `<span class="k-sec-c">${n}</span>` : ""}${acts ? `<span class="k-gap"></span>${acts}` : ""}</div>`;
+  const shelf = (name, rows, empty) => `${sec(name, rows.length)}${rows.length ? `<div class="org-shelf">${rows.join("")}</div>` : `<div class="k-empty"><span>${empty}</span></div>`}`;
+  const yes = said.filter(l => l.act === "accepted").length;
+  return `${sec(esc(d.org?.name || "The organization"), 0, `${said.length ? `<span class="org-wk" data-tip="Proposals accepted this week">${yes} of ${said.length} accepted this week</span>` : ""}<button class="k-btn quiet" data-box>Find in the records</button><button class="k-btn quiet" data-view="review">Weekly review</button>${d.paused ? `<span class="k-badge warn">Agents paused</span><button class="k-btn primary" data-pause="0">Resume</button>` : `<button class="k-btn quiet" data-pause="1">Pause agents</button>`}`)}
+    ${S.num ? S.num.tiles(numCtx()) : ""}
+    <div class="org-pb"><textarea data-paste rows="1" aria-label="Paste a message" data-tip="It is kept whole, and an agent files it under the right person" placeholder="Paste a message a customer sent you, or a list"></textarea>
+      <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="k-btn primary" data-keep>Keep it</button></span></div>
+    ${steps.length ? `${sec("Get started", steps.length)}<div class="org-shelf">${steps.map(([t, s, v, act], i) => `<div class="k-row two org-step"><span class="org-n">${i + 1}</span><span class="k-row-m"><span class="k-row-t">${t}</span><span class="k-row-s" data-tip="${s}">${s}</span></span><span class="k-row-e">${v ? `<button class="k-btn${i ? "" : " primary"}" data-view="${v}">${act}</button>` : act}</span></div>`).join("")}</div>` : ""}
     ${shelf("Waiting for your yes", [...plain().map(propRow), ...finished().map(r => `<div class="org-li"><b class="k">Work</b><div>Finished: ${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} says every line of “done means” is met. Done is your word.</small></div><span class="org-u"><button class="l" data-go="${r.key}">Check it</button></span></div>`), ...toldOn("yes")], "Nothing yet. Proposed changes arrive here, each with what the agent read.")}
-    ${shelf("Handed back, with the reason", [...back().map(r => `<div class="org-li"><b class="k">Task</b><div>${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} could not finish: ${esc(fact(r, "Handed back"))}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`), ...d.gaps.map(g => `<div class="org-li"><b class="k">Gap</b><div>${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`), ...toldOn("back")], "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
+    ${shelf("Handed back, with the reason", [...back().map(r => `<div class="org-li"><b class="k">Task</b><div>${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} could not finish: ${esc(fact(r, "Handed back"))}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`), ...d.gaps.map(g => `<div class="org-li"><b class="k">Gap</b><div>${tagOf("g", g.id)}${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`), ...toldOn("back")], "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
     ${shelf("Watched", [...toldOn("watched"), ...watched.map(([t, k, act]) => `<div class="org-li"><div>${esc(t)}</div><span class="org-u"><button class="l" data-go="${k}">${act}</button></span></div>`)], "Nothing yet. Things you may want to know, with no action taken.")}
+    ${S.ctx.host && !S.ctx.merged ? desksNow() : ""}
     ${S.loop ? S.loop.draw(loopCtx(), "pause") : ""}
-    <p class="org-mu" style="margin:14px 0 0">What agents may do: ${esc(levels(d.access))}. <button class="l" data-view="access">Change it in Access</button></p>`;
+    <p class="org-may">What agents may do: ${esc(levels(d.access))}. <button class="l" data-view="access">Change it in Access</button></p>`;
+}
+
+/* 1.77, under Today's shelves: what waits for the reader on each desk of
+ * the organization (a desk's own On you, counted, with the way in), and the
+ * desks themselves, each saying what its agents are doing now. */
+function desksNow() {
+  const { esc } = S.ctx, ds = S.ctx.desks?.() || [];
+  if (!ds.length) return "";
+  const oy = ds.filter(d => d.on_you), busy = d => d.panes.filter(p => p.status && (p.status.agent || p.status.said) === "working").length, stuck = d => d.panes.filter(p => p.status && p.status.blocked).length;
+  const state = d => stuck(d) ? `<small class="org-wn">${plural(stuck(d), "panel needs", "panels need")} you</small>` : busy(d) ? `<small class="org-ok">${plural(busy(d), "agent", "agents")} working</small>` : `<small class="org-mu">${d.panes.length ? "idle" : "no panels yet"}</small>`;
+  return `${oy.length ? `<div class="org-h">On you in its desks · ${oy.reduce((n, d) => n + d.on_you, 0)}</div><div class="org-card">${oy.map(d => `<div class="org-li"><div><span class="org-tag">${esc(d.name)}</span> ${plural(d.on_you, "thing waits", "things wait")} for you there<small>A question, a plan or a hand-over from its agents. It is answered on the desk, or from the corner's On you.</small></div><span class="org-u"><button class="l" data-odesk="${d.id}">Open the desk</button></span></div>`).join("")}</div>` : ""}
+    <div class="org-h">Desks · ${ds.length}</div><div class="org-dks">${ds.map(d => `<button class="org-card" data-odesk="${d.id}" style="text-align:left;font:inherit;color:inherit;cursor:pointer">${esc(d.name)}${state(d)}${(t => t ? `<small class="org-mu">${esc(t)}</small>` : "")(fact(recs("desk").find(r => r.title === d.name) || {}, "Ships"))}</button>`).join("")}</div>`;
+}
+
+/* 1.77: which desk a task, a routine or a conversation is for. Only an
+ * agent on that desk is handed it (a pressed Send goes to any desk after
+ * 15 minutes). With one desk there is nothing to pick, so nothing is shown. */
+function forDesk(r) {
+  const { esc } = S.ctx, ds = S.ctx.desks?.() || [], now = fact(r, "Desk"), same = d => d.name.toLowerCase() === now.toLowerCase();
+  if (ds.length < 2 && !now) return "";
+  return `<select data-for="${esc(r.key)}" aria-label="Which desk it is for"><option value="">Any desk</option>${now && !ds.some(same) ? `<option selected value="${esc(now)}">${esc(now)} (not open, so any desk)</option>` : ""}${ds.map(d => `<option${now && same(d) ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select>`;
+}
+
+// ---------- Keys (1.80: the vault) ----------
+
+/* 1.80: every key on this machine is kept once (src/vault.rs). A key reaches
+ * an organization by a grant, and every desk of it gets the key unless the
+ * organization narrows it to some of them. This page is the vault seen from
+ * the organization on screen: its keys first, each with which of its desks
+ * get it, then every key with the organizations it is granted to. A value
+ * is never here: it goes from the paste to the keychain. */
+const vaultApi = async (path, body) => {
+  const headers = { "content-type": "application/json", "x-snyvi-capability": S.ctx.capability };
+  const r = await fetch(`/api/vault${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+};
+async function vaultLoad() { const s = S, v = await vaultApi(""); if (S === s) s.vault = v; }
+/* What a key is to an organization: null (not here), "all", or the desks
+ * picked. A key for every organization is "all" until one narrows it. */
+const grantIn = (k, org) => { const g = k.grants.find(x => x.org === org); return g ? (g.all ? "all" : g.desks) : k.every_org ? "all" : null; };
+const granted = (k, org) => k.grants.some(x => x.org === org);
+function keys() {
+  const { esc } = S.ctx, v = S.vault, o = S.ctx.org?.() || { id: 0, name: "" };
+  if (!v) return `<div class="org-em">Reading the keys…</div>`;
+  const me = v.orgs.find(x => x.id === o.id) || { desks: [] }, here = v.keys.filter(k => grantIn(k, o.id));
+  const label = k => k.label ? ` <span class="org-mu">${esc(k.label)}</span>` : "";
+  const clash = v.clashes.filter(c => me.desks.some(d => d.id === c.desk)).map(c => {
+    const d = me.desks.find(x => x.id === c.desk), k = v.keys.find(x => x.id === c.keys[0]);
+    return `<div class="org-wn" style="margin:0 0 8px">${esc(d.name)} gets ${esc(c.name)} from ${c.keys.length} keys and uses “${esc(k?.label || c.name)}”. Narrow the others away from it.</div>`;
+  }).join("");
+  const inHere = k => {
+    const g = grantIn(k, o.id), some = g !== "all";
+    return `<div class="org-li"><div><code>${esc(k.name)}</code>${label(k)}${k.every_org && !granted(k, o.id) ? "<small>for every organization</small>" : ""}${some ? `<div class="org-fl" style="margin:6px 0 0">${me.desks.map(d => `<button class="org-tag${g.includes(d.id) ? " org-ok" : ""}" data-vdesk="${k.id}" data-d="${d.id}" aria-pressed="${g.includes(d.id)}">${esc(d.name)}</button>`).join(" ")}</div>` : ""}</div>
+      <span class="org-u"><span class="org-seg"><button class="b" data-vall="${k.id}" aria-pressed="${!some}">All desks</button><button class="b" data-vsome="${k.id}" aria-pressed="${some}">Some desks</button></span></span></div>`;
+  };
+  const editing = k => S.vedit?.id !== k.id ? "" : `<div class="org-fl" style="margin:6px 0 0">${S.vedit.what === "value"
+    ? `<input name="vtext" type="password" placeholder="The new value" aria-label="New value" autocomplete="off">`
+    : `<input name="vtext" value="${esc(k.label)}" placeholder="What tells it apart" aria-label="Label" autocomplete="off">`}<button class="b p" data-vsave="${k.id}">Save</button><button class="l" data-cancel>Cancel</button></div>`;
+  const row = k => S.vgone?.id === k.id
+    ? `<div class="org-li" role="status"><div><code>${esc(k.name)}</code>${label(k)}<small>Removed · its value is gone in a moment</small></div><span class="org-u"><button class="b" data-vback>Undo</button></span></div>`
+    : `<div class="org-li"><div><code>${esc(k.name)}</code>${label(k)}<small>${v.orgs.map(x => `<button class="org-tag${grantIn(k, x.id) ? " org-ok" : ""}" data-vgrant="${k.id}" data-o="${x.id}" aria-pressed="${granted(k, x.id)}">${esc(x.name)}</button>`).join(" ")} <button class="org-tag${k.every_org ? " org-ok" : ""}" data-vevery="${k.id}" aria-pressed="${k.every_org}">Every organization</button> · ${k.used_at ? `used ${ago(k.used_at)}` : "never used"}</small>${editing(k)}</div>
+      <span class="org-u"><button class="l" data-vlabel="${k.id}">Label</button><button class="l" data-vvalue="${k.id}">Replace value</button><button class="l" data-vrm="${k.id}">Remove</button></span></div>`;
+  return `<p class="org-mu" style="margin:0 0 10px">Every key on this machine is kept once, here. A key granted to an organization reaches all its desks, unless you narrow it to some. A value is kept in your keychain and shown nowhere; a command reads it as $(snyvi key NAME).</p>
+    ${clash}<div class="org-h">In ${esc(o.name)} · ${here.length}</div>
+    <div class="org-card">${here.length ? here.map(inHere).join("") : `<div class="org-li"><div class="org-mu">None yet. Grant one below, or add one.</div></div>`}</div>
+    <div class="org-h">Every key · ${v.keys.length}</div>
+    <div class="org-card">${v.keys.length ? v.keys.map(row).join("") : `<div class="org-li"><div class="org-mu">None yet.</div></div>`}</div>
+    <div class="org-h">Add a key</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input name="kname" placeholder="NAME, as a command reads it" aria-label="Key name" autocomplete="off"><input name="kvalue" type="password" placeholder="Value" aria-label="Key value" autocomplete="off"><input name="klabel" placeholder="Label, e.g. OpenRouter, gameexp" aria-label="Label" autocomplete="off"><button class="b p" data-keyadd>Keep it for ${esc(o.name)}</button></div>`;
+}
+
+/* A press on the vault page: whether it was one. Each change is the
+ * daemon's to refuse (a desk would get two keys of one name), and its words
+ * come back as the toast's. */
+async function vaultClick(s, ds) {
+  const v = s.vault, o = s.ctx.org?.().id, k = id => v?.keys.find(x => x.id === +id);
+  const grant = (id, body) => vaultApi(`/${id}/grant`, { org: o, ...body });
+  if (ds.vall) await grant(ds.vall, { on: true, all: true });
+  else if (ds.vsome) await grant(ds.vsome, { on: true, all: false, desks: (v.orgs.find(x => x.id === o)?.desks || []).map(d => d.id) });
+  else if (ds.vdesk) { const g = grantIn(k(ds.vdesk), o), d = +ds.d; await grant(ds.vdesk, { on: true, all: false, desks: g.includes(d) ? g.filter(x => x !== d) : [...g, d] }); }
+  else if (ds.vgrant) await vaultApi(`/${ds.vgrant}/grant`, { org: +ds.o, on: !granted(k(ds.vgrant), +ds.o) });
+  else if (ds.vevery) await vaultApi(`/${ds.vevery}`, { every_org: !k(ds.vevery).every_org });
+  else if (ds.vlabel || ds.vvalue) { s.vedit = { id: +(ds.vlabel || ds.vvalue), what: ds.vlabel ? "label" : "value" }; draw(); s.el.querySelector('[name="vtext"]')?.focus(); return true; }
+  else if (ds.vsave) { const t = s.el.querySelector('[name="vtext"]').value; await vaultApi(`/${ds.vsave}`, s.vedit.what === "value" ? { value: t } : { label: t }); s.vedit = null; }
+  else if (ds.vrm) {
+    if (s.vgone) { clearTimeout(s.vgone.timer); await vaultApi(`/${s.vgone.id}/remove`, {}).catch(() => {}); }
+    const g = { id: +ds.vrm }; s.vgone = g;
+    g.timer = setTimeout(async () => { if (s.vgone !== g) return; s.vgone = null; try { await vaultApi(`/${g.id}/remove`, {}); } catch (e) { s.ctx.toast("Could not remove it", { sub: e }); } await vaultLoad().catch(() => {}); if (S === s && s.view === "keys") draw(); }, 5000);
+    draw(); return true;
+  } else if (ds.vback !== undefined) { clearTimeout(s.vgone?.timer); s.vgone = null; draw(); return true; }
+  else if (ds.keyadd !== undefined) {
+    const val = n => s.el.querySelector(`[name="${n}"]`).value;
+    await vaultApi("", { name: val("kname").trim(), value: val("kvalue"), label: val("klabel"), orgs: [o] });
+  } else return false;
+  await vaultLoad(); await s.ctx.reload?.(); if (S === s) draw();
+  return true;
 }
 
 // ---------- About (10) ----------
@@ -424,7 +589,7 @@ function about() {
   return `<div class="org-two"><div>
       <div class="org-top"><h3>${esc(r.title)}</h3><span class="org-u"><button class="l" data-edit>Edit</button></span></div>
       <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${r.guesses ? ` · ${plural(r.guesses, "line", "lines")} still to check` : ""}${n ? ` · ${n} proposed` : ""}</div>
-      ${S.edit ? editor(r) : md(w.body, r.key) + proposed("about", w.body)}
+      ${S.edit ? editor(r) : fieldsBox(w, r) + md(w.body, r.key) + proposed("about", w.body)}
     </div><div class="org-side2">
       <div class="org-h" style="margin-top:0">In every brief</div><div class="org-pre">${esc(S.data.brief || "")}</div>
       <div class="org-mu">The first 120 words, so short is better.</div>
@@ -495,16 +660,32 @@ function knowledge() {
 
 // ---------- a record's page (3, 28) ----------
 
-function record() {
+/* 1.78: the fields its kind has, filled or not, then the facts that are no
+   field as they were. An empty one says whose it is to fill; an agent's
+   unconfirmed value has Right and Fix where it stands. */
+function fieldsBox(w, r) {
+  const { esc } = S.ctx, fs = w.fields, named = new Set(fs.map(f => f.name.toLowerCase()));
+  const rest = (r.facts || []).filter(([k]) => !named.has(k.toLowerCase()));
+  const wait = f => waitingFor(r.key).find(p => p.field === f.name);
+  const src = f => f.at ? `${esc(who(f.by))}${f.source ? ` · from ${esc(f.source)}` : ""} · ${ago(f.at)}${f.stale ? " · old, an agent will look again" : ""}` : f.value ? "no source" : "";
+  const row = f => S.fix === f.name
+    ? `<div data-form="field"><span class="n">${esc(f.name)}</span><span class="a"><button class="b" data-fsave="${esc(f.name)}">Save</button> <button class="l" data-cancel>Cancel</button></span><input name="fvalue" value="${esc(f.value)}" aria-label="${esc(f.name)}" placeholder="${f.ty === "date" ? "2026-12-31" : esc(f.ty)}"></div>`
+    : `<div><span class="n">${esc(f.name)}</span><span class="a">${f.guess && f.value ? `<button class="l" data-fright="${esc(f.name)}">Right</button> ` : ""}<button class="l" data-ffix="${esc(f.name)}">${f.value ? "Fix" : "Set"}</button></span><span class="v${f.stale ? " o" : ""}">${f.value ? `${f.guess ? `<span class="g">${esc(f.value)} · guess</span>` : esc(f.value)}<small>${src(f)}</small>` : `<span class="org-mu">${wait(f) ? `${esc(fact(wait(f), f.name))} · waits for your yes` : f.asked ? "asked · waits on you" : f.fill === "decided" ? "yours to set" : "an agent fills this"}</span>`}</span></div>`;
+  return `${fs.length ? `<div class="org-mu" style="margin-top:14px">${fs.filter(f => f.value).length} of ${fs.length} fields · <button class="l" data-go="collections/${r.kind}">The list</button></div><div class="org-fs">${fs.map(row).join("")}</div>` : ""}${rest.length ? `<div class="org-fx">${rest.map(([k, v]) => `<div><small>${esc(k)}</small>${esc(v)}</div>`).join("")}</div>` : ""}`;
+}
+
+function record(above = "") {
   const { esc } = S.ctx, w = S.whole, r = w.record, home = HOME[r.kind];
   const linked = [...new Set([...w.links, ...w.linked_from])].filter(k => S.data.records.some(x => x.key === k));
   const under = r.kind === "goal" ? recs("task").filter(t => fact(t, "Goal") === r.key) : [];
   const groups = ["person", "page", "about", "handbook", "paste", "goal", "task", "message", "service"].map(k => [k, linked.filter(l => kindOf(l) === k)]).filter(([, l]) => l.length);
-  return `<div class="org-two"><div>
-      <div class="org-mu"><button class="l" data-view="${home}">‹ ${HOME_NAME[home]}</button></div>
+  // 1.78: a figure's chart wants the page's width, so its head and chart go above the two columns.
+  const top = `<div class="org-mu"><button class="l" data-view="${home}">‹ ${HOME_NAME[home]}</button></div>
       <div class="org-top"><h3>${esc(r.title)}</h3>${r.state ? `<span class="org-tag">${esc(r.state)}</span>` : ""}<span class="org-u"><button class="l" data-edit>Edit</button></span></div>
-      <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${r.guesses ? ` · ${r.guesses} still a guess` : ""}</div>
-      ${S.edit ? editor(r) : `${r.facts?.length ? `<div class="org-fx">${r.facts.map(([k, v]) => `<div><small>${esc(k)}</small>${esc(v)}</div>`).join("")}</div>` : ""}${md(w.body, r.key)}${proposed(r.key, w.body)}`}
+      <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}${r.guesses ? ` · ${r.guesses} still a guess` : ""}</div>`;
+  const wide = above && !S.edit;
+  return `${wide ? top + above : ""}<div class="org-two"><div>
+      ${wide ? "" : top}${S.edit ? editor(r) : `${fieldsBox(w, r)}${md(w.body, r.key)}${proposed(r.key, w.body)}`}
       ${under.length ? `<div class="org-h">Tasks · ${under.filter(t => t.state === "done").length} of ${under.length} done</div><div class="org-card">${under.map(t => `<div class="org-li"><div><button class="l" data-go="${t.key}">${esc(t.title)}</button></div><span class="org-tag">${esc(t.state || "open")}</span></div>`).join("")}</div>` : ""}
       <div class="org-h">History</div>${history(w)}
     </div><div class="org-side2">
@@ -544,7 +725,7 @@ function paste() {
 
 // ---------- drawing and the presses ----------
 
-const VIEWS = { today, about, people, knowledge };
+const VIEWS = { today, about, people, knowledge, keys };
 /* The views that are the loop chunk's. */
 const LOOP = ["access", "log", "proposal", "gap"];
 /* And the Do chunk's. */
@@ -556,17 +737,29 @@ const RUN = ["routines", "review", "rule", "settings", "features", "all"];
 
 function draw() {
   const s = S, lc = loopCtx();
-  if (s.ag) { s.el.innerHTML = side(); return; }
   const lost = `<div class="org-em">This screen did not load. Close the organization and open it again.</div>`;
   const main = s.view === "setup" && s.setupMod ? s.setupMod.draw(setupCtx())
     : s.agent && s.loop ? s.loop.draw(lc, "agent")
-    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : ["routine", "skill"].includes(s.whole.kind) && s.run ? s.run.draw(runCtx(), "routines") : s.whole.kind === "review" && s.run ? s.run.draw(runCtx(), "review") : record())
+    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : ["routine", "skill"].includes(s.whole.kind) && s.run ? s.run.draw(runCtx(), "routines") : s.whole.kind === "review" && s.run ? s.run.draw(runCtx(), "review") : s.whole.kind === "dashboard" && s.num && !s.edit ? boardPage() : s.whole.kind === "number" && s.num ? record(s.num.draw(numCtx(), "figure")) : record())
     : LOOP.includes(s.view) ? (s.loop ? s.loop.draw(lc, s.view) + (s.view === "access" && s.talk ? s.talk.draw(talkCtx(), "outrows") : "") : lost)
     : TALK.includes(s.view) ? (s.talk ? s.talk.draw(talkCtx(), s.view) : lost)
     : DO.includes(s.view) ? (s.do ? s.do.draw(doCtx(), s.view) : lost)
     : RUN.includes(s.view) ? (s.run ? s.run.draw(runCtx(), s.view) : lost)
+    : s.view === "numbers" ? (s.num ? s.num.draw(numCtx(), "numbers") : lost)
     : (VIEWS[s.view] || today)();
-  s.el.innerHTML = `${side()}<div class="org-main">${main}</div>${s.ask && s.loop ? s.loop.draw(lc, "ask") : ""}`;
+  s.el.innerHTML = `<div class="org-main">${head()}${main}</div>${s.ask && s.loop ? s.loop.draw(lc, "ask") : ""}`;
+  s.num?.after(numCtx());
+}
+
+/* 1.78: a dashboard's own page: drawn, with its text a press away. */
+function boardPage() {
+  const { esc } = S.ctx, w = S.whole, r = w.record, d = S.ndash;
+  return `<div class="org-mu"><button class="l" data-view="numbers">‹ Numbers</button></div>
+    <div class="org-top"><h3>${esc(r.title)}</h3><span class="org-u"><button class="l" data-edit>Edit its text</button></span></div>
+    <div class="org-mu">Last changed ${ago(r.updated_at)} by ${esc(who(r.updated_by))}</div>
+    ${d?.problems?.length ? `<div class="org-wn" style="margin-top:8px">${d.problems.map(esc).join(" · ")}</div>` : ""}
+    ${proposed(r.key, w.body)}${S.num.draw(numCtx(), "dashboard")}
+    <div class="org-h">History</div>${history(w)}`;
 }
 
 /* What the loop chunk is handed: the lot, the ways to read and go, and the
@@ -575,21 +768,25 @@ const loopCtx = () => ({ S, api, go, load, draw, see, when, plural, titleOf, lin
 
 /* What the Do chunk is handed: the lot, and the pieces of a record's page it
  * draws a task's with. */
-const doCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, titleOf, recs, waitingFor, md, editor, history, fileBox, newForm, propRow, proposed });
+const doCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, titleOf, recs, waitingFor, md, editor, history, fileBox, newForm, propRow, proposed, forDesk });
 
 /* What the talk chunk is handed: the lot, and a record's history as its page
  * draws it. */
-const talkCtx = () => ({ S, api, go, load, draw, when, ago, plural, titleOf, recs, history, propRow });
+const talkCtx = () => ({ S, api, go, load, draw, when, ago, plural, titleOf, recs, history, propRow, forDesk });
 
 /* What the run chunk is handed: the lot, and the pieces of a record's page
  * a routine's and a skill's are drawn with. */
-const runCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, lines, levels, recs, md, editor, history, newForm, propRow, proposed });
+const runCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, lines, levels, recs, md, editor, history, newForm, propRow, proposed, forDesk });
+
+/* What the numbers chunk is handed: the lot, the ways to read and go, and Markdown as a page reads it. */
+const numCtx = () => ({ S, api, go, load, draw, when, md: t => md(t) });
 
 /* What the setup chunk is handed: the lot, the ways to save, and where to go. */
 const setupCtx = () => ({ S, api, go, load, draw, lines, bare, plural, LEVELS, GUESS, dock: () => { S.el.classList.add("dock"); S.el.setAttribute("aria-modal", "false"); draw(); } });
 
 function onInput(e) {
   const t = e.target;
+  if (t.matches("[data-for]")) return void api("/for", { key: t.dataset.for, desk: t.value }).then(load).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
   if (S.do?.input(doCtx(), t)) return;
   if (S.talk?.input(talkCtx(), t)) return;
   if (t.matches("[data-ask], [data-budget]")) S.loop?.input(loopCtx(), t).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
@@ -616,10 +813,10 @@ function onKey(e) {
   if (S.do?.esc(doCtx())) return;
   if (S.talk?.esc(talkCtx())) return;
   if (S.run?.esc(runCtx())) return;
+  if (S.num?.esc(numCtx())) return;
   if (S.ask) S.loop.box(loopCtx(), false);
   else if (S.edit || S.form || S.pedit || S.psay) { S.edit = S.pedit = S.psay = false; S.form = null; draw(); }
   else if (S.el.classList.contains("dock")) go("setup");
-  else close();
 }
 
 /* A record's own name in its folder, as a save names it. */
@@ -671,11 +868,17 @@ async function onClick(e) {
     if (await s.do?.click(doCtx(), b)) return;
     if (await s.talk?.click(talkCtx(), b)) return;
     if (await s.run?.click(runCtx(), b)) return;
+    if (await s.num?.click(numCtx(), b)) return;
     if (ds.close !== undefined) close();
+    else if (ds.odesk) s.ctx.openDesk?.(Number(ds.odesk));
+    else if (s.view === "keys" && await vaultClick(s, ds)) return;
     else if (ds.view) await go(ds.view);
     else if (ds.go) await go(HOME[kindOf(ds.go)], ds.go);
     else if (ds.edit !== undefined) { s.edit = true; draw(); s.el.querySelector('[name="body"]')?.focus(); }
-    else if (ds.cancel !== undefined) { s.edit = false; s.form = null; s.tsay = false; s.cedit = s.csay = false; draw(); }
+    else if (ds.fright) { await api("/field", { key: s.whole.key, field: ds.fright }); await load(); }
+    else if (ds.ffix) { s.fix = ds.ffix; draw(); s.el.querySelector('[name="fvalue"]')?.focus(); }
+    else if (ds.fsave) { await api("/field", { key: s.whole.key, field: ds.fsave, value: s.el.querySelector('[name="fvalue"]').value }); s.fix = ""; await load(); }
+    else if (ds.cancel !== undefined) { s.vedit = null; s.fix = ""; s.edit = false; s.form = null; s.tsay = false; s.cedit = s.csay = false; draw(); }
     else if (ds.new) { s.form = ds.new; draw(); s.el.querySelector('[data-form="new"] input')?.focus(); }
     else if (ds.save !== undefined) await save(b.closest("[data-form]"));
     else if (ds.right) await right(Number(ds.right));

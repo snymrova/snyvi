@@ -37,7 +37,6 @@ Pick the two or three that fit the project; never all of them at once.
 | X, Bluesky | the day it ships | One post replying to the ship (the release, the merged PR, the demo), with one picture or a short clip. Not a thread of pitches. |
 | The blog | within a week | The story: what was hard, what you learned, the numbers. It is what the other posts link to. |
 | Listings | any week | Alternatives and "best X" lists, awesome-lists, directories for the ecosystem. A comparison page ("<name> vs <what people use instead>") is what search engines and LLMs cite most. |
-| The page | when it truly shipped | `offer` post once, if the desk has a page (the brief says). |
 
 ## Each draft: check before you send it
 
@@ -46,7 +45,7 @@ Say which of these you checked, in the draft's foot:
 - **The hour** it should go out, in the user's time and in UTC.
 - **The title's length**, counted, against the channel's limit.
 - **The disclosure** the channel asks for, if any.
-- **One link**, to the thing itself (the repo, the page), not three.
+- **One link**, to the thing itself (the repo, the site), not three.
 - **Words a person wrote**: no lists of adjectives, no "I'm excited to
   announce", no claims the code does not back.
 
@@ -61,11 +60,9 @@ Say which of these you checked, in the draft's foot:
   a routine (`offer` routine, with the asking put in `waits`), never a thing
   you check on your own.
 
-## Three things not to do
+## Two things not to do
 
 1. **Never post**, sign in, or send anything on your own: draft, and leave
    the line for the user.
 2. **Never more than one picture** a post, and never five posts in a day.
    No vote rings, no asking friends to upvote: a flagged account is gone.
-3. **Never a second `offer` post** for the same thing: it only updates the
-   card.

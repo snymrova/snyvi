@@ -109,7 +109,30 @@ const rowAfter = r => r.nextElementSibling || r.parentElement.nextElementSibling
 
 function dropView(v) {
   v.io.disconnect();
+  v.ro?.disconnect();
+  // Its pixels go now, not whenever the collector finds the element: a
+  // canvas the size of the pane, in device pixels, was held for each.
+  if (v.cv) v.cv.width = v.cv.height = 0;
+  v.el?.remove();
   views.delete(v.id);
+}
+
+/** A pane out of sight gives its canvas back (memory audit 2026-12-13):
+ *  every pane of every tab and the back's were each a canvas the size of
+ *  the pane in device pixels, kept while nobody could see them. The cells
+ *  stay; the pixels go, and the CSS size stays, so nothing moves. */
+function freeCanvas(v) {
+  if (v.freed || !v.cv) return;
+  v.freed = true;
+  v.behind = true;
+  v.cv.width = v.cv.height = 0;
+}
+/** Back in sight: the canvas its size again, and `catchUp` draws it whole. */
+function wakeCanvas(v) {
+  if (!v.freed) return;
+  v.freed = false;
+  v.behind = true;
+  if (v.rows) sizeCanvas(v);
 }
 
 const bornOf = v => (v.status.accent ? parseInt(v.status.accent.slice(1), 16) : -1);
@@ -342,8 +365,10 @@ function text(v) {
 function sizeCanvas(v) {
   const k = window.devicePixelRatio || 1;
   v.k = k;
-  v.cv.width = Math.max(1, Math.round(v.cols * cellW * k));
-  v.cv.height = Math.max(1, Math.round(v.rows * LINE_PX * k));
+  if (!v.freed) {
+    v.cv.width = Math.max(1, Math.round(v.cols * cellW * k));
+    v.cv.height = Math.max(1, Math.round(v.rows * LINE_PX * k));
+  }
   v.cv.style.width = v.cols * cellW + "px";
   v.cv.style.height = v.rows * LINE_PX + "px";
   v.pal = null;
@@ -412,7 +437,7 @@ function tint(ch, col) {
     c.globalCompositeOperation = "source-in";
     c.fillStyle = col;
     c.fillRect(0, 0, t.width, t.height);
-    if (TINT.size > 2048) TINT.clear();
+    if (TINT.size > 512) TINT.clear();
     TINT.set(key, t);
   }
   return t;
@@ -524,7 +549,7 @@ function up(v, k, inSight) {
     for (let i = 0; i < k; i++) { const d = v.scr.firstElementChild; d.textContent = ""; v.scr.append(d); }
     v.stale = new Set([...v.stale].filter(y => y >= k).map(y => y - k));
   }
-  if (!inSight) return;
+  if (!inSight || v.freed) return;
   // Moved by a whole number of device pixels only; a row that does not
   // start on one would come out a pixel off, so that density draws whole.
   const d = k * LINE_PX * v.k, W = v.cv.width, H = v.cv.height;
@@ -558,7 +583,7 @@ function upPad(W, H) {
 
 /** Every row again: the size, the theme, the font or the density changed. */
 function drawAll(v) {
-  if (!v.rows || !v.g) return;
+  if (!v.rows || !v.g || v.freed) return;
   born = bornOf(v);
   for (let y = 0; y < v.rows; y++) drawRow(v, y);
 }

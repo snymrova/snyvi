@@ -1,4 +1,4 @@
-//! A desk's keys and the Claude accounts (`crate::desk`, `crate::accounts`):
+//! A desk's keys (`crate::vault`) and the Claude accounts (`crate::accounts`):
 //! names and labels here, values in `crate::secrets`, which is why a reset
 //! hands back what it took. Beside the store rather than in it, as `talk` is.
 //! A desk's links (`crate::links`) are here too: the desk's, and thin.
@@ -21,17 +21,18 @@ impl Store {
         crate::links::hide_on(&self.conn.lock().unwrap(), desk_id, id, hidden)
     }
 
-    /// A desk's keys by name: its own and the every-desk ones (`desk::keys`).
+    /// A desk's keys by name, as the vault grants them (`vault::for_desk`).
+    /// Every reader that starts a program with keys comes through here: a
+    /// panel's environment, `snyvi key NAME`, a routine's gate.
     pub fn desk_keys(&self, desk_id: i64) -> Result<Vec<desk::DeskKey>> {
-        desk::keys(&self.conn.lock().unwrap(), desk_id)
+        crate::vault::for_desk(&self.conn.lock().unwrap(), desk_id)
     }
 
+    /// Keep a key for a desk, every desk or an organization, the way one
+    /// was kept before the vault (`vault::keep_owned`).
+    #[cfg(test)]
     pub fn add_desk_key(&self, desk_id: i64, name: &str, provider: &str) -> Result<()> {
         desk::add_key(&self.conn.lock().unwrap(), desk_id, name, provider, now())
-    }
-
-    pub fn remove_desk_key(&self, desk_id: i64, name: &str) -> Result<bool> {
-        desk::remove_key(&self.conn.lock().unwrap(), desk_id, name)
     }
 
     pub fn touch_desk_keys(&self, keys: &[desk::DeskKey]) -> Result<()> {
@@ -82,29 +83,20 @@ impl Store {
     pub fn touch_claude_account(&self, id: i64) -> Result<()> {
         accounts::touch(&self.conn.lock().unwrap(), id, now())
     }
-
-    /// The keys of desks `prune_desks` is about to end, taken off unless
-    /// `dry_run`; the caller forgets their values.
-    pub fn prune_desk_keys(&self, before: i64, dry_run: bool) -> Result<Vec<(i64, String)>> {
-        desk::prune_keys(&self.conn.lock().unwrap(), before, dry_run)
-    }
 }
 
-/// What a reset took whose values live outside the database: the keys,
-/// (desk, name), and the Claude accounts' ids.
+/// What a reset took whose values live outside the database: the vault's
+/// accounts (`vault::accounts`), and the Claude accounts' ids.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Held {
-    pub keys: Vec<(i64, String)>,
+    pub keys: Vec<String>,
     pub accounts: Vec<i64>,
 }
 
 impl Held {
     /// What the database holds of them now.
     pub(super) fn of(conn: &Connection) -> Result<Held> {
-        let keys = conn
-            .prepare("SELECT desk_id, name FROM desk_keys")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
+        let keys = crate::vault::accounts(conn)?;
         let accounts = accounts::list(conn)?.into_iter().map(|a| a.id).collect();
         Ok(Held { keys, accounts })
     }
@@ -112,8 +104,8 @@ impl Held {
     /// Each value, gone from wherever it was kept. Blocking, as every
     /// `Secrets` call is.
     pub fn forget(&self, secrets: &crate::secrets::Secrets) {
-        for (desk, name) in &self.keys {
-            secrets.forget(*desk, name);
+        for account in &self.keys {
+            secrets.forget_account(account);
         }
         for id in &self.accounts {
             secrets.forget_claude(*id);

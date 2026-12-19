@@ -415,10 +415,10 @@ already started `claude --resume`.
 **Removed in 1.67** (plan f586a9fe09): the runner, the planner, the routes
 and the window's part are gone, and with them this section's exception:
 the daemon no longer starts an agent on a plan of its own. What replaced
-it is the line (`src/desk/line.rs`): the reader orders their notes and
-presses Start next, and the panel that press opens is started with
-snyvi's fixed words and the note's number (`api_line::words`), never a
-step a model or a friend wrote. `src/pipeline.rs` keeps the two tables,
+it was the line (1.67-1.78, gone in 1.79): the reader ordered their notes
+and pressed Start next, and the panel that press opened was started with
+snyvi's fixed words and the note's number, never a step a model or a
+friend wrote. `src/pipeline.rs` keeps the two tables,
 since nothing is deleted. The paragraph below is how it stood until then.
 
 **Hidden since 1.43** (2026-10-16): the window no longer offered pipelines
@@ -477,6 +477,11 @@ it or runs it now; an agent may only suggest it.
 
 1.63 (plan d621276291) keeps every line above and adds:
 
+(1.79 took out the watch, its events and `snyvi routine wake`: the prompt is
+`/<cmd> <a time's words>` and nothing else, and what a gate prints is read
+and left. The lines below about the watch, its shape and its batches are
+history.)
+
 - a routine has up to six times (`routine_times`), each with the words that
   hour adds to its prompt and an Only if tick; `routines.due_at` is their
   soonest, 0 with none, and a draft may have none. The clock takes one set
@@ -487,7 +492,8 @@ it or runs it now; an agent may only suggest it.
   characters). A line out of its shape is dropped and counted, never cut
   to fit; a run takes at most 20, used at its start whether it runs or not
 - the gate (Only if) and the watch (Wakes on) are commands the reader
-  allowed, run as a widget's command is (`src/server/routine_gate.rs`): a
+  allowed, run by `src/server/routine_gate.rs` with the login PATH
+  `src/server/shell_path.rs` reads: a
   cleared environment with the routine's scripts folder first on PATH and
   only the desk's keys their text names, never the token or a panel's
   environment; output capped, a minute at most for a gate, the whole

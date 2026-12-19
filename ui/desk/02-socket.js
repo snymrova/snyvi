@@ -41,6 +41,10 @@ async function watch() {
     for (const id of fresh) { const v = views.get(id); v.asked = true; clearRows(v, v.old); clearRows(v, v.sb); }
   }
   say({ t: "watch", panes: ids });
+  // A size measured before the socket was open went nowhere (`say` drops
+  // it), and fit() sends one only when it changes: each pane's is told again
+  // here. The daemon leaves a pane told the size it has alone (pane.rs).
+  for (const v of views.values()) if (v.size) { const [c, r] = v.size.split("x"); say({ t: "size", p: v.id, c: +c, r: +r }); }
   // A new socket knows nothing of which panes are out of sight.
   if (fresh.length) paced = null;
   pace();
@@ -55,6 +59,8 @@ async function watch() {
 const seen = v => !document.hidden && (reading == null || fdock?.pane === v.id) && v.el.isConnected && (!isBack(v.pane) || drawerOn === v.id) && !v.el.parentElement?.classList.contains("dk-gbox");
 let paced = null;
 function pace() {
+  // A hidden window frees nothing: a switch of windows would repaint all.
+  if (!document.hidden) for (const v of views.values()) if (!seen(v)) freeCanvas(v); else if (v.freed) catchUp(v);
   const slow = [...views.values()].filter(v => !seen(v)).map(v => v.id).sort();
   if (String(slow) === paced) return;
   paced = String(slow);
@@ -64,6 +70,7 @@ function pace() {
  *  text over it caught up soon, as after any frame. */
 function catchUp(v) {
   if (!seen(v)) return;
+  wakeCanvas(v);
   if (v.behind) { v.behind = false; drawAll(v); if (v.pinned) v.body.scrollTop = v.body.scrollHeight; }
   if (v.stale.size && !v.textT) v.textT = setTimeout(() => textSoon(v), TEXT_MS);
 }
@@ -164,6 +171,8 @@ function paint(v, f) {
   // the pane whole when it is back.
   const inSight = seen(v);
   if (!inSight) v.behind = true;
+  // In sight before `pace` has run: its canvas back, whole, before the rows.
+  else if (v.freed) { wakeCanvas(v); v.behind = false; drawAll(v); }
   if (f.up) up(v, f.up, inSight);
   if (f.r) {
     for (const [y, x0, runs] of f.r) {

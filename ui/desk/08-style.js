@@ -6,7 +6,7 @@ function style() {
   if (document.getElementById("desk-css")) return;
   const s = document.createElement("style");
   s.id = "desk-css";
-  s.textContent = RAIL_CSS + CSS + THREAD_CSS + ONYOU_CSS + ELSEWHERE_CSS + SIGNIN_CSS + FIRST_CSS + HOVER_CSS + CARDS_CSS + STEPS_CSS + LINKS_CSS + GALLERY_CSS + BACK_CSS + CHANGE_CSS + GROUPS_CSS + CHECKS_CSS + VIEWS_CSS + PAGE_DESK_CSS + DECISIONS_CSS + CLOSED_CSS + LINE_CSS + WAYS_CSS + SWITCH_CSS + REST_CSS + PATH_CSS;
+  s.textContent = RAIL_CSS + CSS + THREAD_CSS + ONYOU_CSS + ELSEWHERE_CSS + SIGNIN_CSS + FIRST_CSS + HOVER_CSS + CARDS_CSS + STEPS_CSS + LINKS_CSS + GALLERY_CSS + BACK_CSS + CHANGE_CSS + GROUPS_CSS + VIEWS_CSS + DECISIONS_CSS + CLOSED_CSS + WAYS_CSS + SWITCH_CSS + PATH_CSS;
   document.head.append(s);
 }
 
@@ -19,22 +19,21 @@ function style() {
  * and only after style() is in, so these left first paint (1.46). First in
  * the sheet, so the desk's own rules after them still win as they did. */
 const RAIL_CSS = `
-.dk-rail > .sec { display: flow-root; }
-.dk-rail > .sec:first-child > .sec-head { margin-top: var(--sp-2); }
-.dk-rail > .sec.folded + .sec > .sec-head { margin-top: var(--sp-1); }
-.dk-rail > .sec > .sec-head { position: sticky; top: 0; z-index: 1; background: var(--bg-side); }
+.dk-rail :is(> .sec, > .dk-tab > .sec) { display: flow-root; }
+.dk-tab > .sec:first-child > .sec-head, .dk-rail > .sec:first-child > .sec-head { margin-top: var(--sp-2); }
+.dk-rail .sec.folded + .sec > .sec-head { margin-top: var(--sp-1); }
+.dk-rail .sec > .sec-head { position: sticky; top: 0; z-index: 1; background: var(--bg-side); }
+.dk-tab > .sec > .sec-head { top: 36px; }
 #rail:has(.dk-rail) { padding-top: var(--head-h); }
 #toc:has(> .dk-rail) { padding-top: 0; mask-image: linear-gradient(#000, #000 calc(100% - 14px), transparent); }
 `;
 
-/* A gallery's outputs (src/widget/gallery.rs): one row of tiles in the
- * box's room, each its size before it loads, so nothing moves. The columns
+/* A gallery's outputs (src/gallery.rs): one row of tiles in the rail's
+ * Gallery section, each its size before it loads, so nothing moves. The columns
  * share the rail's width, and the row is one tile high: what does not fit
  * wraps out of sight whole, never cut at the edge, and \`clip\` keeps a
  * click or a Tab from scrolling it back. Only a desk's rail has one, so
- * the rules are the desk's, not first paint's. With it, what Try once
- * printed on a widget's card: whole, scrolling, since a card is not a
- * seat, with the count it would show. */
+ * the rules are the desk's, not first paint's. */
 const GALLERY_CSS = `
 .gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--gal) * .7), 1fr)); grid-auto-rows: var(--gal); gap: 4px; height: var(--gal); overflow: clip; }
 .gal-t { position: relative; display: grid; place-items: center; padding: 0; border-radius: var(--r-xs); overflow: hidden; background: var(--rule-2); color: var(--fg-3); font-size: var(--fs-micro); line-height: 1.2; cursor: pointer; }
@@ -42,9 +41,6 @@ const GALLERY_CSS = `
 .gal-t:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .gal-v.on { position: absolute; color: #fff; text-shadow: 0 0 3px #000; }
 .gal-x { color: var(--danger); font-weight: 600; }
-.sg-tried.wg-body { height: auto; max-height: 12em; overflow: auto; }
-.sg-count { float: right; margin: 0 0 0 8px; font-weight: 600; }
-.sg-count.ok { color: var(--ok); } .sg-count.warn { color: var(--warn); } .sg-count.bad { color: var(--danger); }
 `;
 
 const CSS = `
@@ -129,7 +125,6 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 .dk-key { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 2px; border-radius: var(--r-sm); }
 .dk-key-n { flex: none; font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--fg); }
 .dk-key-m { flex: 1; min-width: 0; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-.dk-key-x { flex: none; }
 .dk-keys-none { margin: 4px 2px; color: var(--fg-3); }
 .dk-keys-add { display: grid; gap: 6px; padding: 4px 2px 6px; }
 .dk-keys-add label { display: flex; align-items: center; gap: 8px; }
@@ -197,16 +192,15 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
  * widths where it is a column; under them it is a sheet, as before. The
  * strip's first mark brings it back, so the head's button is not needed and
  * its room in the head goes too, except in the window, whose own three
- * buttons still sit at the top right. Not at rest (34-rest.js): there the
- * right side is away whole, and the head's button is the way back. */
+ * buttons still sit at the top right. */
 .dk-strip { display: none; }
 @media (min-width: 1101px) {
-  :root[data-view="desk"][data-rail="0"]:not([data-rest]):not([data-full]) #app:not(:has(#rail.empty)) { grid-template-columns: var(--side-c) minmax(0,1fr) 44px; }
-  :root[data-view="desk"][data-rail="0"]:not([data-rest]):not([data-full]) #rail:not(.empty) { display: flex; padding: 0; }
-  :root[data-view="desk"][data-rail="0"]:not([data-rest]) #rail > :not(.dk-strip, .rail-grip) { display: none; }
-  :root[data-view="desk"][data-rail="0"]:not([data-rest]) .dk-strip { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 52px; }
-  :root[data-view="desk"][data-rail="0"]:not([data-rest]):not([data-frame="page"]) #app:not(:has(#rail.empty)) .dk-head { padding-right: 0; }
-  :root[data-view="desk"][data-rail="0"]:not([data-rest]) #app:not(:has(#rail.empty)) #chrome #btn-rail { display: none; }
+  :root[data-view="desk"][data-rail="0"]:not([data-full]) #app:not(:has(#rail.empty)) { grid-template-columns: var(--side-c) minmax(0,1fr) 44px; }
+  :root[data-view="desk"][data-rail="0"]:not([data-full]) #rail:not(.empty) { display: flex; padding: 0; }
+  :root[data-view="desk"][data-rail="0"] #rail > :not(.dk-strip, .rail-grip) { display: none; }
+  :root[data-view="desk"][data-rail="0"] .dk-strip { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 52px; }
+  :root[data-view="desk"][data-rail="0"]:not([data-frame="page"]) #app:not(:has(#rail.empty)) .dk-head { padding-right: 0; }
+  :root[data-view="desk"][data-rail="0"] #app:not(:has(#rail.empty)) #chrome #btn-rail { display: none; }
 }
 /* Over the window's drag grip, which keeps the strip's empty top. */
 .dk-strip { position: relative; z-index: 1; pointer-events: none; }
@@ -341,6 +335,9 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
  * spinner's frame repaints its row, not the pane or the panes beside it
  * (docs/DESK-PAINT.md, Phase 2). */
 .pn-live { position: relative; will-change: transform; }
+/* Out of sight, no layer: a tab not shown and the back's panels each kept
+ * a compositing layer the size of the pane while hidden. */
+.dk-gbox .pn-live, .dk-drawer:not(.open) .pn-live, .dk-dr-body > .pn:not(.cur) .pn-live { will-change: auto; }
 .pn-scr > div { contain: strict; }
 /* Phase 3: the live rows are drawn on the canvas; the text over it is the same
  * rows, unstyled and unseen, for selection, copy and the caret's reading. */
@@ -480,10 +477,10 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 .dk-docs .age { flex: none; font-family: var(--mono); font-size: var(--fs-micro); color: var(--fg-3); font-variant-numeric: tabular-nums; }
 /* A head's count ends where the rows' times do: the rows sit 8px in, and the
    count carries 4px of its own. */
-.dk-rail > .sec > .sec-head { padding-right: 0; }
+.dk-rail .sec > .sec-head { padding-right: 0; }
 /* A head's + at rest, as the Desks head's is: hidden, its lane held a
  * count one lane in from the next head's (#228). */
-.dk-rail > .sec > .sec-head > .sec-acts { opacity: 1; }
+.dk-rail .sec > .sec-head > .sec-acts { opacity: 1; }
 .dk-docs a.new svg { color: var(--accent); }
 .dk-docs a.new .title { color: var(--fg); font-weight: 550; }
 /* The row, and not the link, carries the hover and the mark, so the copy

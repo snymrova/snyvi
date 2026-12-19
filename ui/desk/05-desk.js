@@ -163,15 +163,17 @@ function launchMark(d, esc) {
  * moves when one arrives. Names only: a value
  * goes from the paste to the daemon and from there to the keychain (or the
  * 0600 file, see src/secrets.rs), and the window never sees it again. The
- * sheet under the slot lists them and takes a new one; a ✕ holds its row for
- * BACK_MS with Undo, as a note's does, and then the value is gone -- the one
- * removal here that is not kept, because a kept secret is still a secret. */
+ * sheet under the slot lists them, each with how it reaches this desk, and
+ * takes a new one. 1.80: every key is the vault's (src/vault.rs); a new one
+ * goes in granted to this desk's organization, to this desk only, or to
+ * every organization, and taking one away or narrowing it is done in the
+ * organization's Settings, Keys, where the whole vault is. */
 const PROVIDERS = [
   ["OpenRouter", "OPENROUTER_API_KEY"], ["ElevenLabs", "ELEVENLABS_API_KEY"], ["GitHub", "GH_TOKEN"],
   ["AWS", "AWS_ACCESS_KEY_ID"], ["AWS secret", "AWS_SECRET_ACCESS_KEY"], ["OpenAI", "OPENAI_API_KEY"],
   ["Anthropic", "ANTHROPIC_API_KEY"], ["Hugging Face", "HF_TOKEN"], ["Replicate", "REPLICATE_API_TOKEN"], ["Stripe", "STRIPE_SECRET_KEY"],
 ];
-let keysOpen = null, keysGone = null;
+let keysOpen = null;
 /** The key just kept, { desk, name }: its row, when the desk's next read
  *  brings it, lights once, so Keep is seen to have done something. */
 let keyNew = null;
@@ -236,7 +238,7 @@ function keysSheet(d) {
       <label><span>Name</span><input name="name" list="dk-key-names" required spellcheck="false" placeholder="e.g. OPENROUTER_API_KEY" pattern="[A-Z][A-Z0-9_]*" maxlength="64" title="capitals, digits and underscores"></label>
       <datalist id="dk-key-names">${PROVIDERS.map(([p, n]) => `<option value="${n}">${p}</option>`).join("")}</datalist>
       <label><span>Value</span><input name="value" type="password" autocomplete="new-password" required placeholder="paste it here"></label>
-      <div class="dk-keys-w"><span>For</span><label><input type="radio" name="every" value="" checked> this desk</label><label><input type="radio" name="every" value="1"> every desk</label><button type="submit">Add</button></div>
+      <div class="dk-keys-w"><span>For</span><label><input type="radio" name="every" value="" checked> its organization's desks</label><label><input type="radio" name="every" value="only"> this desk only</label><label><input type="radio" name="every" value="1"> every organization</label><button type="submit">Add</button></div>
       <p class="dk-keys-say" role="status">Only you can read it, and it is never shown again. Use it as $(snyvi key NAME).</p>
     </form></details>`;
   sheet.querySelector(".dk-key-add").addEventListener("submit", e => keyAdd(d, e));
@@ -267,14 +269,13 @@ function keysRows(d) {
   const rows = ctx.docEl.querySelector(".dk-keys-sheet .dk-keys-rows");
   if (!rows) return;
   const { esc } = ctx, ks = d.keys || [];
-  const gone = k => keysGone && keysGone.desk === d.id && keysGone.name === k.name && keysGone.every === !k.desk_id;
   const lit = k => keyNew && keyNew.desk === d.id && keyNew.name === k.name ? " new" : "";
+  const how = k => k.reach === "desk" ? "this desk only" : k.reach === "org" ? "all desks of its organization" : "every organization";
   // Drawn only when it changed: a row that lit up would light again at every
   // redraw of the desk.
-  const html = ks.length ? ks.map(k => gone(k)
-    ? `<div class="dk-key" role="status"><span class="dk-key-n">${esc(k.name)}</span><span class="dk-key-m">Removed · its value is gone in a moment</span><button type="button" class="dk-undo" data-a="key-back">Undo</button></div>`
-    : `<div class="dk-key${lit(k)}"><span class="dk-key-n">${esc(k.name)}</span><span class="dk-key-m">${k.provider ? esc(k.provider) + " · " : ""}${k.desk_id ? "this desk" : "every desk"} · ${usedSay(k.used_at)}</span><button type="button" class="icon dk-key-x" data-a="key-x" data-n="${esc(k.name)}" data-every="${k.desk_id ? "" : "1"}" data-tip="Take it off ${k.desk_id ? "this desk" : "every desk"}" aria-label="Remove ${esc(k.name)}">${ctx.glyph("x")}</button></div>`).join("")
-    : `<p class="dk-keys-none">None yet. A key goes into the environment of every panel here, and Claude is told its name, never its value.</p>`;
+  const html = (ks.length ? ks.map(k => `<div class="dk-key${lit(k)}"><span class="dk-key-n">${esc(k.name)}</span><span class="dk-key-m">${k.label && k.label !== how(k) ? esc(k.label) + " · " : k.provider && !k.label ? esc(k.provider) + " · " : ""}${how(k)} · ${usedSay(k.used_at)}</span></div>`).join("")
+    : `<p class="dk-keys-none">None yet. A key goes into the environment of every panel here, and Claude is told its name, never its value.</p>`)
+    + `<p class="dk-keys-none"><button type="button" class="l" data-a="key-vault">All keys, and which desks get each</button></p>`;
   if (rows.$html !== html) { rows.innerHTML = html; rows.$html = html; }
 }
 
@@ -298,37 +299,22 @@ function keysClose(back = false) {
 
 async function keyAdd(d, e) {
   e.preventDefault();
-  const f = e.target, name = f.name.value.trim(), value = f.value.value, every = f.every.value === "1";
+  const f = e.target, name = f.name.value.trim(), value = f.value.value, every = f.every.value === "1", only = f.every.value === "only";
   const say = f.querySelector(".dk-keys-say"), btn = f.querySelector("button[type=submit]");
   if (!name || !value) return;
   btn.disabled = true;
   try {
-    const j = await ctx.api(`/api/desks/${d.id}/keys`, { name, value, every, provider: provider(name) });
+    const j = await ctx.api(`/api/desks/${d.id}/keys`, { name, value, every, only, provider: provider(name) });
     f.value.value = ""; f.name.value = "";
     keyNew = { desk: d.id, name };
     setTimeout(() => { if (keyNew && keyNew.name === name) keyNew = null; }, 1600);
     const b = ctx.docEl.querySelector(".dk-keys-b");
     if (b) { b.classList.remove("kept"); void b.offsetWidth; b.classList.add("kept"); b.addEventListener("animationend", () => b.classList.remove("kept"), { once: true }); }
-    say.textContent = `${name} is kept in ${j.kept === "file" ? "a file only you can read" : "your keychain"}. Panels here can use it now, as $(snyvi key ${name}).`;
+    say.textContent = `${name} is kept in ${j.kept === "file" ? "a file only you can read" : "your keychain"}. ${every ? "Every panel" : only ? "Panels on this desk" : "Panels in this organization"} can use it now, as $(snyvi key ${name}).`;
     f.name.focus();
   } catch (err) { say.textContent = `Could not keep it · ${ctx.sayErr(err).why}`; }
   btn.disabled = false;
 }
-
-function keyRemove(d, name, every) {
-  // Only the newest offer stands: two rows both saying Undo cannot both mean
-  // the last thing that happened.
-  if (keysGone) { clearTimeout(keysGone.timer); keyGo(keysGone); }
-  keysGone = { desk: d.id, name, every, timer: 0 };
-  keysGone.timer = setTimeout(() => { const g = keysGone; keysGone = null; keyGo(g); }, BACK_MS);
-  keysRows(d);
-}
-async function keyGo(g) {
-  try { await ctx.api(`/api/desks/${g.desk}/keys/${encodeURIComponent(g.name)}/remove`, { every: g.every }); }
-  catch (e) { ctx.toast(`Could not remove ${g.name}`, e); }
-  const d = current(); if (d && keysOpen === d.id) keysRows(d);
-}
-function keyBack(d) { if (!keysGone) return; clearTimeout(keysGone.timer); keysGone = null; keysRows(d); }
 
 /* ---------- Claude accounts (`crate::accounts`) ----------
  * In the keys sheet, since a token is kept as a key is: which account the
@@ -435,8 +421,7 @@ async function accAdd(d, e) {
  *  one of them (`act` asks). */
 function keysAct(a, b, d) {
   if (a === "keys") keysSheet(d);
-  else if (a === "key-x") keyRemove(d, b.dataset.n, !!b.dataset.every);
-  else if (a === "key-back") keyBack(d);
+  else if (a === "key-vault") { keysClose(); ctx.vault(d.id); }
   else if (a === "acc-x") accRemove(d, +b.dataset.n);
   else if (a === "acc-back") accBack(d);
   else if (a === "acc-renew") accSignIn(d, +b.dataset.n);
@@ -563,7 +548,8 @@ function draw() {
   }
   document.title = `${d.name} · desk`;
   docEl.innerHTML = `<div class="dk"><header class="dk-head" data-tauri-drag-region="deep">${document.querySelector("#chrome .nv")?.outerHTML || ""}${pathHtml()}<span class="dk-root"></span><span class="dk-tabs"></span>` +
-    `<button type="button" class="icon dk-plus" data-plus data-tip="New" data-tip-sub="a panel, or a tab" data-key="ctrl+alt+n" aria-label="New panel or tab" aria-haspopup="menu">+</button>` +
+    `<span class="dk-vs" role="group" aria-label="Views"></span>` +
+    `<button type="button" class="icon dk-plus" data-plus data-tip="New" data-tip-sub="a panel, or a tab" data-key="ctrl+alt+n" aria-label="New panel or tab" aria-haspopup="menu">+ Panel</button>` +
     `<button type="button" class="icon dk-menu" data-desk-menu="${d.id}" data-tip="What this desk can do" aria-label="Desk actions" aria-haspopup="menu">⋯</button></header>` +
     `<div class="dk-grid"><div class="dk-div dk-v" role="separator" aria-orientation="vertical" tabindex="0" data-tip="Drag to resize"></div><div class="dk-div dk-h" role="separator" aria-orientation="horizontal" tabindex="0" data-tip="Drag to resize"></div></div>${DRAWER}<div class="dk-live vh" aria-live="polite"></div></div>`;
   // The folder, said in the head only while the desk is quiet (20-first.js).
