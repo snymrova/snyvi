@@ -334,7 +334,12 @@ async fn sheet_json(app: &Arc<App>, r: &Routine, desk: &crate::desk::Desk) -> se
     } else {
         String::new()
     };
-    let ready = ready(r, desk, text, state).await;
+    let left = app
+        .store
+        .clocked(|c, _| routine::left_panels(c, Some(desk.id)))
+        .map(|v| v.len() as i64)
+        .unwrap_or(0);
+    let ready = ready(r, desk, text, state, left).await;
     let (runs, when) = app
         .store
         .clocked(|c, _| {
@@ -428,6 +433,7 @@ async fn ready(
     desk: &crate::desk::Desk,
     text: &str,
     state: &str,
+    left: i64,
 ) -> Vec<serde_json::Value> {
     let mut v = Vec::new();
     let root = desk.root.clone();
@@ -497,7 +503,8 @@ async fn ready(
         .iter()
         .filter(|p| crate::desk::in_back(p.slot))
         .count() as i64;
-    if !has_panel && back >= crate::desk::BACK {
+    // A removed routine's panel there is closed when a run needs its slot.
+    if !has_panel && back - left >= crate::desk::BACK {
         v.push(item(
             false,
             "the desk's back is full: a run needs a panel there",
@@ -961,6 +968,18 @@ pub(crate) async fn routine_act(
             Ok(d) => Ok(d),
             Err(why) => return refused(StatusCode::CONFLICT, why),
         },
+        // Removed, its panel goes too, stopped first if a run is in it: kept
+        // in the back, it held one of the four slots every routine needs.
+        "remove" => {
+            super::routine_run::stop(&app, &r);
+            let done = app
+                .store
+                .clocked(|c, now| routine::act(c, r.id, routine::Act::Remove, now));
+            if matches!(done, Ok(true)) {
+                super::routine_run::free_left(&app, Some(r.desk_id));
+            }
+            done
+        }
         word => match routine::Act::of(word) {
             Some(a) => app.store.clocked(|c, now| routine::act(c, r.id, a, now)),
             None => return StatusCode::NOT_FOUND.into_response(),

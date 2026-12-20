@@ -35,7 +35,9 @@ async function watch() {
   // Those are left out of one watch and put back in the next, so each gets
   // its snapshot; what it held before is dropped, since the snapshot brings
   // the scrollback again.
-  const ids = [...views.keys()], fresh = ids.filter(id => !views.get(id).asked);
+  // What is on screen first: the daemon watches so many (ws.rs WATCH_MAX),
+  // and past that it is a hidden tab's that goes without, never the one seen.
+  const ids = [...views.keys()].sort((a, b) => seen(views.get(b)) - seen(views.get(a))), fresh = ids.filter(id => !views.get(id).asked);
   if (fresh.length) {
     say({ t: "watch", panes: ids.filter(id => views.get(id).asked) });
     for (const id of fresh) { const v = views.get(id); v.asked = true; clearRows(v, v.old); clearRows(v, v.sb); }

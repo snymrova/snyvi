@@ -8,6 +8,13 @@ use super::*;
 /// trip; anything still silent after this is not a page of ours, and the
 /// deadline is what keeps a connection that will never speak from being held
 /// open by whatever opened it.
+/// The most panes one page watches (2.1.1). It was `desk::SLOTS`, a desk's
+/// grid and back, from before tabs (1.57); the page watches every tab's panes
+/// (the hidden ones paced to a frame a second, desk.js `pace`), so a desk with
+/// eight in its first tab watched none of a new tab's: running, and blank.
+/// Still a bound, so one socket's cost has an end.
+pub(crate) const WATCH_MAX: usize = 64;
+
 pub(crate) const CAPABILITY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The first frame on a desk socket, and the only one read before the
@@ -207,7 +214,7 @@ pub(crate) async fn desk_session(app: Arc<App>, mut socket: WebSocket) {
                             .into_iter()
                             .filter(|id| crate::pane::valid_id(id))
                             .filter(|id| matches!(app.store.pane(id), Ok(Some(_))))
-                            .take(crate::desk::SLOTS as usize)
+                            .take(WATCH_MAX)
                             .collect();
                         watching.retain(|id, (live, task)| {
                             let keep = wanted.contains(id);

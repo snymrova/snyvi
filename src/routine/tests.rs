@@ -730,3 +730,74 @@ fn an_offer_carries_its_triggers_and_only_an_offer_takes_them() {
         "a live routine keeps its time"
     );
 }
+
+/// 2.1.1: a removed routine's panel in the back is one to close, and only
+/// that: not a routine's still on view, not one no routine had, not one the
+/// reader moved into the grid.
+#[test]
+fn a_removed_routines_panel_in_the_back_is_left_and_nothing_else_is() {
+    let mut c = db();
+    for (id, slot) in [
+        ("gone", 5),
+        ("kept", 6),
+        ("mine", 7),
+        ("grid", 2),
+        ("both", 8),
+    ] {
+        c.execute(
+            "INSERT INTO panes(id, desk_id, slot, cwd, created_at) VALUES(?1, 1, ?2, '/tmp/news', 1)",
+            params![id, slot],
+        )
+        .unwrap();
+    }
+    let mut made = |name: &str| {
+        let Added::Routine(r) = add(
+            &mut c,
+            1,
+            &line(&format!("{name} · every day 07:30")),
+            &[],
+            "",
+            &Offer::default(),
+            1,
+        )
+        .unwrap() else {
+            panic!("added");
+        };
+        r.id
+    };
+    let ids: Vec<i64> = ["a", "b", "c", "d"].into_iter().map(&mut made).collect();
+    for (id, pane) in ids.iter().zip(["gone", "kept", "grid", "both"]) {
+        set_pane(&c, *id, pane).unwrap();
+    }
+    assert!(
+        left_panels(&c, Some(1)).unwrap().is_empty(),
+        "nothing removed yet"
+    );
+    for id in [ids[0], ids[2], ids[3]] {
+        assert!(act(&c, id, Act::Remove, 10).unwrap());
+    }
+    // "both": a removed routine's, and a routine on view runs in it too.
+    let Added::Routine(e) = add(
+        &mut c,
+        1,
+        &line("e · every day 08:00"),
+        &[],
+        "",
+        &Offer::default(),
+        1,
+    )
+    .unwrap() else {
+        panic!("added");
+    };
+    set_pane(&c, e.id, "both").unwrap();
+    assert_eq!(left_panels(&c, Some(1)).unwrap(), vec!["gone"]);
+    assert_eq!(left_panels(&c, None).unwrap(), vec!["gone"]);
+    assert!(left_panels(&c, Some(2)).unwrap().is_empty());
+}
+
+/// 2.1.1: a desk keeps as many routines as its back has panels, since each
+/// runs in a panel of its own there.
+#[test]
+fn a_desk_keeps_as_many_routines_as_its_back_holds() {
+    assert_eq!(PER_DESK, crate::desk::BACK);
+}
