@@ -130,6 +130,7 @@ fn unheard(pane: &str, since: i64) -> bool {
 /// those minutes back; set back, it reads as nothing.
 pub(crate) fn spawn(app: Arc<App>) {
     let _ = app.store.clocked(|c, now| routine::end_all(c, now));
+    free_left(&app, None);
     tokio::spawn(async move {
         let mut last = crate::store::now();
         loop {
@@ -610,16 +611,44 @@ async fn start_with(
     }
 }
 
+/// Close the panels removed routines left in the back (`routine::left_panels`),
+/// as the reader's ✕ does: stopped, and kept in `panes_closed` with their
+/// text for Undo. On a routine's Remove, once at start for what earlier
+/// versions left, and when a due run finds the back full. How many closed.
+pub(crate) fn free_left(app: &App, desk: Option<i64>) -> usize {
+    let ids = app
+        .store
+        .clocked(|c, _| routine::left_panels(c, desk))
+        .unwrap_or_default();
+    let mut n = 0;
+    for id in &ids {
+        if matches!(app.store.close_pane(id), Ok(true)) {
+            app.panes.forget(id);
+            n += 1;
+        }
+    }
+    if n > 0 {
+        super::api_desk::desks_moved(app);
+    }
+    n
+}
+
 /// The routine's panel in the back, made at its first run and named by its
 /// line; made again when the reader closed it.
 async fn panel(app: &App, r: &Routine, desk: &crate::desk::Desk) -> anyhow::Result<String> {
     if !r.pane.is_empty() && app.store.pane(&r.pane)?.is_some() {
         return Ok(r.pane.clone());
     }
-    let pane = match app
-        .store
-        .open_pane_on(desk.id, &desk.root, "", false, (0, true))?
-    {
+    let open = || {
+        app.store
+            .open_pane_on(desk.id, &desk.root, "", false, (0, true))
+    };
+    let mut opened = open()?;
+    // Full, and a removed routine's panel holds a slot: that one goes first.
+    if matches!(opened, crate::desk::Opened::DeskFull) && free_left(app, Some(desk.id)) > 0 {
+        opened = open()?;
+    }
+    let pane = match opened {
         crate::desk::Opened::Pane(p) => p,
         crate::desk::Opened::DeskFull => {
             anyhow::bail!("the desk's back is full: close a panel there")

@@ -163,8 +163,11 @@ UPDATE routines SET merged_into = (SELECT keep FROM routine_folds WHERE old = ro
   WHERE id IN (SELECT old FROM routine_folds);
 DROP TABLE routine_folds;";
 
-/// How many routines a desk keeps: a handful is the point.
-pub const PER_DESK: i64 = 6;
+/// How many routines a desk keeps: a handful is the point, and each runs in
+/// a panel of its own in the desk's back, which holds `desk::BACK` (2.1.1).
+/// It was 6 over a back of 4, so a desk's fifth and sixth were kept, allowed
+/// and never ran: their panel had no slot to open in.
+pub const PER_DESK: i64 = crate::desk::BACK;
 /// The longest line a routine is: the reader's words are its prompt.
 pub const WORDS_CHARS: usize = 200;
 /// The longest line kept from a run's last message.
@@ -1100,6 +1103,27 @@ impl Act {
             _ => return None,
         })
     }
+}
+
+/// The panels in a desk's back (every desk's, for `None`) that only removed
+/// routines ran in (2.1.1). A routine keeps its panel from run to run, and
+/// removing one marked its row and left the panel holding a slot of the
+/// back's four: Studio's four new routines were skipped, "the desk's back is
+/// full", behind four panels nothing would use again. A panel a routine on
+/// view still runs in is not one, nor a panel no routine ever had (a dev
+/// server, a log), nor one the reader moved into the grid: that is theirs.
+pub fn left_panels(conn: &Connection, desk_id: Option<i64>) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT p.id FROM panes p
+         WHERE p.slot > ?2 AND (?1 IS NULL OR p.desk_id = ?1)
+           AND EXISTS (SELECT 1 FROM routines r WHERE r.pane = p.id AND r.removed_at != 0)
+           AND NOT EXISTS (SELECT 1 FROM routines r WHERE r.pane = p.id AND r.removed_at = 0)
+         ORDER BY p.desk_id, p.slot",
+    )?;
+    let ids = stmt
+        .query_map(params![desk_id, crate::desk::GRID], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
 }
 
 /// Pause, Resume, Remove from view, Restore. Resume reads the next hour
