@@ -485,7 +485,7 @@ fn the_brief_says_the_business_the_levels_and_what_was_left_out() {
     };
     let b = brief(&c, &root, 1, "OhMyDog", 30).unwrap();
     assert!(b.contains("org_read about has the rest"));
-    assert!(b.contains("1 people"));
+    assert!(b.contains("1 person"));
     assert!(!b.contains("0 knowledge"));
     assert!(b.contains("NOT READ\nknowledge: no access"));
     assert!(b.contains("WAITING FOR THE USER\n1 proposed"));
@@ -1758,4 +1758,73 @@ fn a_desk_gets_a_record_with_its_repo_and_no_token() {
     );
     assert_eq!(w.record.updated_at, 5);
     assert!(log::recent(&c, 1, 5).unwrap().is_empty());
+}
+
+#[test]
+fn the_brief_counts_in_words_that_agree() {
+    assert_eq!(counted(1, "people"), "person");
+    assert_eq!(counted(6, "people"), "people");
+    assert_eq!(counted(1, "knowledge"), "knowledge page");
+    assert_eq!(counted(3, "knowledge"), "knowledge pages");
+    assert_eq!(counted(1, "pastes"), "paste");
+    assert_eq!(counted(0, "reviews"), "reviews");
+}
+
+#[test]
+fn the_brief_says_what_can_be_built_where_an_agent_may_propose_it() {
+    let (_d, root, c) = desk("snyvi-rec-build");
+    let b = brief(&c, &root, 1, "Kulfi", 10).unwrap();
+    assert!(
+        b.contains("\nBUILD\n") && b.contains("kind dashboard") && b.contains("collections/<kind>"),
+        "{b}"
+    );
+    for f in ["numbers", "knowledge", "routines"] {
+        access::set(&c, 1, f, Level::Read, 11).unwrap();
+    }
+    let b = brief(&c, &root, 1, "Kulfi", 12).unwrap();
+    assert!(!b.contains("\nBUILD\n"), "{b}");
+}
+
+#[test]
+fn abouts_three_doubled_fields_leave_its_list_unless_one_was_set() {
+    let (_d, root, c) = desk("snyvi-rec-retire");
+    let list = Draft {
+        kind: "collection".into(),
+        slug: "about".into(),
+        title: "About: fields".into(),
+        body: "Fields.\n\n- What we do: text, decided\n- Customers: text, decided\n- Tone: text, decided\n- Currency: text, decided\n".into(),
+        ..Default::default()
+    };
+    write(&c, &root, 1, &list, "snyvi", 10).unwrap();
+    let about = Draft {
+        kind: "about".into(),
+        title: "About".into(),
+        body: "Dog training.".into(),
+        facts: Some(vec![("Tone".into(), "Warm".into())]),
+        ..Default::default()
+    };
+    write(&c, &root, 1, &about, "you", 11).unwrap();
+    fields::ensure(&c, &root, 1, &[], 12).unwrap();
+    let body = read(&c, &root, 1, "collections/about")
+        .unwrap()
+        .unwrap()
+        .body;
+    assert!(
+        !body.contains("What we do") && !body.contains("Customers"),
+        "{body}"
+    );
+    assert!(
+        body.contains("- Tone: text, decided"),
+        "a set one stays: {body}"
+    );
+    assert!(body.contains("- Currency: text, decided"), "{body}");
+    // A second pass changes nothing.
+    fields::ensure(&c, &root, 1, &[], 13).unwrap();
+    assert_eq!(
+        read(&c, &root, 1, "collections/about")
+            .unwrap()
+            .unwrap()
+            .body,
+        body
+    );
 }

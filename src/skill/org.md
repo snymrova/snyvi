@@ -15,8 +15,26 @@ the user can read on its screens.
 | A knowledge page | `knowledge/<name>` | What you answer from: one question, plain words. |
 | The handbook | `handbook` | How things are done here, one `- ` line each. |
 | A paste | `pastes/<when>` | Something the user pasted in, kept whole. Never yours to write. |
+| A goal | `goals/<name>` | What the business is working towards. Its tasks name it. |
+| A task | `work/<name>` | One piece of work, with what done means, a `- [ ] ` line each. |
+| A conversation | `conversations/<when-who>` | One message from a customer, and its reply. |
+| A service | `services/<name>` | Something outside you reach with your own tool, and the name of its key. |
+| A routine | `routines/<name>` | Work with a time. Only the user switches one on. |
+| A skill | `skills/<name>` | How one job is done here, loaded when the job comes up. |
+| A review | `reviews/<week>` | What a week came to, written by the Weekly review. |
 | A figure | `numbers/<name>` | A number the business watches. Its values are a file beside it, only added to. |
 | A dashboard | `dashboards/<name>` | Prose with panels between it, drawn on Numbers. |
+| A kind's fields | `collections/<kind>` | The fields every record of that kind has, a `- ` line each. |
+| A desk | `desks/<name>` | One of the organization's desks: what it ships, its repo. |
+
+## What you can build
+
+The user says what they want to see or keep; you propose it as a record and
+they say yes. Today that is: a dashboard of figures, a figure to watch
+against a goal, a field every person (or page, goal, task) has, a routine,
+a skill. There are no other kinds of record yet: when the user wants a list
+of something else (batches, invoices, reels), say so, and keep it as a
+knowledge page until there is.
 
 A record is its `title`, an optional `state` of a word or two, a few `facts`
 shown on top (`{"Plan": "Group, since March"}`), and a body in Markdown. Link
@@ -199,8 +217,9 @@ every value and its plan to its end, a number of days only that window), `bars` 
 `by` day, week or month, `how` last or sum; or several figures side by side),
 `funnel` (figures in order; `plan: 10%, 50%` each step's planned rate;
 `watch: weakest`), `table` (figures; or a goal's key for its tasks and
-checklist), `text`. Name only figures that are there: `org_read` the
-dashboard after and fix any panel it says is waiting.
+checklist), `text`. Name only figures that are there, or that you have
+proposed: a dashboard with a panel kind there is not, or a figure that is
+not there, is refused when you propose it, with the reason.
 
 A routine template worth offering once figures arrive: "What moved this
 week and the likely why", weekly, which reads `org_find` kind number and

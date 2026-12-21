@@ -694,7 +694,7 @@ pub fn measure(
             let d = Draft {
                 kind: "number".into(),
                 slug: slug_part.to_string(),
-                title: slug_part.replace('-', " "),
+                title: titled(slug_part),
                 facts: Some(vec![("Source".to_string(), source.clone())]),
                 ..Default::default()
             };
@@ -927,4 +927,15 @@ fn fill_goals(conn: &Connection, root: &str, org: i64, key: &str, now: i64) -> R
         )?;
     }
     Ok(())
+}
+
+/// A figure's first title from the name a collector measured it by:
+/// `app-back-day1` is "App back day1". The reader renames it as any record.
+pub(super) fn titled(slug: &str) -> String {
+    let words = slug.replace(['-', '_'], " ");
+    let mut c = words.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => words,
+    }
 }

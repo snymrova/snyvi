@@ -4580,7 +4580,7 @@ async function orgRows(cdp, base, token) {
     // Its Today is the Nav's first row; its sections are the Head's tabs there.
     await p.clickOn(`#nav-top a[data-org="today"]`);
     await until(`location.pathname === "/org/${org}" && !!document.querySelector('#hd a[data-org="work"]')`);
-    const sections = await p.ev(`[...document.querySelectorAll("#hd a[data-org]")].map(e => e.dataset.org).join(" ")`);
+    const sections = await p.ev(`[...document.querySelectorAll("#hd nav a[data-org]")].map(e => e.dataset.org).join(" ")`);
     rows.push(["its Head has Today, Work, Conversations, Numbers, People, Knowledge and Settings", sections === "today work conversations numbers people knowledge routines", sections || "no tabs in the Head"]);
 
     // A section opens in the middle, not over the page, and is a place.
@@ -4664,6 +4664,48 @@ async function orgRows(cdp, base, token) {
     const tiled = await until(`!!document.querySelector('#doc .org-nt.today [data-nsrc="numbers/app-mau"]')`);
     const tileH = await p.ev(`Math.round(document.querySelector("#doc .org-nt.today")?.getBoundingClientRect().height || 0)`);
     rows.push(["a pinned figure is a tile of fixed height on Today", tiled && tileH > 0 && tileH <= 100, tiled ? `${tileH} px` : "no tile"]);
+
+    // 2.2: the tabs put right. A tab's page uses the Stage and not Today's
+    // column; a tab counts what waits on its page; the name in the Head
+    // opens About; what waits opens over the screen it was pressed on; a
+    // body is drawn as a document is; a dashboard that would not draw is
+    // refused when it is proposed.
+    const pane2 = (await post(`/api/desks/${a}/panes`)).pane?.id;
+    if (pane2) await post(`/api/panes/${pane2}/start`, { cmd: "while :; do read -r x; done" });
+    const propose = body => fetch(`${base}/api/panes/${pane2}/org/propose`, { method: "POST", headers: TK, body: JSON.stringify({ slug: "", state: "", read: [], by: "bench", ...body }) });
+    for (const feature of ["numbers", "people"]) await post(`/api/desks/${a}/org/access`, { feature, level: "propose" });
+    const noPie = pane2 ? await propose({ kind: "dashboard", title: "Pie", body: "```panel\npie: app-mau\n```", why: "bench" }) : null;
+    const noPieSaid = noPie ? (await noPie.json().catch(() => ({}))).error || "" : "";
+    rows.push(["a dashboard with a panel kind there is not is refused when proposed, with the kinds there are", !!noPie && noPie.status === 409 && /tile:, line:, bars:/.test(noPieSaid),
+      noPie ? `${noPie.status}: ${noPieSaid.slice(0, 90)}` : "the desk has no panel to propose from"]);
+    const asked = pane2 ? await propose({ kind: "person", title: "Rhea", state: "lead", body: "Asked about weekends.", why: "bench: a new lead" }) : null;
+    const waits = asked ? (await asked.json().catch(() => ({}))) : {};
+    rows.push(["an agent's proposal waits for the reader", !!waits.waiting, JSON.stringify(waits).slice(0, 120)]);
+    await post(`/api/desks/${a}/org/record`, { kind: "page", title: "Night routine", body: "**Short answer:** a crate. See [[people/meera-shah]].\n\n| Age | Sleeps |\n|---|---|\n| 8 weeks | no |\n\n<script>window.pwned = 1</script>\n" });
+    await p.goto(`${base}/org/${org}?v=people`);
+    await until(`!!document.querySelector("#doc .org-lb.in .org-tb")`);
+    const wide = await p.ev(`(() => { const m = document.querySelector("#main").clientWidth, w = document.querySelector("#doc .td-org").getBoundingClientRect().width; return [Math.round(w), m]; })()`);
+    rows.push(["a tab's page uses the Stage's width, not Today's column", wide[0] >= Math.min(900, wide[1] - 120), `${wide[0]} px of ${wide[1]}`]);
+    const pcount = await p.ev(`[(document.querySelector('#hd nav a[data-org="people"] .n')?.textContent || "0"), document.querySelectorAll("#doc .org-main [data-popen]").length].join(" / ")`);
+    rows.push(["People's tab counts what waits on its page", pcount === "1 / 1", `tab / rows: ${pcount}`]);
+    if (waits.waiting) {
+      await p.clickOn(`#doc .org-main [data-popen]`);
+      const over = await until(`(pp => !!pp && !pp.hidden && /Rhea/.test(pp.textContent) && /k=p/.test(location.search) && !!document.querySelector("#doc .org-tb"))(document.querySelector("#pp"))`);
+      rows.push(["a proposal opens over the tab it was pressed on, with an address of its own", over, over ? await p.ev("location.search") : `at ${await p.ev("location.search")}`]);
+      await p.ev(`document.querySelector("#pp [data-pp=x]")?.click()`);
+      const shut = await until(`document.querySelector("#pp")?.hidden && /v=people/.test(location.search) && !/k=/.test(location.search)`);
+      rows.push(["closing it is the tab again", shut, await p.ev("location.search")]);
+    }
+    await p.clickOn(`#hd a[data-org="about"]`);
+    const aboutOn = await until(`/v=about/.test(location.search) && !!document.querySelector("#doc .org-lb.in .org-main")`);
+    const lit = await p.ev(`document.querySelectorAll("#hd nav a[aria-current]").length`);
+    rows.push(["the organization's name in the Head opens About, and no tab is lit", aboutOn && lit === 0, aboutOn ? `${lit} tabs lit` : `at ${await p.ev("location.search")}`]);
+    await p.goto(`${base}/org/${org}?v=knowledge&k=knowledge/night-routine`);
+    const md2 = await until(`!!document.querySelector("#doc .org-md strong") && !!document.querySelector("#doc .org-md table")`);
+    const mdSafe = await p.ev(`!document.querySelector("#doc .org-md script") && !window.pwned`);
+    const mdLink = await p.ev(`document.querySelector('#doc .org-md button[data-go="people/meera-shah"]')?.textContent || ""`);
+    rows.push(["a record's body is drawn as a document: bold, a table, a link to a record by its title, no script", md2 && mdSafe && mdLink === "Meera Shah",
+      md2 ? `link "${mdLink}", script kept out: ${mdSafe}` : `the body reads "${(await p.ev(`document.querySelector("#doc .org-md")?.textContent || ""`)).slice(0, 80)}"`]);
 
     // The other desk is in Personal: Today and its desks, no sections.
     await p.goto(`${base}/desk/${b}`);

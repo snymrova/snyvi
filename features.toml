@@ -25,6 +25,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "orgtabs"
+since = "2.2.0"
+title = "An organization's tabs, put right"
+line = "Work, Conversations, Numbers, People and Knowledge now use the whole middle of the window, and each tab says how much waits on it. A proposal or a question opens over the tab you pressed it on, and closing it is that tab again. Every record has an address, so a reload and Back land where you were. The organization's name opens About, Find and the agent's view stand beside the tabs, Settings is one row, and Documents is part of Work. A record's text is drawn as a document: bold, tables, links, code. People shows your own fields as columns you can sort. A dashboard an agent proposes is drawn before your yes, and one that could not draw is turned back to the agent with the reason."
+
+[[feature]]
 id = "peep"
 since = "2.1.0"
 title = "Peep, and a calmer Today"

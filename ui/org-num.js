@@ -143,7 +143,7 @@ function source(c, f) {
   const { esc } = c.S.ctx, l = f.latest;
   const vals = (f.series || []).slice(-6).reverse().map(([d, v]) => `<span>${d.slice(5)} ${fmt(v)}</span>`).join("");
   return `<div class="org-src" role="dialog" aria-label="Where this number came from"><b>${esc(f.title)}</b> · ${esc(f.key)}
-    <div class="org-mu">${l ? `${esc(l.source || f.source || "no source given")} · ${l.date} · ${ageOf(l.at)}` : `no value yet${f.source ? ` · comes from ${esc(f.source)}` : ""}`}${f.goal != null ? ` · goal ${fmt(f.goal)}` : ""}${f.planned != null ? ` · plan ${fmt(f.planned)}` : ""}</div>
+    <div class="org-mu">${l ? `${esc(l.source || f.source || "no source given")} · ${l.date} · ${ageOf(l.at)}` : `no value yet${f.source ? ` · comes from ${esc(f.source)}` : ""}`}${f.goal != null ? ` · goal ${unit(f, f.goal)}` : ""}${f.planned != null ? ` · plan ${fmt(f.planned)}` : ""}</div>
     ${vals ? `<div class="vals">${vals}</div>` : ""}<div style="margin-top:6px"><button class="l" data-go="${f.key}">Open the figure</button> · <button class="l" data-nsrc="">Close</button></div></div>`;
 }
 
@@ -246,7 +246,7 @@ function table(c, p, open) {
   }
   const opened = p.figures.find(f => open === `${f.key}@${p.i}`);
   return `<div class="org-fl2"><span class="t">Figure</span><span class="t">Value</span><span class="t">Goal</span><span class="t">Source</span><span class="t">Age</span><span class="t">7 days</span>
-    ${p.figures.map(f => `<div class="w"><button class="l t" data-go="${f.key}">${esc(f.title)}</button></div><div>${num(c, f, undefined, `@${p.i}`)}</div><div>${f.goal != null ? fmt(f.goal) : "—"}</div><div class="org-mu w"><span class="cl">${esc(f.latest?.source || f.source || "—")}</span></div><div class="org-mu">${f.latest ? ageOf(f.latest.at) : "waiting"}</div><div>${esc(delta(f).replace(" in 7 days", "")) || "—"}</div>${opened === f ? `<div class="org-srow">${source(c, f)}</div>` : ""}`).join("")}</div>`;
+    ${p.figures.map(f => `<div class="w"><button class="l t" data-go="${f.key}">${esc(f.title)}</button></div><div>${num(c, f, undefined, `@${p.i}`)}</div><div>${f.goal != null ? unit(f, f.goal) : "—"}</div><div class="org-mu w"><span class="cl">${esc(f.latest?.source || f.source || "—")}</span></div><div class="org-mu">${f.latest ? ageOf(f.latest.at) : "waiting"}</div><div>${esc(delta(f).replace(" in 7 days", "")) || "—"}</div>${opened === f ? `<div class="org-srow">${source(c, f)}</div>` : ""}`).join("")}</div>`;
 }
 
 /** One panel drawn, with its title and its age. */
@@ -294,7 +294,7 @@ export function after(c) {
     localStorage.setItem(k, now);
     if (was === null || still()) continue;
     const from = Number(was.split(":")[1]), to = f.latest.value;
-    const el = c.S.el.querySelector(`.org-nt.today [data-nsrc="${f.key}"]`);
+    const el = c.S.$(`.org-nt.today [data-nsrc="${f.key}"]`);
     if (!el || !isFinite(from)) continue;
     const t0 = performance.now();
     const step = t => { const k2 = Math.min(1, (t - t0) / 700); el.textContent = unit(f, from + (to - from) * (1 - (1 - k2) ** 3)); if (k2 < 1 && el.isConnected) requestAnimationFrame(step); };
@@ -307,14 +307,15 @@ export function after(c) {
 function numbers(c) {
   const s = c.S, { esc } = s.ctx, nd = s.nd || { figures: [], dashboards: [] };
   const tab = s.ntab && nd.dashboards.some(d => d.key === s.ntab) ? s.ntab : "";
-  const tabs = `<span class="org-seg"><button class="b" data-ntab="" aria-pressed="${!tab}">Every figure</button>${nd.dashboards.map(d => `<button class="b" data-ntab="${d.key}" aria-pressed="${tab === d.key}">${esc(d.title)}${d.problems.length ? " ·" : ""}</button>`).join("")}</span>`;
-  const head = `<div class="org-fl">${tabs}<span class="org-u">${tab ? `<button class="l" data-go="${tab}">Its text</button>` : ""}</span></div>`;
+  const tabs = `<span class="org-seg"><button class="b" data-ntab="" aria-pressed="${!tab}">Every figure</button>${nd.dashboards.map(d => `<button class="b" data-ntab="${d.key}" aria-pressed="${tab === d.key}">${esc(d.title)}${d.problems.length ? ` <span class="org-wn" data-tip="${d.problems.length === 1 ? "A panel waits" : `${d.problems.length} panels wait`}" data-tip-sub="${esc(d.problems[0])}">!</span>` : ""}</button>`).join("")}</span>`;
+  let head = `<div class="org-fl">${tabs}<span class="org-u">${tab ? `<button class="l" data-go="${tab}">Its text</button>` : ""}</span></div>`;
   if (tab) return head + dashboard(c, s.ndash);
+  head += c.waits();
   if (!nd.figures.length) return `${head}<div class="org-em">No figures yet. A collector routine adds them (<code>snyvi measure app-mau 45210 --source "counts API"</code>), or an agent proposes one with where its values come from. A dashboard is a sentence to an agent: “Make me a dashboard of the app: MAU against plan, and the install funnel.”</div>`;
   const open = s.nsrc;
   const rows = nd.figures.map(f => `<div class="w"><button class="l t" data-go="${f.key}">${esc(f.title)}</button>${f.pinned ? ` <span class="org-tag">pinned</span>` : ""}</div>
       <div>${num(c, f, undefined, "@list")}</div>
-      <div>${f.goal != null ? fmt(f.goal) : "—"}${f.state && f.state !== "waiting" ? ` <small class="${f.state === "behind plan" ? "org-wn" : f.state === "goal met" ? "org-ok" : "org-mu"}">${esc(f.state)}</small>` : ""}</div>
+      <div>${f.goal != null ? unit(f, f.goal) : "—"}${f.state && f.state !== "waiting" ? ` <small class="${f.state === "behind plan" ? "org-wn" : f.state === "goal met" ? "org-ok" : "org-mu"}">${esc(f.state)}</small>` : ""}</div>
       <div class="org-mu w"><span class="cl">${esc(f.latest?.source || f.source || "—")}</span></div><div class="org-mu">${f.latest ? ageOf(f.latest.at) : "waiting"}</div><div>${spark(f.series)}</div>${open === `${f.key}@list` ? `<div class="org-srow">${source(c, f)}</div>` : ""}`).join("");
   return `${head}<div class="org-fl2"><span class="t">Figure</span><span class="t">Value</span><span class="t">Goal</span><span class="t">Source</span><span class="t">Age</span><span class="t">30 days</span>${rows}</div>
     ${(nd.crossings || []).length ? `<div class="org-h">Crossed this week</div><div class="org-card">${nd.crossings.map(x => `<div class="org-li"><div>${esc(x.line)}<small>${c.when(x.at)}${x.cleared_at ? " · back since" : ""}</small></div></div>`).join("")}</div>` : ""}`;
@@ -331,7 +332,7 @@ function figure(c) {
       ${d.crossings?.length ? `<div class="org-h">Crossed</div>${d.crossings.map(x => `<div class="org-mu">${c.when(x.at)} · ${esc(x.line)}${x.cleared_at ? " · back since" : ""}</div>`).join("")}` : ""}</div>`;
 }
 
-const VIEWS = { numbers, figure, dashboard: c => dashboard(c, c.S.ndash) };
+const VIEWS = { numbers, figure, dashboard: c => dashboard(c, c.S.ndash), proposed: c => dashboard(c, c.S.pdash) };
 
 export const draw = (c, what) => VIEWS[what](c);
 

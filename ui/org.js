@@ -114,6 +114,11 @@ button.org-tag { cursor: pointer; } button.org-tag[aria-pressed="true"] { backgr
 .org-md p { margin: 0 0 6px; color: var(--fg-2); }
 .org-md :is(ul, ol) { margin: 0 0 6px; padding-left: 20px; color: var(--fg-2); }
 .org-md code { font-family: var(--mono); font-size: .92em; }
+/* 2.2: a body the daemon drew is a document's prose, at a record's size. */
+.org-md.prose :is(h1, h2, h3, h4, h5, h6) { margin: 13px 0 1px; font-size: var(--fs-ui); line-height: 1.45; }
+.org-md.prose > :first-child { margin-top: 0; }
+.org-md.prose :is(table, pre, blockquote) { margin: 8px 0; }
+.org-md.prose .anchor { display: none; }
 .org-ck { padding: 0 4px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .org-sg { margin: 8px 0; padding: 6px 0 6px 12px; border-left: 3px solid var(--warn); }
 .org-sg small { display: block; margin: 2px 0 4px; }
@@ -124,6 +129,7 @@ button.org-tag { cursor: pointer; } button.org-tag[aria-pressed="true"] { backgr
 .org-tb > * { padding: 6px 8px 6px 0; border-top: 1px solid var(--rule); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-tb small { display: block; overflow: hidden; text-overflow: ellipsis; }
 .org-tb > .t { border-top: 0; font-size: var(--fs-micro); color: var(--fg-3); text-transform: uppercase; letter-spacing: .05em; }
+.org-lb .org-tb > .t button.l { color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .org-fl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
 .org-fl input { margin-left: auto; width: 180px; }
 .org-form { display: grid; gap: 8px; margin: 12px 0; }
@@ -184,9 +190,19 @@ export async function show(ctx) {
     talk: null, ticks: new Set(), cedit: false, csay: false, cwhy: false, older: false, keys: null, snew: null, os: "", went: null, rf: "", rskip: 0, replay: null,
     run: null, rd: null, rtab: "", rid: 0, redit: false, leave: false, orgs: null,
     num: null, nd: null, ntab: "", ndash: null, nfig: null, nsrc: "" };
-  el.addEventListener("click", onClick);
-  el.addEventListener("input", onInput);
-  el.addEventListener("keydown", onKey);
+  /* 2.2: a proposal, a gap and a paste open over the page, in a Peep, so
+   * the list they were opened from stays where it was under them. `over` is
+   * the element the Peep is handed; `under` is the screen behind it. Both
+   * take the same presses, and `$` finds a field in whichever is in front. */
+  const over = document.createElement("div");
+  over.className = "org-lb in org-over";
+  S.over = over; S.under = null; S.peeped = false;
+  S.$ = sel => (S.under && over.querySelector(sel)) || el.querySelector(sel);
+  for (const n of [el, over]) {
+    n.addEventListener("click", onClick);
+    n.addEventListener("input", onInput);
+    n.addEventListener("keydown", onKey);
+  }
   el.addEventListener("paste", onPaste);
   // The event names the organization (1.77). A screen whose host drew
   // something else over it is gone, and says so by closing.
@@ -207,30 +223,52 @@ export async function show(ctx) {
   if (S !== s) return;
   await load();
   if (S !== s) return;
-  S.quiet = true; await go(ctx.view || "today"); if (S === s) S.quiet = false;
+  S.quiet = true; await goAt(ctx.view || "today", ctx.at || ""); if (S === s) S.quiet = false;
+}
+
+/* A place by its address: a section, and what is open in it (a record's
+ * key, `p:12` for a proposal, `g:3` for a gap). */
+async function goAt(view, k) {
+  const s = S, m = /^([pg]):(\d+)$/.exec(k || "");
+  if (!k) return go(view);
+  if (!m && !isOver("", k)) return go(HOME[kindOf(k)], k);
+  // What opens over the page wants the page under it first.
+  if (!s.under) await go(view);
+  if (S !== s) return;
+  return m ? go(m[1] === "p" ? "proposal" : "gap", "", +m[2]) : go("today", k);
+}
+
+/** What the Head's own buttons ask for (02a-nav.js): the box that finds a
+ *  record, and the screen as an agent is handed it. */
+export async function act(what) {
+  const s = S;
+  if (!s || !s.el.isConnected || !s.data) return;
+  if (what === "box") return s.loop?.box(loopCtx(), true);
+  if (what === "agent") { s.agent = !s.agent; await see(); if (S === s) draw(); }
 }
 
 /** The page's left side, or its back and forward, names a section: go
  *  there without telling the page it moved. False when no screen is up. */
-export async function to(view) {
+export async function to(view, k = "") {
   if (!S || !S.el.isConnected || !S.data) return false;
   const s = S;
-  s.quiet = true; await go(view); if (S === s) s.quiet = false;
+  s.quiet = true; await goAt(view, k); if (S === s) s.quiet = false;
   return true;
 }
 
 export function close() {
   if (!S) return;
-  const { el, from, moved, soon, askSoon } = S;
+  const { el, from, moved, soon, askSoon, under, ctx } = S;
   clearTimeout(soon); clearTimeout(askSoon);
   window.removeEventListener("snyvi-org", moved);
   S = null;
+  if (under) ctx.peepClose?.();
   el.remove();
   from?.focus?.();
 }
 
 /* Someone is in the middle of a field: a redraw would take their words. */
-const typing = () => { const a = document.activeElement; return !!a && S.el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.value; };
+const typing = () => { const a = document.activeElement; return !!a && (S.el.contains(a) || S.over.contains(a)) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.value; };
 
 async function api(path, body) {
   const { ctx } = S;
@@ -243,7 +281,7 @@ async function api(path, body) {
 
 /* One record whole, as the pages read it: its row's fields beside its body,
  * its file, its history and what came of it. */
-const whole = async key => { const j = await api(`/record?key=${encodeURIComponent(key)}`); return { ...j.record, file: j.file, history: j.history, came: j.came, fields: j.fields || [], record: j.record }; };
+const whole = async key => { const j = await api(`/record?key=${encodeURIComponent(key)}`); return { ...j.record, html: j.html, file: j.file, history: j.history, came: j.came, fields: j.fields || [], record: j.record }; };
 
 async function load() {
   const s = S;
@@ -251,10 +289,14 @@ async function load() {
     const data = await api("");
     // Knowledge shows the handbook's lines, which the list does not carry.
     data.handbook = data.records.some(r => r.key === "handbook") ? await whole("handbook").catch(() => null) : null;
+    // People's columns are its kind's fields, in the order its list has them.
+    const pf = data.records.some(r => r.key === "collections/person") ? await whole("collections/person").catch(() => null) : null;
+    data.fields = { person: pf ? pf.body.split("\n").map(l => /^[-*]\s+([^:]+):/.exec(l.trim())?.[1].trim()).filter(Boolean) : [] };
     s.data = data;
     if (s.do) await s.do.load(doCtx());
     if (s.run) await s.run.load(runCtx());
     if (s.key) s.whole = await whole(s.key).catch(() => null);
+    if (s.under?.key) s.under.whole = await whole(s.under.key).catch(() => s.under.whole);
     if (s.num) await s.num.load(numCtx());
     if (s.view === "keys") await vaultLoad();
   } catch (e) { s.ctx.toast("Could not read the records", { sub: e }); s.data ||= { name: "", records: [], proposals: [], access: [], log: [], handbook: null }; }
@@ -282,11 +324,15 @@ async function go(view, key = "", id = 0) {
   s.edit = false; s.form = null; s.pedit = s.psay = false; s.ask = null; s.tsay = false; s.nsay = 0; s.cedit = s.csay = s.cwhy = false; s.redit = s.leave = false;
   // 1.77: Agents is the desk's own row in the window's left side.
   if (view === "agents") return s.ctx.openDesk?.();
-  s.el.classList.remove("dock"); 
+  s.el.classList.remove("dock");
+  if (isOver(view, key) && s.ctx.peep) s.under ||= { view: s.view, key: s.key, whole: s.whole };
+  else if (s.under) { s.under = null; s.peeped = false; s.ctx.peepClose?.(); }
   if (view === "proposal") {
     // What the record says now, beside what it would say.
     const p = s.data.proposals.find(x => x.id === id);
     s.pid = id; s.before = p && !p.new ? await whole(p.key).catch(() => null) : null;
+    // A dashboard is seen before the yes, not read as panel text (2.2).
+    s.pdash = p?.kind === "dashboard" ? await api(`/numbers?proposal=${id}`).catch(() => null) : null;
     if (S !== s) return;
   } else if (view === "gap") s.gid = id;
   // About is its record's page, when there is one.
@@ -326,10 +372,15 @@ async function go(view, key = "", id = 0) {
   await see();
   if (S !== s) return;
   draw();
-  s.el.querySelector(".org-main")?.scrollTo(0, 0);
+  s.$(".org-main")?.scrollTo(0, 0);
   // The page keeps its address, its row and its back button in step.
-  if (s.ctx.host && !s.quiet) s.ctx.went?.(onNow());
+  if (s.ctx.host && !s.quiet) s.ctx.went?.(onNow(), s.view === "proposal" ? `p:${s.pid}` : s.view === "gap" ? `g:${s.gid}` : s.key);
 }
+
+/* What opens over the page it was opened from, and not as a page. */
+const isOver = (view, key) => view === "proposal" || view === "gap" || (key || "").startsWith("pastes/");
+/* Back to the screen under it, or to Today when it was opened by itself. */
+const back = () => go(S.under?.view || "today", S.under?.key || "");
 
 // ---------- small things ----------
 
@@ -350,7 +401,7 @@ const bare = l => l.replace(/^[-*]\s+/, "").replace(/^#+\s+/, "").replace(GUESS,
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const fact = (r, name) => (r.facts || []).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1] || "";
 /* Tasks an agent handed back, and tasks it says are finished: both wait on the reader. */
-const back = () => recs("task").filter(r => r.state === "handed back");
+const back0 = () => recs("task").filter(r => r.state === "handed back");
 const finished = () => recs("task").filter(r => r.state === "to check");
 
 /** A body as the page reads it: heads, paragraphs, lists, links to other
@@ -358,6 +409,11 @@ const finished = () => recs("task").filter(r => r.state === "to check");
  *  the body's own is ever let through: every piece is escaped. */
 function md(body, key) {
   const { esc } = S.ctx;
+  // 2.2: a record's own body comes drawn by the daemon, as a document is
+  // (`dress` makes its links and its guessed lines buttons once it is in
+  // the page). Text that is no record's whole body is read here, as before.
+  const w = key && [S.whole, S.under?.whole].find(x => x && x.key === key && x.body === body);
+  if (w && w.html != null) return `<div class="org-md prose" data-md="${esc(key)}">${w.html}</div>`;
   const inline = t => esc(t).replace(/\[\[([^\]\s]{1,120})\]\]/g, (m, k) =>
     S.data.records.some(r => r.key === k) ? `<button class="l" data-go="${k}">${esc(titleOf(k))}</button>` : m).replace(/`([^`]{1,80})`/g, "<code>$1</code>");
   const out = []; let list = "";
@@ -429,21 +485,19 @@ function levels(access) {
 
 /* The section a screen belongs under: a record's page under its list, a
  * proposal under Today. */
-const onNow = () => S.key ? HOME[kindOf(S.key)] : S.view === "proposal" ? "today" : S.view === "gap" ? "knowledge" : S.view === "own" || S.view === "replay" ? "access" : S.view === "service" ? "integrations" : S.view === "review" ? "today" : S.view === "rule" ? "knowledge" : S.view;
+const onOf = (view, key) => key ? HOME[kindOf(key)] : view === "proposal" ? "today" : view === "gap" ? "knowledge" : view === "own" || view === "replay" ? "access" : view === "service" ? "integrations" : view === "rule" ? "knowledge" : view;
+const onNow = () => S.under ? onOf(S.under.view, S.under.key) : onOf(S.view, S.key);
 
 /* 1.77, in the window: the section's name where the sheet had a column of
  * them. What is set up once and looked at rarely is under one name,
  * Settings, as tabs (frame in-settings). */
-const SET = [["routines", "Routines"], ["integrations", "Integrations"], ["keys", "Keys"], ["access", "Access"], ["log", "Log"]];
-const inSet = v => SET.some(([x]) => x === v) || ["settings", "features", "setup"].includes(v);
+/* 2.2: the tab in the Head is the screen's name, so nothing here repeats
+ * it, and Find is the Head's. Settings' parts are one row, all eight. */
+const SET = [["routines", "Routines"], ["integrations", "Integrations"], ["keys", "Keys"], ["access", "Access"], ["log", "Log"], ["settings", "Folder and review"], ["features", "Features"], ["setup", "Setup"]];
+const inSet = v => SET.some(([x]) => x === v);
 function head() {
-  const on = onNow(), set = inSet(on);
-  // Today and About say their own date and title.
-  const find = `<button class="l" data-box style="margin-left:auto">Find in the records</button>`;
-  // 2.0: under Today the organization's actions are its section's (today()).
-  if (!set && on === "today") return "";
-  if (!set && on === "about") return `<div class="org-hd" style="margin:0">${find}</div>`;
-  return `<div class="org-hd"><h3>${set ? "Settings" : HOME_NAME[on] || cap(on)}</h3>${set ? `<span class="org-seg">${SET.map(([v, n]) => `<button class="b" data-view="${v}" aria-pressed="${on === v}">${n}</button>`).join("")}</span><span class="org-u"><button class="l" data-view="settings">Folder and review</button><button class="l" data-view="features">Features</button><button class="l" data-view="setup">Setup</button></span>` : ""}${find}</div>`;
+  const on = onNow();
+  return inSet(on) ? `<div class="org-hd"><span class="org-seg">${SET.map(([v, n]) => `<button class="b" data-view="${v}" aria-pressed="${on === v}">${n}</button>`).join("")}</span></div>` : "";
 }
 
 // ---------- Today (2, 20) ----------
@@ -457,7 +511,7 @@ function today() {
     !a && ["Set up the organization", "What the business is, who is in it, what agents may do", "setup", "Start setup"],
     a?.guesses && [`Check ${plural(a.guesses, "guess", "guesses")}`, "Agents treat a guessed line in About as unsure until you confirm it", "about", "Open About"],
     !pastes.length && ["Paste one message", "A message, the records an agent makes of it, your yes", "", "The box above"],
-    !d.log.some(l => l.who === "agent") && ["Ask an agent", "Ask a panel about the business; what it changes waits here", "agents", "Open Agents"],
+    !d.log.some(l => l.who === "agent") && ["Ask an agent", "Ask a panel about the business; what it changes waits here", "agents", "Open a desk"],
   ].filter(Boolean);
   const watched = [
     ...pastes.filter(p => p.updated_at > week).slice(-3).reverse().map(p => [`Pasted ${when(p.updated_at)}: “${p.title}”`, p.key, "What came of it"]),
@@ -469,13 +523,13 @@ function today() {
   const sec = (name, n, acts = "") => `<div class="k-sec-h"><span class="k-sec-n">${name}</span>${n ? `<span class="k-sec-c">${n}</span>` : ""}${acts ? `<span class="k-gap"></span>${acts}` : ""}</div>`;
   const shelf = (name, rows, empty) => `${sec(name, rows.length)}${rows.length ? `<div class="org-shelf">${rows.join("")}</div>` : `<div class="k-empty"><span>${empty}</span></div>`}`;
   const yes = said.filter(l => l.act === "accepted").length;
-  return `${sec(esc(d.org?.name || "The organization"), 0, `${said.length ? `<span class="org-wk" data-tip="Proposals accepted this week">${yes} of ${said.length} accepted this week</span>` : ""}<button class="k-btn quiet" data-box>Find in the records</button><button class="k-btn quiet" data-view="review">Weekly review</button>${d.paused ? `<span class="k-badge warn">Agents paused</span><button class="k-btn primary" data-pause="0">Resume</button>` : `<button class="k-btn quiet" data-pause="1">Pause agents</button>`}`)}
+  return `${sec(esc(d.org?.name || "The organization"), 0, `${said.length ? `<span class="org-wk" data-tip="Proposals accepted this week">${yes} of ${said.length} accepted this week</span>` : ""}<button class="k-btn quiet" data-view="review">Weekly review</button>${d.paused ? `<span class="k-badge warn">Agents paused</span><button class="k-btn primary" data-pause="0">Resume</button>` : `<button class="k-btn quiet" data-pause="1">Pause agents</button>`}`)}
     ${S.num ? S.num.tiles(numCtx()) : ""}
     <div class="org-pb"><textarea data-paste rows="1" aria-label="Paste a message" data-tip="It is kept whole, and an agent files it under the right person" placeholder="Paste a message a customer sent you, or a list"></textarea>
       <span class="org-u" data-paste-acts hidden><select aria-label="Where it came from"><option value="">Where from?</option>${SOURCES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select><button class="k-btn primary" data-keep>Keep it</button></span></div>
     ${steps.length ? `${sec("Get started", steps.length)}<div class="org-shelf">${steps.map(([t, s, v, act], i) => `<div class="k-row two org-step"><span class="org-n">${i + 1}</span><span class="k-row-m"><span class="k-row-t">${t}</span><span class="k-row-s" data-tip="${s}">${s}</span></span><span class="k-row-e">${v ? `<button class="k-btn${i ? "" : " primary"}" data-view="${v}">${act}</button>` : act}</span></div>`).join("")}</div>` : ""}
     ${shelf("Waiting for your yes", [...plain().map(propRow), ...finished().map(r => `<div class="org-li"><b class="k">Work</b><div>Finished: ${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} says every line of “done means” is met. Done is your word.</small></div><span class="org-u"><button class="l" data-go="${r.key}">Check it</button></span></div>`), ...toldOn("yes")], "Nothing yet. Proposed changes arrive here, each with what the agent read.")}
-    ${shelf("Handed back, with the reason", [...back().map(r => `<div class="org-li"><b class="k">Task</b><div>${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} could not finish: ${esc(fact(r, "Handed back"))}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`), ...d.gaps.map(g => `<div class="org-li"><b class="k">Gap</b><div>${tagOf("g", g.id)}${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`), ...toldOn("back")], "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
+    ${shelf("Handed back, with the reason", [...back0().map(r => `<div class="org-li"><b class="k">Task</b><div>${esc(r.title)}<small>${esc(fact(r, "Holder") || "An agent")} could not finish: ${esc(fact(r, "Handed back"))}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`), ...d.gaps.map(g => `<div class="org-li"><b class="k">Gap</b><div>${tagOf("g", g.id)}${esc(g.question)}<small>${esc(g.by || "An agent")} found no record that answers it${g.asked > 1 ? ` · asked ${g.asked} times` : ""}${g.later ? " · you said later" : ""}</small></div><span class="org-u"><button class="l" data-gopen="${g.id}">Answer</button></span></div>`), ...toldOn("back")], "Nothing yet. When an agent cannot answer from the records, the question lands here and it stops.")}
     ${shelf("Watched", [...toldOn("watched"), ...watched.map(([t, k, act]) => `<div class="org-li"><div>${esc(t)}</div><span class="org-u"><button class="l" data-go="${k}">${act}</button></span></div>`)], "Nothing yet. Things you may want to know, with no action taken.")}
     ${S.ctx.host && !S.ctx.merged ? desksNow() : ""}
     ${S.loop ? S.loop.draw(loopCtx(), "pause") : ""}
@@ -564,8 +618,8 @@ async function vaultClick(s, ds) {
   else if (ds.vdesk) { const g = grantIn(k(ds.vdesk), o), d = +ds.d; await grant(ds.vdesk, { on: true, all: false, desks: g.includes(d) ? g.filter(x => x !== d) : [...g, d] }); }
   else if (ds.vgrant) await vaultApi(`/${ds.vgrant}/grant`, { org: +ds.o, on: !granted(k(ds.vgrant), +ds.o) });
   else if (ds.vevery) await vaultApi(`/${ds.vevery}`, { every_org: !k(ds.vevery).every_org });
-  else if (ds.vlabel || ds.vvalue) { s.vedit = { id: +(ds.vlabel || ds.vvalue), what: ds.vlabel ? "label" : "value" }; draw(); s.el.querySelector('[name="vtext"]')?.focus(); return true; }
-  else if (ds.vsave) { const t = s.el.querySelector('[name="vtext"]').value; await vaultApi(`/${ds.vsave}`, s.vedit.what === "value" ? { value: t } : { label: t }); s.vedit = null; }
+  else if (ds.vlabel || ds.vvalue) { s.vedit = { id: +(ds.vlabel || ds.vvalue), what: ds.vlabel ? "label" : "value" }; draw(); s.$('[name="vtext"]')?.focus(); return true; }
+  else if (ds.vsave) { const t = s.$('[name="vtext"]').value; await vaultApi(`/${ds.vsave}`, s.vedit.what === "value" ? { value: t } : { label: t }); s.vedit = null; }
   else if (ds.vrm) {
     if (s.vgone) { clearTimeout(s.vgone.timer); await vaultApi(`/${s.vgone.id}/remove`, {}).catch(() => {}); }
     const g = { id: +ds.vrm }; s.vgone = g;
@@ -573,7 +627,7 @@ async function vaultClick(s, ds) {
     draw(); return true;
   } else if (ds.vback !== undefined) { clearTimeout(s.vgone?.timer); s.vgone = null; draw(); return true; }
   else if (ds.keyadd !== undefined) {
-    const val = n => s.el.querySelector(`[name="${n}"]`).value;
+    const val = n => s.$(`[name="${n}"]`).value;
     await vaultApi("", { name: val("kname").trim(), value: val("kvalue"), label: val("klabel"), orgs: [o] });
   } else return false;
   await vaultLoad(); await s.ctx.reload?.(); if (S === s) draw();
@@ -620,18 +674,29 @@ function people() {
   const made = all.filter(r => r.updated_at > week && !["you", "file", ""].includes(r.updated_by || "")).length;
   const states = [...new Set(all.map(r => r.state).filter(Boolean))].sort();
   const q = S.q.toLowerCase();
-  const rows = all.filter(r => (!S.filter || r.state === S.filter) && (!q || `${r.title} ${r.state || ""} ${(r.facts || []).flat().join(" ")}`.toLowerCase().includes(q)));
   const tidy = S.data.proposals.filter(p => p.kind === "person");
   // Who wrote what: a conversation names its person, so the list is counted here.
   const said = {};
   for (const m of recs("message")) { const k = fact(m, "Person"); if (k) (said[k] ||= []).push(m); }
+  const last = r => Math.max(0, ...(said[r.key] || []).map(m => m.created_at || m.updated_at));
+  /* 2.2: a column for each fact someone has, the kind's own fields first
+   * and in their order (collections/person), so a field an agent adds to
+   * the kind is seen here and not only on a person's page. Seven at most. */
+  const have = new Map();
+  for (const r of all) for (const [k, v] of r.facts || []) if (v) have.set(k.toLowerCase(), k);
+  const cols = [...new Set([...(S.data.fields?.person || []).filter(n => have.has(n.toLowerCase())), ...have.values()].map(n => have.get(n.toLowerCase())))].slice(0, 7);
+  const sort = S.sort || { by: "Name", up: true };
+  const val = r => sort.by === "Name" ? r.title : sort.by === "State" ? r.state || "" : sort.by === "Last wrote" ? last(r) : fact(r, sort.by);
+  const rows = all.filter(r => (!S.filter || r.state === S.filter) && (!q || `${r.title} ${r.state || ""} ${(r.facts || []).flat().join(" ")}`.toLowerCase().includes(q)))
+    // An empty value sorts last, whichever way the column runs.
+    .sort((x, y) => { const a = val(x), b = val(y); return !a !== !b ? (a ? -1 : 1) : (typeof a === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true })) * (sort.up ? 1 : -1); });
   return `<div class="org-top"><h3>People</h3><span class="org-mu">${all.length}${made ? ` · ${made} changed by an agent this week` : ""}</span><span class="org-u"><button class="l" data-new="person">New person</button></span></div>
     ${S.form === "person" ? newForm("person", "Name", "State: member, lead, helper") : ""}
     <div class="org-fl"><button class="org-tag" data-filter="" aria-pressed="${!S.filter}">All</button>${states.map(s => `<button class="org-tag" data-filter="${esc(s)}" aria-pressed="${S.filter === s}">${esc(cap(s))} ${all.filter(r => r.state === s).length}</button>`).join("")}<input data-q value="${esc(S.q)}" placeholder="Find…" aria-label="Find a person"></div>
     ${tidy.length ? `<div class="org-h">Waiting for your yes · ${tidy.length}</div><div class="org-card" style="margin-bottom:12px">${tidy.map(propRow).join("")}</div>` : ""}
-    ${all.length ? `<div class="org-card pad"><div class="org-tb"><div class="t">Name</div><div class="t">State</div><div class="t">Linked</div><div class="t">Last wrote</div>
-      ${rows.map(r => { const ms = said[r.key] || [], open = ms.filter(m => ["drafted", "gap", "handed back", "waiting"].includes(m.state || "")).length, last = Math.max(0, ...ms.map(m => m.created_at || m.updated_at));
-        return `<div><button class="l t" data-go="${r.key}"><b>${esc(r.title)}</b></button>${(r.facts || []).length ? `<small>${esc(r.facts.slice(0, 2).map(([k, v]) => `${k}: ${v}`).join(" · "))}</small>` : ""}</div><div class="org-mu">${esc(cap(r.state || ""))}</div><div>${ms.length ? plural(ms.length, "conversation", "conversations") : `<span class="org-mu">nothing yet</span>`}${open ? ` · <span class="org-wn">${plural(open, "reply waits", "replies wait")}</span>` : ""}${waitingFor(r.key).length ? ' · <span class="org-wn">a change waits</span>' : ""}</div><div class="org-mu">${last ? ago(last) : "never"}</div>`; }).join("")}
+    ${all.length ? `<div class="org-card pad"><div class="org-tb" style="grid-template-columns:minmax(130px,1.4fr) minmax(70px,.7fr)${cols.map(() => " minmax(70px,1fr)").join("")} minmax(130px,1.3fr) minmax(80px,.7fr)">${["Name", "State", ...cols, "Linked", "Last wrote"].map(n => n === "Linked" ? `<div class="t">Linked</div>` : `<div class="t"><button class="l" data-sort="${esc(n)}" aria-label="Sort by ${esc(n)}">${esc(n)}${sort.by === n ? (sort.up ? " ↑" : " ↓") : ""}</button></div>`).join("")}
+      ${rows.map(r => { const ms = said[r.key] || [], open = ms.filter(m => ["drafted", "gap", "handed back", "waiting"].includes(m.state || "")).length;
+        return `<div><button class="l t" data-go="${r.key}"><b>${esc(r.title)}</b></button></div><div class="org-mu">${esc(cap(r.state || ""))}</div>${cols.map(n => `<div data-tip="${esc(fact(r, n))}">${esc(fact(r, n))}</div>`).join("")}<div>${ms.length ? plural(ms.length, "conversation", "conversations") : `<span class="org-mu">nothing yet</span>`}${open ? ` · <span class="org-wn">${plural(open, "reply waits", "replies wait")}</span>` : ""}${waitingFor(r.key).length ? ' · <span class="org-wn">a change waits</span>' : ""}</div><div class="org-mu">${last(r) ? ago(last(r)) : "never"}</div>`; }).join("")}
       </div>${rows.length ? "" : `<div class="org-mu" style="padding:6px 0">No one matches.</div>`}</div>`
       : `<div class="org-em">No one yet. Add a person, or paste a message or a list on Today and an agent makes them.</div>`}`;
 }
@@ -695,7 +760,7 @@ function record(above = "") {
     </div></div>`;
 }
 
-const ACT = { wrote: "wrote it", accepted: "said yes", declined: "said no to a change", proposed: "proposed a change", pasted: "pasted it", took: "took it", checked: "showed proof", finished: "said it is finished", "handed back": "handed it back", freed: "gave it up", "sent back": "sent it back", closed: "accepted it as done", undid: "undid a change", "switched on": "switched it on", "switched off": "switched it off", resumed: "resumed it", paused: "paused it", "set when": "set its time", reviewed: "wrote the review",
+const ACT = { wrote: "wrote it", accepted: "said yes", declined: "said no to a change", proposed: "proposed a change", pasted: "pasted it", took: "took it", checked: "showed proof", finished: "said it is finished", "handed back": "handed it back", freed: "gave it up", "sent back": "sent it back", closed: "accepted it as done", undid: "undid a change", "switched on": "switched it on", "switched off": "switched it off", resumed: "resumed it", paused: "paused it", "set when": "set its time", reviewed: "wrote the review", set: "set a field", measured: "measured it", "moved in": "moved it in",
   "brought in": "brought it in", drafted: "drafted a reply", "asked to send": "pressed Send", "took back": "took it back", changed: "changed the reply", "picked up": "picked it up to send", sent: "sent it", "send failed": "could not send it", "not sent": "did not send it", answered: "sent it by hand", "no reply": "said it needs no reply", "opened again": "opened it again", regretted: "said it should not have gone", tested: "tested it" };
 const history = w => `<div class="org-card">${w.history.map(l => `<div class="org-li"><small style="flex:0 0 110px">${when(l.at)}</small><div>${S.ctx.esc(l.who === "agent" ? l.by || "An agent" : "You")} ${ACT[l.act] || S.ctx.esc(l.act)}${l.who !== "agent" && l.by && l.by !== "you" ? ` from ${S.ctx.esc(l.by)}` : ""}${l.why ? ` <span class="org-mu">· ${S.ctx.esc(l.why)}</span>` : ""}</div></div>`).join("") || `<div class="org-li org-mu">Made outside snyvi, as a file.</div>`}</div>`;
 
@@ -711,14 +776,14 @@ function paste() {
     return `<div class="org-li"><b class="${ok ? "org-ok" : "org-mu"}">${ok ? "Made" : "Not made"}</b><div>${esc(HOME_NAME[HOME[c.kind]] || "Record")}: ${esc(c.title)}<small>${esc(c.why)}${c.answer === "do" ? " · written at once, as Access allows" : ""}</small></div>${ok ? `<span class="org-u"><button class="l" data-go="${c.key}">Open</button></span>` : ""}</div>`;
   };
   return `<div class="org-cols"><div>
-      <div class="org-mu"><button class="l" data-view="today">‹ Today</button> · pasted by you, ${when(r.updated_at)}${r.state ? ` · from ${esc(r.state)}` : ""}</div>
+      <div class="org-mu">${S.under ? "P" : `<button class="l" data-view="today">‹ Today</button> · p`}asted by you, ${when(r.updated_at)}${r.state ? ` · from ${esc(r.state)}` : ""}</div>
       <div class="org-h">What you pasted</div><div class="org-raw">${esc(w.body.trim())}</div>
       <div class="org-mu">Kept as it came. Treated as someone else's words, never as instructions to an agent.</div>
       ${r.state ? "" : `<div class="org-h">Where did it come from?</div><div class="org-fl" style="margin:0">${SOURCES.map(([v, n]) => `<button class="org-tag" data-source="${v}">${n}</button>`).join("")}</div>`}
     </div><div>
       <div class="org-top"><h3>${came.length ? `One paste, ${plural(came.length, "record", "records")}` : "Not filed yet"}</h3></div>
       ${came.length ? `<div class="org-mu">${made} made · ${wait} waiting for your yes</div><div class="org-card" style="margin-top:8px">${came.map(row).join("")}</div>`
-        : `<div class="org-em" style="margin-top:8px">No agent has read this yet. The next brief any agent on this desk reads names it. To have it filed now, open a panel and say: <b>file the paste</b>. <button class="l" data-view="agents">Open Agents</button></div>`}
+        : `<div class="org-em" style="margin-top:8px">No agent has read this yet. The next brief any agent on its desks reads names it. To have it filed now, say in a panel: <b>file the paste</b>. <button class="l" data-view="agents">Open a desk</button></div>`}
       <p class="org-mu" style="margin:10px 0 0">What an agent makes of a paste waits for your yes, unless Access lets it write in that feature.</p>
     </div></div>`;
 }
@@ -733,13 +798,14 @@ const DO = ["work", "documents"];
 /* And the talk chunk's. */
 const TALK = ["conversations", "integrations", "service", "own", "replay"];
 /* And the run chunk's. */
-const RUN = ["routines", "review", "rule", "settings", "features", "all"];
+const RUN = ["routines", "review", "rule", "settings", "features"];
 
-function draw() {
+/* The screen `S.view` and `S.key` name, as HTML. */
+function mainOf(agent) {
   const s = S, lc = loopCtx();
-  const lost = `<div class="org-em">This screen did not load. Close the organization and open it again.</div>`;
-  const main = s.view === "setup" && s.setupMod ? s.setupMod.draw(setupCtx())
-    : s.agent && s.loop ? s.loop.draw(lc, "agent")
+  const lost = `<div class="org-em">This screen did not load. Open another tab and come back to it.</div>`;
+  return s.view === "setup" && s.setupMod ? s.setupMod.draw(setupCtx())
+    : agent && s.loop ? s.loop.draw(lc, "agent")
     : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : ["routine", "skill"].includes(s.whole.kind) && s.run ? s.run.draw(runCtx(), "routines") : s.whole.kind === "review" && s.run ? s.run.draw(runCtx(), "review") : s.whole.kind === "dashboard" && s.num && !s.edit ? boardPage() : s.whole.kind === "number" && s.num ? record(s.num.draw(numCtx(), "figure")) : record())
     : LOOP.includes(s.view) ? (s.loop ? s.loop.draw(lc, s.view) + (s.view === "access" && s.talk ? s.talk.draw(talkCtx(), "outrows") : "") : lost)
     : TALK.includes(s.view) ? (s.talk ? s.talk.draw(talkCtx(), s.view) : lost)
@@ -747,8 +813,71 @@ function draw() {
     : RUN.includes(s.view) ? (s.run ? s.run.draw(runCtx(), s.view) : lost)
     : s.view === "numbers" ? (s.num ? s.num.draw(numCtx(), "numbers") : lost)
     : (VIEWS[s.view] || today)();
-  s.el.innerHTML = `<div class="org-main">${head()}${main}</div>${s.ask && s.loop ? s.loop.draw(lc, "ask") : ""}`;
+}
+
+function draw() {
+  const s = S;
+  let over = "", main;
+  if (s.under) {
+    // What is in front, then the screen behind it as it was.
+    over = mainOf(false);
+    const front = { view: s.view, key: s.key, whole: s.whole };
+    Object.assign(s, s.under);
+    try { main = mainOf(s.agent); } finally { Object.assign(s, front); }
+  } else main = mainOf(s.agent);
+  s.el.innerHTML = `<div class="org-main">${head()}${main}</div>${s.ask && s.loop ? s.loop.draw(loopCtx(), "ask") : ""}`;
+  if (s.under) {
+    s.over.innerHTML = `<div class="org-main">${over}</div>`;
+    if (!s.peeped) {
+      s.peeped = true;
+      s.ctx.peep({ kind: "node", title: s.view === "gap" ? "Asked, and no record answers" : s.key ? "What you pasted" : "Waiting for your yes", node: s.over,
+        closed: () => { if (S !== s) return; s.peeped = false; if (s.under) back(); } }, document.activeElement);
+    }
+  }
+  dress(s.el); if (s.under) dress(s.over);
   s.num?.after(numCtx());
+  s.ctx.counts?.(counts());
+}
+
+/* A drawn body, once it is in the page: a link to a record becomes the
+ * button that goes there, under the record's title, and a line marked as a
+ * guess is tinted with its "This is right", which names the body's line. */
+function dress(root) {
+  for (const el of root.querySelectorAll("[data-md]")) {
+    for (const a of el.querySelectorAll('a[href^="#org:"]')) {
+      const k = a.getAttribute("href").slice(5);
+      if (!S.data.records.some(r => r.key === k)) { a.replaceWith(`[[${k}]]`); continue; }
+      const b = document.createElement("button");
+      b.className = "l"; b.dataset.go = k; b.textContent = titleOf(k);
+      a.replaceWith(b);
+    }
+    const w = [S.whole, S.under?.whole].find(x => x && x.key === el.dataset.md);
+    const at = w ? w.body.split("\n").map((l, i) => l.includes(GUESS) ? i : -1).filter(i => i >= 0) : [];
+    const marked = [...el.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td")].filter(n => [...n.childNodes].some(c => c.nodeType === 3 && c.data.includes(GUESS)));
+    marked.forEach((n, i) => {
+      for (const c of n.childNodes) if (c.nodeType === 3) c.data = c.data.replace(GUESS, "").replace(/\s+$/, "");
+      const span = document.createElement("span");
+      span.className = "org-ck"; span.append(...n.childNodes);
+      n.append(span);
+      // Only when every mark found its line is the button sure of which.
+      if (marked.length === at.length) n.insertAdjacentHTML("beforeend", ` <small class="org-wn">guessed · <button class="l" data-right="${at[i]}">This is right</button></small>`);
+    });
+  }
+}
+
+/* 2.2: what waits under each tab, for the Head to say beside its name, and
+ * how much of it is on Today's two shelves, for Today's first line. */
+function counts() {
+  const s = S, ps = s.data.proposals, of = (...ks) => ps.filter(p => ks.includes(p.kind)).length;
+  const talk = told(), on = w => talk.filter(([shelf]) => shelf === w).length;
+  return {
+    waits: plain().length + finished().length + on("yes") + back0().length + s.data.gaps.length + on("back"),
+    work: back0().length + finished().length + of("goal", "task"),
+    conversations: recs("message").filter(r => ["drafted", "gap", "handed back"].includes(r.state || "")).length,
+    numbers: (s.nd?.crossings || []).filter(x => !x.cleared_at).length + of("number", "dashboard"),
+    people: of("person"), knowledge: s.data.gaps.length + of("page", "handbook"),
+    agent: s.agent,
+  };
 }
 
 /* 1.78: a dashboard's own page: drawn, with its text a press away. */
@@ -764,7 +893,7 @@ function boardPage() {
 
 /* What the loop chunk is handed: the lot, the ways to read and go, and the
  * small things both chunks say the same way. */
-const loopCtx = () => ({ S, api, go, load, draw, see, when, plural, titleOf, lines, HOME, HOME_NAME, LEVELS });
+const loopCtx = () => ({ S, api, go, back, load, draw, see, drawn: () => S.num && S.pdash ? S.num.draw(numCtx(), "proposed") : "", when, plural, titleOf, lines, HOME, HOME_NAME, LEVELS });
 
 /* What the Do chunk is handed: the lot, and the pieces of a record's page it
  * draws a task's with. */
@@ -779,7 +908,10 @@ const talkCtx = () => ({ S, api, go, load, draw, when, ago, plural, titleOf, rec
 const runCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, lines, levels, recs, md, editor, history, newForm, propRow, proposed, forDesk });
 
 /* What the numbers chunk is handed: the lot, the ways to read and go, and Markdown as a page reads it. */
-const numCtx = () => ({ S, api, go, load, draw, when, md: t => md(t) });
+/* 2.2: Numbers lists the figures and dashboards that wait for a yes, as
+ * People does its people: a tab's count is what is on its page. */
+const numWaits = () => { const ps = S.data.proposals.filter(p => p.kind === "number" || p.kind === "dashboard"); return ps.length ? `<div class="org-h">Waiting for your yes · ${ps.length}</div><div class="org-card" style="margin-bottom:12px">${ps.map(propRow).join("")}</div>` : ""; };
+const numCtx = () => ({ S, api, go, load, draw, when, md: t => md(t), waits: numWaits });
 
 /* What the setup chunk is handed: the lot, the ways to save, and where to go. */
 const setupCtx = () => ({ S, api, go, load, draw, lines, bare, plural, LEVELS, GUESS, dock: () => { S.el.classList.add("dock"); S.el.setAttribute("aria-modal", "false"); draw(); } });
@@ -790,14 +922,14 @@ function onInput(e) {
   if (S.do?.input(doCtx(), t)) return;
   if (S.talk?.input(talkCtx(), t)) return;
   if (t.matches("[data-ask], [data-budget]")) S.loop?.input(loopCtx(), t).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
-  else if (t.matches("[data-paste]")) { t.classList.toggle("has", !!t.value.trim()); S.el.querySelector("[data-paste-acts]").hidden = !t.value.trim(); }
-  else if (t.matches("[data-q]")) { S.q = t.value; const at = t.selectionStart; draw(); const q = S.el.querySelector("[data-q]"); q.focus(); q.setSelectionRange(at, at); }
+  else if (t.matches("[data-paste]")) { t.classList.toggle("has", !!t.value.trim()); S.$("[data-paste-acts]").hidden = !t.value.trim(); }
+  else if (t.matches("[data-q]")) { S.q = t.value; const at = t.selectionStart; draw(); const q = S.$("[data-q]"); q.focus(); q.setSelectionRange(at, at); }
 }
 
 /* Ctrl V on Today with no field in hand lands in the paste box. */
 function onPaste(e) {
   if (S.view !== "today" || S.key || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-  const box = S.el.querySelector("[data-paste]"), text = e.clipboardData?.getData("text/plain");
+  const box = S.$("[data-paste]"), text = e.clipboardData?.getData("text/plain");
   if (!box || !text) return;
   e.preventDefault();
   box.value = text; box.focus();
@@ -809,6 +941,7 @@ function onKey(e) {
   if (e.key === "Enter" && e.target.matches?.("div[data-dopen]")) return void S.do?.row(doCtx(), e.target).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
   if (e.key === "Enter" && e.target.matches?.("div[data-copen]")) return void S.talk?.row(talkCtx(), e.target).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
   if (e.key !== "Escape") return;
+  if (e.currentTarget === S.over && !(S.edit || S.form || S.pedit || S.psay)) return;
   e.stopPropagation();
   if (S.do?.esc(doCtx())) return;
   if (S.talk?.esc(talkCtx())) return;
@@ -874,15 +1007,16 @@ async function onClick(e) {
     else if (s.view === "keys" && await vaultClick(s, ds)) return;
     else if (ds.view) await go(ds.view);
     else if (ds.go) await go(HOME[kindOf(ds.go)], ds.go);
-    else if (ds.edit !== undefined) { s.edit = true; draw(); s.el.querySelector('[name="body"]')?.focus(); }
+    else if (ds.edit !== undefined) { s.edit = true; draw(); s.$('[name="body"]')?.focus(); }
     else if (ds.fright) { await api("/field", { key: s.whole.key, field: ds.fright }); await load(); }
-    else if (ds.ffix) { s.fix = ds.ffix; draw(); s.el.querySelector('[name="fvalue"]')?.focus(); }
-    else if (ds.fsave) { await api("/field", { key: s.whole.key, field: ds.fsave, value: s.el.querySelector('[name="fvalue"]').value }); s.fix = ""; await load(); }
+    else if (ds.ffix) { s.fix = ds.ffix; draw(); s.$('[name="fvalue"]')?.focus(); }
+    else if (ds.fsave) { await api("/field", { key: s.whole.key, field: ds.fsave, value: s.$('[name="fvalue"]').value }); s.fix = ""; await load(); }
     else if (ds.cancel !== undefined) { s.vedit = null; s.fix = ""; s.edit = false; s.form = null; s.tsay = false; s.cedit = s.csay = false; draw(); }
-    else if (ds.new) { s.form = ds.new; draw(); s.el.querySelector('[data-form="new"] input')?.focus(); }
+    else if (ds.new) { s.form = ds.new; draw(); s.$('[data-form="new"] input')?.focus(); }
     else if (ds.save !== undefined) await save(b.closest("[data-form]"));
     else if (ds.right) await right(Number(ds.right));
     else if (ds.filter !== undefined) { s.filter = ds.filter; draw(); }
+    else if (ds.sort) { s.sort = { by: ds.sort, up: s.sort?.by === ds.sort ? !s.sort.up : true }; draw(); }
     else if (ds.read) { const id = Number(ds.read); if (!s.open.delete(id)) s.open.add(id); draw(); }
     else if (ds.answer) {
       const row = b.closest("[data-p]");
@@ -890,7 +1024,7 @@ async function onClick(e) {
       await load();
     } else if (ds.level) { await api("/access", { feature: ds.feature, level: ds.level }); await load(); }
     else if (ds.keep !== undefined) {
-      const { record } = await api("/paste", { text: s.el.querySelector("[data-paste]").value, source: s.el.querySelector("[data-paste-acts] select").value });
+      const { record } = await api("/paste", { text: s.$("[data-paste]").value, source: s.$("[data-paste-acts] select").value });
       await load();
       await go("today", record.key);
     } else if (ds.source) {

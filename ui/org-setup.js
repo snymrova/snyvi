@@ -195,8 +195,8 @@ export async function click(c, b) {
   }
   if (ds.rightPart) { await saveAbout(c, Number(ds.rightPart)); if (!st(c).about) await readAbout(c); c.draw(); return true; }
   if (ds.addp !== undefined) {
-    const name = c.S.el.querySelector("[data-pname]").value.trim();
-    if (name) { await c.api("/record", { kind: "person", title: name, state: c.S.el.querySelector("[data-pstate]").value, body: "" }); await c.load(); }
+    const name = c.S.$("[data-pname]").value.trim();
+    if (name) { await c.api("/record", { kind: "person", title: name, state: c.S.$("[data-pstate]").value, body: "" }); await c.load(); }
     return true;
   }
   if (ds.copy !== undefined) { await navigator.clipboard.writeText(SAY); b.textContent = "Copied"; return true; }

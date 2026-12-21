@@ -50,7 +50,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
 | `ui/org.js`, `ui/org-setup.js`, `ui/org-loop.js` | 580, 200, 290 | the organization's shell, Today, About, People, Knowledge, a record's page, a paste; Setup as a form or an interview; and 1.73's loop: Access, the Log, a proposal and a gap opened, Pause, the box, "You · Agent". Lazy chunks |
 | `ui/org-talk.js` | 385 | 1.75: Conversations with a reply in every state of being sent, Integrations and a service's sheet, "on its own", and Replay |
-| `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features, All organizations |
+| `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features |
 | `ui/org-num.js` | 359 | 1.78: Numbers, a dashboard drawn as SVG, the pinned tiles on Today, the source behind every number |
 | `ui/org-do.js` | 330 | 1.74's Do: Work with goals and tasks, a task opened, the desk's notes as a tab, Documents, and Agents: the shell as a left side over the desk, with an edge notes and documents peek from |
 | `src/skill/org.md` | 205 | what an agent reads before a setup interview, filing a paste, a task, a reply, a send, a routine or the week |
