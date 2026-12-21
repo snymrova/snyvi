@@ -25,6 +25,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "board-screen"
+since = "2.3.0"
+title = "Boards open on pictures"
+line = "A board you have opened before shows at once: each section is a picture until you zoom in on it, and at most six sections are drawn live, the ones nearest the middle of the screen. A board of photographs or heavy mockups no longer costs the window what every section drawn at once did. A section that loads pictures from the web, or runs a script, has no picture of its own, so it is a plain box when it is not one of those six."
+
+[[feature]]
 id = "orgtabs"
 since = "2.2.0"
 title = "An organization's tabs, put right"

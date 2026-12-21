@@ -388,8 +388,11 @@ impl Session {
                 "content": [
                     { "type": "image", "data": v["png"], "mimeType": "image/png" },
                     { "type": "text", "text": format!(
-                        "{frame} on {board}, {} wide, as the window draws it.",
-                        v["w"]
+                        "{frame} on {board}, {} wide, {}.",
+                        v["w"],
+                        // 2.3: no window is on the board now; the picture
+                        // one kept of this very version.
+                        if v["kept"] == true { "from the picture a window kept of it" } else { "as the window draws it" }
                     ) },
                 ],
                 "isError": false,

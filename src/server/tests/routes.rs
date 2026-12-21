@@ -684,6 +684,21 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         Gate::Desk,
         true,
     ),
+    // 2.3: a section's picture.
+    (
+        "GET",
+        "/api/desks/1/board/home/pics/1?keys=00000000000000000000000000000000",
+        None,
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
+        "/api/desks/1/board/home/pic/00000000000000000000000000000000/1",
+        None,
+        Gate::Desk,
+        true,
+    ),
     ("GET", "/board-frame", None, Gate::Open, true),
     (
         "POST",

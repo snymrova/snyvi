@@ -5184,6 +5184,43 @@ async function viewRows(cdp, base, token, env, tmp) {
     rows.push(["open_view opens Folder at the file on its own desk, the asking panel beside it; ../ and an unknown board are refused", !!there && /Claude in panel 2/.test(by) && bad.status === 400 && none.status === 400,
       bad.status !== 400 || none.status !== 400 ? `../ answered ${bad.status}, board:nope ${none.status}` : !asked || !asked.j.opened ? `it answered ${JSON.stringify(asked && asked.j)}` : !there ? `the page is on ${await p.ev("location.pathname")}, docked: ${await p.ev(dockedIn("#doc > .dk-fdock .dk-dock-b"))}` : `the switch's Folder says "${by}"`]);
     if (there) await p.clickOn('#doc .dk-vs [data-vs="panels"]');
+
+    // 2.3 (plan c825eb544a): a section's picture. The read names it by a key
+    // of everything it is drawn from; the daemon keeps one only under a key
+    // it worked out itself, only a PNG, and only from a window; a section
+    // that loads from the network has no key at all.
+    const B = `${base}/api/desks/${desk}/board/lod`;
+    const lodDraw = (id, html) => fetch(`${base}/api/panes/${pa}/board/lod/frames/${id}`, { method: "POST", headers: TK, body: JSON.stringify({ html, w: 300 }) }).then(r => r.status);
+    await lodDraw("plain", `<p style="margin:0;padding:20px;font:16px system-ui">A section with nothing from the network.</p>`);
+    await lodDraw("net", `<img src="https://example.invalid/a.jpg" width="100" height="100" alt="">`);
+    const lodRead = async () => (await (await fetch(B, { headers: H })).json()).frames || [];
+    const fr0 = await lodRead(), lodPlain = fr0.find(f => f.id === "plain") || {}, lodNet = fr0.find(f => f.id === "net") || {};
+    const PNG1 = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), c => c.charCodeAt(0));
+    const lodPut = (key, level, body, q = "", h = H) => fetch(`${B}/pic/${key}/${level}${q}`, { method: "POST", headers: { ...h, "content-type": "image/png" }, body }).then(r => r.status);
+    const keyed = /^[0-9a-f]{32}$/.test(lodPlain.pic || "") && !lodPlain.pic_h && !lodNet.pic && lodNet.net === true;
+    const refusals = keyed && [await lodPut("0".repeat(32), 1, PNG1, "?h=60"), await lodPut(lodPlain.pic, 1, "<svg/>", "?h=60"), await lodPut(lodPlain.pic, 3, PNG1), await lodPut(lodPlain.pic, 1, PNG1, "?h=60", TK)];
+    const lodHalf = keyed && await lodPut(lodPlain.pic, 4, PNG1);
+    const notYet = keyed && !((await lodRead()).find(f => f.id === "plain") || {}).pic_h;
+    const lodWhole = keyed && await lodPut(lodPlain.pic, 1, PNG1, "?h=60");
+    const lodGot = keyed && await fetch(`${B}/pics/1?keys=${lodPlain.pic},${"0".repeat(32)}`, { headers: H });
+    const lodBytes = lodGot && lodGot.ok ? new Uint8Array(await lodGot.arrayBuffer()).length : 0;
+    const lodAfter = keyed ? (await lodRead()).find(f => f.id === "plain") || {} : {};
+    rows.push(["a section's picture is kept under the daemon's own key, a PNG from a window only, whole once its height is said; a section from the network has none",
+      keyed && refusals.join() === "400,400,400,403" && lodHalf === 204 && notYet && lodWhole === 204 && lodBytes === 4 + PNG1.length + 4 && /no-store/.test(lodGot.headers.get("cache-control") || "") && lodAfter.pic_h === 60,
+      !keyed ? `the read gave plain ${JSON.stringify({ pic: lodPlain.pic, pic_h: lodPlain.pic_h })} and net ${JSON.stringify({ pic: lodNet.pic, net: lodNet.net })}`
+        : refusals.join() !== "400,400,400,403" ? `an unknown key, a body that is no PNG, a size not kept and the token answered ${refusals.join(", ")}`
+        : lodHalf !== 204 || lodWhole !== 204 ? `the quarter answered ${lodHalf}, the full ${lodWhole}` : !notYet ? "it was whole before its height was said"
+        : lodAfter.pic_h !== 60 ? `the read says pic_h ${lodAfter.pic_h}` : `${lodBytes} bytes back, ${lodGot.headers.get("cache-control")}`]);
+    // Rewritten, it is another picture.
+    const look1 = keyed && await fetch(`${base}/api/panes/${pa}/board/lod/look/plain`, { method: "POST", headers: TK }).then(async r => ({ s: r.status, j: await r.json().catch(() => ({})) }));
+    await lodDraw("plain", `<p style="margin:0;padding:20px;font:16px system-ui">Written again.</p>`);
+    const lodAgain = keyed ? (await lodRead()).find(f => f.id === "plain") || {} : {};
+    // This page is a window on the desk, so the look is its drawing; with
+    // none, it is the picture kept (`kept`), which bench/webkit.py's board
+    // rows cannot reach either and src/board_pic.rs's tests hold.
+    rows.push(["a look is a picture, and a section written again has another key and no picture yet",
+      !!look1 && look1.s === 200 && String(look1.j.png || "").startsWith("iVBORw0KGgo") && /^[0-9a-f]{32}$/.test(lodAgain.pic || "") && lodAgain.pic !== lodPlain.pic && !lodAgain.pic_h,
+      !look1 ? "no key to look by" : look1.s !== 200 ? `the look answered ${look1.s}` : lodAgain.pic === lodPlain.pic ? "the key did not move with the frame" : lodAgain.pic_h ? "the new key already has a height" : `a PNG${look1.j.kept ? ", the one kept" : ", drawn by this window"}, and a new key`]);
   } finally {
     await post(`/api/desks/${desk}/delete`).catch(() => {});
     await post(`/api/browse/${rid}/close`, {}, TK).catch(() => {});

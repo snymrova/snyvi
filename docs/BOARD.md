@@ -117,8 +117,9 @@ flowchart LR
   the runtime posts heights back, and the window sizes the frame boxes and
   the iframe by them. Nothing the runtime posts is anything but numbers,
   clamped.
-- The iframe sits in the world at the sections' bounding box, so pan and
-  zoom move it with the boxes and nothing is synced on a pan.
+- The iframe sits in the world at the bounding box of the sections it
+  holds (since 2.3 the live ones, below), so pan and zoom move it with the
+  boxes and nothing is synced on a pan.
 - A frame with a `<script>` is an **island** (`board::is_island`, `island`
   in the read): shown as before, its own iframe from its document's route,
   `ISLAND_H` (600) tall unless it has a height. Frames from before 1.62 that
@@ -130,6 +131,81 @@ the agent reads it in the brief and through `board_read` or `read_desk`'s `focus
 
 Board versions stay in the store but are not in the Inbox list or the
 desk's Documents (V5): the board is where they are read.
+
+## By the screen (2.3, plan c825eb544a)
+
+Until 2.3 every section of a board was live HTML in the board's document, on
+screen or not, at any zoom. A window's memory grew with the board (measured
+in WebKitGTK: +30 MB for 19 sections, +70 MB for 95, +283 MB for 30
+photographs), a section drawn 50 pixels wide cost what one read at full size
+did, and every first open drew them all before any showed. The daemon also
+hashed every frame's bytes on every read.
+
+Now a section is in one of four states, worked out again whenever the
+reader pans or zooms, the board is read, or a picture arrives
+(`ui/board/08-lod.js`):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Away
+    Away --> Picture: within a quarter screen of the view, picture kept
+    Away --> Box: within a quarter screen, no picture
+    Box --> Live: a live place is free
+    Picture --> Live: on screen at 60% or more, or picked
+    Live --> Picture: zoomed out, panned away, or a nearer one took its place
+    Live --> Box: the same, and it has no picture
+    Picture --> Away: further out of view
+    Box --> Away: further out of view
+```
+
+- **Live** is at most six, islands among them, nearest the middle of the
+  screen first. The board's document holds only those and sits at their
+  bounding box. An island's own iframe is made when it is live and taken
+  out when it is not.
+- **A picture** is a PNG at full, half, quarter and eighth size (one picture
+  pixel a CSS pixel, over 1, 2, 4 and 8), in the daemon's data folder
+  (`src/board_pic.rs`, `board-pics/<key>-<level>.png`). The window shows the
+  smallest that covers the section on screen, fetched with the capability
+  and shown from a blob, since an `<img>` can carry no header. They are
+  asked for 64 to a request: a board seen whole wants hundreds at once, and
+  a request each was most of the time it took to show.
+- **The key** is a hash of everything a picture is drawn from: the frame's
+  hash, `board.css`, the tokens, the size the agent gave and the section's
+  live numbers. Change any and the key changes, so a picture is never stale
+  and never checked. The read gives each section its `pic` (the key) and,
+  once the picture is whole, `pic_h`: the section's height as the window
+  that took it measured it. So a section that has never been live in this
+  window is still its own size, and nothing moves when it is drawn.
+- **Who makes one.** The daemon has no browser. A section with a key and no
+  picture takes a live place (one on screen at once, the rest when the board
+  has been still for 400 ms); when its height has not moved for 250 ms the
+  board's document draws it four times (`shot` with `levels`) and the window
+  posts the bytes: smallest first, the full size last with `?h=`, which is what says
+  the picture is whole. So the first open of a board draws its sections six
+  at a time, and every open after is pictures.
+- **What has none.** A section that loads from the network (`board::loads_net`:
+  `http(s)://` in a `src`, `srcset`, `url()` or `@import`, in the frame or in
+  `board.css`), an island, and a section stepped back to an older version
+  have no `pic`. Each is live while a place is free and a plain box under
+  its label when none is. A picture also holds no web font loaded by URL.
+- **The routes**, both on the capability:
+  `GET /api/desks/{id}/board/{board}/pics/{level}?keys=` answers up to 64
+  PNGs, each behind its length, immutable when every one was there;
+  `POST /api/desks/{id}/board/{board}/pic/{key}/{level}` takes one, only for a key the daemon
+  works out itself for that board as it is now, only a PNG, at most 8 MB.
+- **A cache, not a document.** Pictures are made from the frames, which are
+  untouched; past 500 MB the longest unseen go, and one that went is made
+  again the next time its section is seen. The rule that nothing is deleted
+  is about what the reader and the agent made, and all of that stays.
+- **`frame_look`** with no window on the desk answers with the full-size
+  picture when one is kept (`kept: true`), where it answered 501 before.
+- **The read** no longer opens every frame file: a file's hash, size and
+  kind are remembered by its path, time and size (`board::held`), and a file
+  changed in the last two seconds is read again whatever its time says.
+
+`bench/webkit.py --board` holds it in WebKitGTK: a board of 500 sections
+opens on pictures, never has more than six live, adds under 40 MB, and a
+board nothing has drawn has its pictures made.
 
 ## Live (1.61)
 

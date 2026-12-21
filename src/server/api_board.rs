@@ -50,6 +50,22 @@ pub(crate) struct BoardQ {
     pub(crate) since: Option<String>,
 }
 
+/// A frame file's newest document and how many versions it has, by its
+/// path, for as long as its hash is the one they were read under (`versions`).
+/// A write to the frame forgets it (`unseen`): the same bytes written again
+/// are still a version more.
+type Seen = std::sync::Mutex<std::collections::HashMap<String, (String, String, usize)>>;
+static SEEN: std::sync::OnceLock<Seen> = std::sync::OnceLock::new();
+const SEEN_MAX: usize = 20_000;
+
+fn seen() -> &'static Seen {
+    SEEN.get_or_init(Default::default)
+}
+
+fn unseen(path: &std::path::Path) {
+    seen().lock().unwrap().remove(&*path.to_string_lossy());
+}
+
 /// Each frame's newest version and how many it has, putting a frame file
 /// that is ahead of its newest version into the store first, quietly.
 /// Off the executor: these are store reads and, now and then, a render.
@@ -71,6 +87,17 @@ fn versions(
                 return (None, 0);
             };
             let sp = path.to_string_lossy().into_owned();
+            // 2.3: a frame whose file has not changed since it was last
+            // looked up is the same document at the same count. Two store
+            // reads a frame, on every read of a board, were most of what a
+            // read of 500 sections took.
+            if !f.missing {
+                if let Some((h, doc, n)) = seen().lock().unwrap().get(&sp) {
+                    if *h == f.hash {
+                        return (Some(doc.clone()), *n);
+                    }
+                }
+            }
             let mut latest = app.store.latest_for_path(&project, &sp).ok().flatten();
             let behind = latest
                 .as_ref()
@@ -86,6 +113,13 @@ fn versions(
             match latest {
                 Some(d) => {
                     let n = app.store.history(d.project_id, &sp).map_or(1, |h| h.len());
+                    if !f.missing && d.content_hash.starts_with(&f.hash) {
+                        let mut m = seen().lock().unwrap();
+                        if m.len() >= SEEN_MAX {
+                            m.clear();
+                        }
+                        m.insert(sp, (f.hash.clone(), d.id.clone(), n));
+                    }
                     (Some(d.id), n)
                 }
                 None => (None, 0),
@@ -96,6 +130,77 @@ fn versions(
         board_moved(app, desk, board_name);
     }
     out
+}
+
+/// A live frame's numbers (1.61, C7): read here, from what snyvi already
+/// holds, for the window to post into the frame and for the agent's
+/// board_read. Only `threads` today (`told::SOURCES`).
+fn live_of(
+    app: &Arc<App>,
+    desk: i64,
+    frames: &[board::FrameRead],
+) -> serde_json::Map<String, serde_json::Value> {
+    if !frames.iter().any(|f| f.frame.source == "threads") {
+        return serde_json::Map::new();
+    }
+    let health = app
+        .store
+        .clocked(|c, _| crate::told::health(c, desk))
+        .map(|h| json!(h))
+        .unwrap_or(serde_json::Value::Null);
+    frames
+        .iter()
+        .filter(|f| f.frame.source == "threads" && !health.is_null())
+        .map(|f| (f.frame.id.clone(), health.clone()))
+        .collect()
+}
+
+/// What a board's pictures are drawn from besides each frame (2.3,
+/// `board_pic`): its shared CSS, the tokens and the live numbers.
+struct Drawn {
+    css: String,
+    css_net: bool,
+    vars: Vec<(String, String)>,
+    live: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Drawn {
+    fn of(
+        app: &Arc<App>,
+        root: &str,
+        desk: i64,
+        dir: &std::path::Path,
+        frames: &[board::FrameRead],
+    ) -> Drawn {
+        let css = board::shared_css(dir);
+        Drawn {
+            css_net: board::loads_net(&css),
+            css,
+            vars: board::tokens(std::path::Path::new(root)).vars,
+            live: live_of(app, desk, frames),
+        }
+    }
+
+    /// The key of `f`'s picture; None for a frame a window can make no
+    /// picture of: one with a script, one that loads from the network (or
+    /// whose board's CSS does), one whose file is gone.
+    fn key(&self, f: &board::FrameRead) -> Option<String> {
+        if f.island || f.net || f.missing || self.css_net {
+            return None;
+        }
+        let live = self
+            .live
+            .get(&f.frame.id)
+            .map(|v| v.to_string())
+            .unwrap_or_default();
+        Some(crate::board_pic::key(
+            &f.hash, &self.css, &self.vars, f.frame.w, f.frame.h, &live,
+        ))
+    }
+}
+
+fn pics_dir(app: &App) -> std::path::PathBuf {
+    app.paths.data_dir.join(crate::board_pic::DIR)
 }
 
 /// The board as both sides read it: its frames with their place, size,
@@ -118,24 +223,9 @@ async fn board_read(
     let read = tokio::task::spawn_blocking(move || {
         let (b, frames, files) = board::frames(&dir);
         let vs = versions(&held, desk, &root, &name, &dir, &frames, pane.as_deref());
-        // A live frame's numbers (1.61, C7): read here, from what snyvi
-        // already holds, for the window to post into the frame and for
-        // the agent's board_read. Only `threads` today (`told::SOURCES`).
-        let live: serde_json::Map<String, serde_json::Value> =
-            if frames.iter().any(|f| f.frame.source == "threads") {
-                let health = held
-                    .store
-                    .clocked(|c, _| crate::told::health(c, desk))
-                    .map(|h| json!(h))
-                    .unwrap_or(serde_json::Value::Null);
-                frames
-                    .iter()
-                    .filter(|f| f.frame.source == "threads" && !health.is_null())
-                    .map(|f| (f.frame.id.clone(), health.clone()))
-                    .collect()
-            } else {
-                serde_json::Map::new()
-            };
+        let drawn = Drawn::of(&held, &root, desk, &dir, &frames);
+        let live = drawn.live.clone();
+        let pics = pics_dir(&held);
         // The read's hash is the folder's, the versions' and the live
         // numbers': a frame put into the store just now changes it, though no
         // file did, and so does a thread told.
@@ -162,6 +252,15 @@ async fn board_read(
                 let mut v = json!(f);
                 v["doc"] = json!(doc);
                 v["versions"] = json!(n);
+                // 2.3: the section's picture, and its height as the window
+                // that took it measured it, so a section that is not drawn
+                // live is still the right size.
+                if let Some(k) = drawn.key(f) {
+                    if let Some(h) = crate::board_pic::height(&pics, &k) {
+                        v["pic_h"] = json!(h);
+                    }
+                    v["pic"] = json!(k);
+                }
                 v
             })
             .collect();
@@ -172,7 +271,7 @@ async fn board_read(
             "hash": hash,
             "frames": frames,
             "tokens": board::tokens(std::path::Path::new(&root)),
-            "css": board::shared_css(&dir),
+            "css": drawn.css,
             "focus": held.focus.get(desk),
             "live": live,
         })
@@ -254,6 +353,7 @@ pub(crate) async fn pane_frame_write(
         Ok(Err(e)) => return refused(e),
         Err(e) => return err(anyhow::anyhow!("writing the frame: {e}")),
     };
+    unseen(&path);
     let p = board::payload(std::path::Path::new(&placed.root), &name, &path, Some(&id));
     match receive_and_emit(&app, p).await {
         Ok(r) => {
@@ -408,6 +508,26 @@ pub(crate) async fn pane_frame_look(
         }
         _ => {}
     }
+    // 2.3: no window drew it now, but one did before: the picture kept.
+    let kept = {
+        let (app, root, dir, frame) =
+            (app.clone(), placed.root.clone(), dir.clone(), frame.clone());
+        let desk = placed.desk_id;
+        tokio::task::spawn_blocking(move || {
+            let (_, frames, _) = board::frames(&dir);
+            let f = frames.iter().find(|f| f.frame.id == frame)?;
+            let k = Drawn::of(&app, &root, desk, &dir, &frames).key(f)?;
+            let pics = pics_dir(&app);
+            crate::board_pic::height(&pics, &k)?;
+            crate::board_pic::read(&pics, &k, 1).map(|b| crate::board_pic::base64(&b))
+        })
+        .await
+        .ok()
+        .flatten()
+    };
+    if let Some(png) = kept {
+        return Json(json!({ "frame": frame, "w": f.w, "png": png, "kept": true })).into_response();
+    }
     let file = dir.join(format!("{}.html", f.id));
     (
         StatusCode::NOT_IMPLEMENTED,
@@ -456,6 +576,96 @@ pub(crate) async fn desk_frame_looked(
             StatusCode::NO_CONTENT.into_response()
         }
         None => StatusCode::GONE.into_response(),
+    }
+}
+
+/// Sections' pictures at one size (2.3, `board_pic`), for the window's
+/// `<img>`s: `?keys=` up to 64, comma between, answered in that order each
+/// behind its length (`board_pic::pack`). A key names everything its picture
+/// was drawn from, so an answer that has every picture asked never changes
+/// and is kept by the browser for good; one that lacks any is not kept.
+pub(crate) async fn desk_board_pics(
+    State(app): S,
+    headers: HeaderMap,
+    Path((id, _board, level)): Path<(i64, String, u8)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    if !matches!(app.store.desk(id), Ok(Some(_))) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let keys = q.get("keys").cloned().unwrap_or_default();
+    if keys.is_empty() || !crate::board_pic::valid_level(level) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let dir = pics_dir(&app);
+    let packed = tokio::task::spawn_blocking(move || {
+        let keys: Vec<&str> = keys.split(',').collect();
+        crate::board_pic::pack(&dir, &keys, level)
+    })
+    .await;
+    match packed {
+        Ok((body, all)) => (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (
+                    header::CACHE_CONTROL,
+                    if all {
+                        "private, max-age=31536000, immutable"
+                    } else {
+                        "no-store"
+                    },
+                ),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            body,
+        )
+            .into_response(),
+        Err(e) => err(anyhow::anyhow!("reading the pictures: {e}")),
+    }
+}
+
+/// A window's picture of a section, one size a request: the PNG itself as
+/// the body, and `h`, the section's measured height, with the last. Only for
+/// a key this board has now: the daemon works the keys out again itself, so
+/// a window cannot fill the folder with names of its own.
+pub(crate) async fn desk_board_pic_put(
+    State(app): S,
+    headers: HeaderMap,
+    Path((id, name, key, level)): Path<(i64, String, String, u8)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    body: axum::body::Bytes,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let Ok(Some(desk)) = app.store.desk(id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let dir = match board_dir(&desk.root, &name) {
+        Ok(d) => d,
+        Err(no) => return *no,
+    };
+    let h = q.get("h").and_then(|h| h.parse::<u32>().ok());
+    let held = app.clone();
+    let kept = tokio::task::spawn_blocking(move || {
+        let (_, frames, _) = board::frames(&dir);
+        let drawn = Drawn::of(&held, &desk.root, id, &dir, &frames);
+        if !frames
+            .iter()
+            .any(|f| drawn.key(f).as_deref() == Some(key.as_str()))
+        {
+            anyhow::bail!("no section of this board has that picture now");
+        }
+        crate::board_pic::write(&pics_dir(&held), &key, level, &body, h)
+    })
+    .await;
+    match kept {
+        Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(e)) => refused(e),
+        Err(e) => err(anyhow::anyhow!("keeping the picture: {e}")),
     }
 }
 

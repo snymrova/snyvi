@@ -25,6 +25,7 @@ these rows are what says it still does.
     xvfb-run -a python3 bench/webkit.py --desk-hidden --desk-scroll --idle --daemon
     xvfb-run -a python3 bench/webkit.py --git       a desk at its prompt runs no git
     xvfb-run -a python3 bench/webkit.py --media     80 songs open at once, one plays at once
+    xvfb-run -a python3 bench/webkit.py --board     a board of 500 sections, by the screen
     DISPLAY=:0 python3 bench/webkit.py --desk --display   the real display, recorded
 
 The desk row is a measurement rather than a check: four panels on a desk,
@@ -52,6 +53,14 @@ inside a synchronized update goes on to the page as one frame.
 for two minutes, and how many times the daemon ran `git status` for them:
 at most two dozen in the first minute, while each panel's folder is found,
 and none in the second. A prompt that prints nothing has nothing to ask.
+
+`--board` is a board by the screen (2.3, plan c825eb544a). A board cost its
+window by its size: every section live HTML, on screen or not, at any zoom.
+The rows: a board of 500 sections with their pictures kept opens on
+pictures, and adds little to the web process; zoomed in and panned across,
+never more than six are live; and a board no window has seen has its
+pictures made by this engine, whole, within seconds -- which is the row that
+says a sandboxed frame here can still read a section's picture back.
 
 `--media` is a document of 80 songs (#117, #120). In this engine a player
 is a GStreamer pipeline and scripted controls from the moment it is in the
@@ -83,11 +92,13 @@ import json
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
+import zlib
 
 import gi
 
@@ -109,6 +120,7 @@ IDLE = "--idle" in args
 DAEMON = "--daemon" in args
 GIT = "--git" in args
 MEDIA = "--media" in args
+BOARD = "--board" in args
 DISPLAY = "--display" in args
 UI = os.path.abspath(args[args.index("--ui") + 1]) if "--ui" in args else None
 SECONDS = int(args[args.index("--seconds") + 1]) if "--seconds" in args else 10
@@ -128,6 +140,24 @@ DAEMON_UNWATCHED = 1.0
 GIT_FIRST_MINUTE = 24
 GIT_QUIET_MINUTE = 2
 IDLE_SECONDS = 60
+# A board of 500 sections whose pictures are kept (2.3): from the board asked
+# for to a picture in every sheet on screen (all 500 of them, at the zoom it
+# fits at; most of that second is laying out and painting 500 boxes under
+# Xvfb), what opening it may add to the web process, how much more may be
+# held after three passes across it than after one, the live sections at
+# most, how long this engine may take to make the pictures of a dozen
+# sections, and how long a board of a dozen may take to open on them again.
+BOARD_OPEN_MS = 1000
+BOARD_AGAIN_MS = 300
+# Measured on this board of 500 one-line sections: 44 to 51 MB, where the
+# build before pictures added 34 to 41. A picture costs this engine about
+# 60 KB however small it is, so a board of hundreds of trivial sections seen
+# whole is no cheaper as pictures; what pictures buy is that a section's
+# cost no longer follows what is in it (a board of photographs: 283 MB live).
+BOARD_ADDS_MB = 60
+BOARD_GROWS_MB = 25
+BOARD_LIVE = 6
+BOARD_MAKE_S = 20
 # Coming back to a desk whose panels are full: each panel's snapshot drawn
 # within this many ms of its arriving, and none of them bigger than this many
 # KB. The four arrive together and are drawn one after another, so the last
@@ -659,6 +689,184 @@ def media_rows(env, base, tmp):
         v.wait(1500)
         on = json.loads(v.js("JSON.stringify([...document.querySelectorAll('#doc audio')].map(a => !a.paused))"))
         rows.append(("the next song pressed stops the first", on == [False, True], f"playing: {on}"))
+    finally:
+        v.win.destroy()
+    return rows
+
+
+def png(w, h, rgb):
+    """A PNG of one colour, by hand: the bench has no imaging library."""
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+    raw = (b"\x00" + bytes(rgb) * w) * h
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+
+
+def get_json(base, path, H):
+    with urllib.request.urlopen(urllib.request.Request(base + path, headers=H)) as r:
+        return json.loads(r.read())
+
+
+def pss_mb(pid):
+    """A process's proportional set, in MB: what it alone costs the machine."""
+    try:
+        with open(f"/proc/{pid}/smaps_rollup") as f:
+            return next(int(line.split()[1]) for line in f if line.startswith("Pss:")) / 1024
+    except (OSError, StopIteration):
+        return None
+
+
+BOARD_WATCH = """(() => { window.__t0 = performance.now(); window.__pics = null;
+  const iv = setInterval(() => {
+    const ps = [...document.querySelectorAll('.bd-pic')];
+    if (ps.length && ps.every(p => p.complete && p.naturalWidth)) {
+      window.__pics = [ps.length, Math.round(performance.now() - window.__t0)]; clearInterval(iv); }
+  }, 4);
+  location.hash = '#view=board:%s'; return 1; })()"""
+BOARD_WHEEL = """(() => { const h = document.querySelector('.bd'); const r = h.getBoundingClientRect();
+  h.dispatchEvent(new WheelEvent('wheel', { deltaX: %d, deltaY: %d, ctrlKey: %s, clientX: r.left + r.width / 2,
+    clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+  return document.querySelector('.bd').dataset.bdLive || '0'; })()"""
+
+
+def board_rows(env, base):
+    """A board of 500 by the screen, and a new board's pictures made here."""
+    _, cap, H = capability(env, base)
+    desk, _ = make_desk(base, H, "boards")
+    root = env["HOME"]
+    cols, n, w, h, gap = 25, 500, 390, 600, 80
+    big = f"{root}/design/big"
+    os.makedirs(big)
+    frames = []
+    for i in range(n):
+        with open(f"{big}/s{i}.html", "w") as f:
+            f.write(f'<div style="height:{h}px;background:#fc0;font:40px sans-serif">Section {i}</div>')
+        frames.append({"id": f"s{i}", "w": w, "h": 0, "x": (i % cols) * (w + gap), "y": (i // cols) * (h + gap), "order": i})
+    with open(f"{big}/board.json", "w") as f:
+        json.dump({"name": "Big", "frames": frames}, f)
+    new = f"{root}/design/fresh"
+    os.makedirs(new)
+    fresh = []
+    for i in range(12):
+        with open(f"{new}/c{i}.html", "w") as f:
+            f.write(f'<style>body{{margin:0;padding:24px;font:18px sans-serif;background:#fff}}h1{{color:#b00}}</style>'
+                    f'<h1>Card {i}</h1><p>नमस्ते. What a section says, drawn once and kept.</p>')
+        fresh.append({"id": f"c{i}", "w": 390, "h": 0, "x": (i % 6) * 470, "y": (i // 6) * 400, "order": i})
+    with open(f"{new}/board.json", "w") as f:
+        json.dump({"name": "Fresh", "frames": fresh}, f)
+    # A frame file's hash is trusted only once it is not fresh (src/board.rs).
+    old = time.time() - 60
+    for d in (big, new):
+        for name in os.listdir(d):
+            os.utime(f"{d}/{name}", (old, old))
+
+    rows = []
+    # The first read files 500 frames in the store; the second is the read.
+    get_json(base, f"/api/desks/{desk}/board/big", H)
+    t = time.time()
+    read = get_json(base, f"/api/desks/{desk}/board/big", H)
+    read_ms = (time.time() - t) * 1000
+    keys = [f.get("pic") for f in read["frames"]]
+    rows.append(("a board of 500 is read", all(keys) and read_ms < 250,
+                 f"{read_ms:.0f} ms, the second time; {sum(1 for k in keys if k)} of {n} sections can have a picture"))
+    if not all(keys):
+        return rows
+    # Their pictures, as a window would have kept them: one colour, four sizes.
+    by = {l: png(w // l, h // l, (255, 204, 0)) for l in (8, 4, 2, 1)}
+    for k in keys:
+        for l in (8, 4, 2, 1):
+            req = urllib.request.Request(f"{base}/api/desks/{desk}/board/big/pic/{k}/{l}" + (f"?h={h}" if l == 1 else ""),
+                                         data=by[l], method="POST", headers={"content-type": "image/png", **H})
+            urllib.request.urlopen(req).read()
+
+    before = web_processes()
+    v = View(f"{base}/desk/{desk}#cap={cap}", (1440, 900))
+    try:
+        v.wait(2500)
+        pid = one_new(before)
+        base_mb = pss_mb(pid) if pid else None
+        v.js(BOARD_WATCH % "big")
+        got = None
+        for _ in range(100):
+            got = json.loads(v.js("JSON.stringify(window.__pics)"))
+            if got:
+                break
+            v.wait(50)
+        rows.append(("it opens on pictures", bool(got) and got[1] < BOARD_OPEN_MS,
+                     f"{got[0]} pictures in their sheets {got[1]} ms after the board was asked for (under {BOARD_OPEN_MS})"
+                     if got else "no picture was shown in 5 s"))
+        if not got:
+            return rows
+        open_mb = pss_mb(pid) if pid else None
+        # Zoom in until sections are live, then across the board and back,
+        # three times: what is held must not grow with how far was panned.
+        most, live = 0, 0
+        for _ in range(10):
+            live = int(v.js(BOARD_WHEEL % (0, -90, "true")))
+            v.wait(60)
+        v.wait(900)
+        zoom = float(v.js("getComputedStyle(document.querySelector('.bd')).getPropertyValue('--bd-k')"))
+        sweeps = []
+        for _ in range(3):
+            for dx, dy in [(300, 0)] * 14 + [(0, 300)] * 14 + [(-300, -300)] * 14:
+                live = int(v.js(BOARD_WHEEL % (dx, dy, "false")))
+                most = max(most, live)
+                v.wait(40)
+            v.wait(900)
+            sweeps.append(pss_mb(pid) if pid else None)
+        seen_live = int(v.js("document.querySelector('.bd').dataset.bdLive || '0'"))
+        most = max(most, seen_live)
+        rows.append(("never more than six are live", 0 < seen_live <= BOARD_LIVE and most <= BOARD_LIVE,
+                     f"zoomed to {zoom:.2f} and panned across three times: {most} live at most, {seen_live} at rest"))
+        if base_mb is None or open_mb is None or None in sweeps:
+            rows.append(("and it adds little", None, "skipped: not exactly one new web process"))
+        else:
+            rows.append(("and it adds little", open_mb - base_mb < BOARD_ADDS_MB and sweeps[2] - sweeps[0] < BOARD_GROWS_MB,
+                         f"{open_mb - base_mb:+.0f} MB to the web process's {base_mb:.0f} opened (under {BOARD_ADDS_MB}); zoomed in and panned across, "
+                         + ", ".join(f"{m - base_mb:+.0f}" for m in sweeps) + f" MB after each of three passes (the third under {BOARD_GROWS_MB} over the first)"))
+
+        # A board nothing has drawn: this engine makes its pictures.
+        v.js("(() => { location.hash = '#view=board:fresh'; return 1; })()")
+        t, made = time.time(), 0
+        while time.time() - t < BOARD_MAKE_S:
+            v.wait(400)
+            fr = get_json(base, f"/api/desks/{desk}/board/fresh", H)["frames"]
+            made = sum(1 for f in fr if f.get("pic_h"))
+            if made == len(fr):
+                break
+        took = time.time() - t
+        size = 0
+        if made:
+            k = next(f["pic"] for f in fr if f.get("pic_h"))
+            with urllib.request.urlopen(urllib.request.Request(f"{base}/api/desks/{desk}/board/fresh/pics/1?keys={k}", headers=H)) as r:
+                size = len(r.read()) - 4
+        rows.append(("a new board's pictures are made", made == 12 and size > 2000,
+                     f"{made} of 12 in {took:.1f} s (under {BOARD_MAKE_S}); one is {size / 1024:.1f} KB at full size"))
+        v.wait(600)
+        state = json.loads(v.js("JSON.stringify({ pics: [...document.querySelectorAll('.bd-pic')].filter(p => p.complete && p.naturalWidth).length,"
+                                " live: document.querySelector('.bd').dataset.bdLive, box: document.querySelectorAll('.bd-box').length })"))
+        rows.append(("and then it is pictures", state["pics"] == 12 and state["live"] == "0" and state["box"] == 0,
+                     f"{state['pics']} pictures, {state['live']} live, {state['box']} empty boxes, at the zoom it fits at"))
+        # And opened again, which is every open after the first: the best of
+        # three, since this is a clock and the machine has other work.
+        best = None
+        for _ in range(3):
+            v.js("(() => { location.hash = ''; return 1; })()")
+            v.wait(700)
+            v.js(BOARD_WATCH % "fresh")
+            got = None
+            for _ in range(60):
+                got = json.loads(v.js("JSON.stringify(window.__pics)"))
+                if got:
+                    break
+                v.wait(50)
+            if got and got[0] == 12:
+                best = got[1] if best is None else min(best, got[1])
+        rows.append(("and opens on them again", best is not None and best < BOARD_AGAIN_MS,
+                     f"12 pictures {best} ms after the board was asked for, the best of three (under {BOARD_AGAIN_MS})"
+                     if best is not None else "the pictures did not show again"))
     finally:
         v.win.destroy()
     return rows
@@ -1196,7 +1404,9 @@ def main():
         url = next(w for w in out.split() if w.startswith("http"))
         base = url.split("/d/")[0] if "/d/" in url else "/".join(url.split("/")[:3])
         doc = url.rsplit("/d/", 1)[-1].split("#")[0].split("?")[0]
-        if DESK_ONLY or DESK_HIDDEN or DESK_SCROLL or IDLE or DAEMON or GIT or MEDIA:
+        if DESK_ONLY or DESK_HIDDEN or DESK_SCROLL or IDLE or DAEMON or GIT or MEDIA or BOARD:
+            if BOARD:
+                rows += board_rows(env, base)
             if MEDIA:
                 rows += media_rows(env, base, tmp)
             if DAEMON:

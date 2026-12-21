@@ -68,6 +68,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/store/friends.rs` | 270 | the store's side of friends, thin over `peer`: moved out of `store.rs` at its 2,500 lines (1.49) |
 | `src/receive.rs` | 525 | the one entry every transport calls: locate, read, render, file; a friend's bytes come in here too |
 | `src/board.rs` | 590 | a board (1.58, `docs/BOARD.md`): `design/<board>/` with `board.json` and a file per frame; names checked before paths, paths kept under the desk root; write, hide, arrange, tokens, export; each frame a quiet `board` version through `receive` |
+| `src/board_pic.rs` | 290 | 2.3: a board's pictures (`docs/BOARD.md`, By the screen): the key of everything a section is drawn from, PNGs at three sizes in the data folder, whole once the height is said, the longest unseen out past 500 MB |
 | `src/focus.rs` | 200 | the reader's focus (1.58): where they are in a desk's view, one per desk in memory; checked, one line, said in the brief for half an hour |
 | `src/peer.rs` | 1460 | the daemon's identity, the word code, SPAKE2 pairing, the sealed frame, the relay client, the link's address, messages and backoff, the peers tables |
 | `src/peer/timeline.rs` | 220 | everything between the reader and one friend, merged by time, for their page (1.49) |

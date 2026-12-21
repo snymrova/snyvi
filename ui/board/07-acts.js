@@ -240,9 +240,10 @@ function picture(f, html, from) {
 /** Copy picture: the PNG to the clipboard. The item is given the promise,
  *  so the press that asked is still the one that writes. */
 function copyPicture(f) {
-  const html = htmlOf.get(f.hash);
-  if (!html) { say("Not drawn yet."); return; }
-  const blob = picture(f, html, board).then(png => {
+  // A section that is a picture on the board now (2.3) has no HTML held.
+  const html = htmlOf.has(f.hash) ? Promise.resolve(htmlOf.get(f.hash)) : fetch(frameSrc(f)).then(r => (r.ok ? r.text() : ""), () => "");
+  const from = board;
+  const blob = html.then(h => (h ? picture(f, h, from) : "")).then(png => {
     if (!png) throw new Error("no picture");
     const b = atob(png.slice(png.indexOf(",") + 1)), u = new Uint8Array(b.length);
     for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
