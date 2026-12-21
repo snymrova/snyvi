@@ -89,9 +89,6 @@ const DEFAULTS: &[(&str, &[Preset])] = &[
     (
         "about",
         &[
-            ("What we do", "text", D),
-            ("Customers", "text", D),
-            ("Tone", "text", D),
             ("Currency", "text", D),
             ("Timezone", "text", D),
             ("Website", "url", O),
@@ -226,6 +223,46 @@ pub fn of(conn: &Connection, root: &str, org: i64, kind: &str) -> Result<Vec<Fie
 /// Write out each kind's list that has no file yet, and a record for each
 /// desk that has none (`desks`: a name and its folder). Quiet: what snyvi
 /// lays down is not a change anyone made, so it is not in the log.
+/// 2.2: About's own headings say what the business does, who for and how
+/// it sounds, and the first run writes them there. These three fields asked
+/// for the same again, so a finished About read "0 of 6 fields". They are
+/// no longer defaults, and a list that still has one as it was seeded loses
+/// the line, unless a value was ever set for it: that one stays.
+const RETIRED: &[&str] = &["What we do", "Customers", "Tone"];
+
+fn retire(conn: &Connection, root: &str, org: i64, now: i64) -> Result<()> {
+    let Some(list) = read(conn, root, org, "collections/about")? else {
+        return Ok(());
+    };
+    let about = read(conn, root, org, "about")?;
+    let set = |name: &str| {
+        about.as_ref().is_some_and(|a| {
+            a.record
+                .facts
+                .iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case(name) && !v.trim().is_empty())
+        })
+    };
+    let gone = |l: &str| {
+        RETIRED
+            .iter()
+            .any(|r| l.trim() == format!("- {r}: text, decided") && !set(r))
+    };
+    if !list.body.lines().any(gone) {
+        return Ok(());
+    }
+    let body: Vec<&str> = list.body.lines().filter(|l| !gone(l)).collect();
+    let d = Draft {
+        kind: "collection".into(),
+        slug: "about".into(),
+        title: list.record.title.clone(),
+        body: body.join("\n"),
+        ..Default::default()
+    };
+    write(conn, root, org, &d, "snyvi", now)?;
+    Ok(())
+}
+
 pub fn ensure(
     conn: &Connection,
     root: &str,
@@ -247,6 +284,7 @@ pub fn ensure(
         };
         write(conn, root, org, &d, "snyvi", now)?;
     }
+    retire(conn, root, org, now)?;
     for (name, folder) in desks {
         let s = slug(name);
         if s.is_empty() || key_path(root, &format!("desks/{s}")).exists() {

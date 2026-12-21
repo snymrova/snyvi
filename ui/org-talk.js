@@ -38,7 +38,7 @@ const STYLE = `
 .org-it > * { padding: 7px 0; border-top: 1px solid var(--rule); min-width: 0; overflow-wrap: anywhere; }
 .org-it > .t { border-top: 0; font-size: var(--fs-micro); color: var(--fg-3); text-transform: uppercase; letter-spacing: .05em; }
 .org-it small { display: block; }
-.org-ask { display: flex; gap: 10px; align-items: center; margin: 10px 0 0; padding: 8px 12px; border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.org-askd { display: flex; gap: 10px; align-items: center; margin: 10px 0 0; padding: 8px 12px; border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .org-stp { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
 .org-stp > i { width: 20px; height: 20px; border-radius: 50%; background: var(--rail); font-style: normal; font-size: var(--fs-micro); line-height: 20px; text-align: center; }
 .org-stp > i.ok { background: var(--ok); color: var(--bg); } .org-stp > i.no { background: var(--warn); color: var(--bg); }
@@ -161,7 +161,7 @@ function standing(c, r, p) {
   if (s.csay) return `<div class="org-dr">${draftBox}<div class="org-form"><div class="r"><input data-csay placeholder="What is wrong with it? The next agent reads this and drafts again." aria-label="What is wrong"><button class="b p" data-cact="back">Send it back</button><button class="b" data-cancel>Cancel</button></div></div></div>`;
   if (st === "waiting") return `<div class="org-dr wait"><b>${s.data.paused ? "Held." : "Waiting for an agent."}</b> ${fact(r, "Own") === "yes" ? "It qualified to go out on its own" : `You pressed Send ${c.when(Number(fact(r, "Pressed")))}`}. ${s.data.paused ? "Agents are paused. It goes out on resume unless you take it back." : "It goes out when an agent on this desk picks it up, as written below."}
       <div class="org-fl" style="margin:8px 0">${copy}<button class="b" data-cact="take_back">Take it back</button><button class="l" data-cwhy>Why is no agent here?</button></div>
-      ${s.cwhy ? `<p class="org-mu">snyvi sends nothing itself. An agent in a panel on this desk sends it with its own tool, the next time it reads its brief or is asked. To have it go now, open Agents and say: <b>send what waits</b>. A press older than a day is not sent: it comes back and asks again.</p>` : ""}
+      ${s.cwhy ? `<p class="org-mu">snyvi sends nothing itself. An agent in a panel on one of its desks sends it with its own tool, the next time it reads its brief or is asked. To have it go now, say in a panel: <b>send what waits</b>. A press older than a day is not sent: it comes back and asks again.</p>` : ""}
       ${draftBox}<small class="org-mu">Locked while it waits. Take it back to change it.</small></div>`;
   if (st === "sending") return `<div class="org-dr wait"><b>An agent is sending it now.</b> It can no longer be taken back.${draftBox}</div>`;
   if (st === "sent") return `<div class="org-dr"><b class="org-ok">Sent.</b> ${esc(chan)}, ${c.when(Number(fact(r, "Sent")))}, by ${esc(fact(r, "Sender") || "an agent")}${fact(r, "Own") === "yes" ? ", on its own" : ""}. The Log keeps the words that went out.${fact(r, "Receipt") ? ` <span class="org-mu">· ${esc(fact(r, "Receipt"))}</span>` : ""}
@@ -172,9 +172,9 @@ function standing(c, r, p) {
       ${p.reply ? draftBox : ""}<div class="org-fl" style="margin:8px 0 0"><button class="l" data-cact="reopen">Open it again</button></div></div>`;
   if (st === "handed back") return `<div class="org-dr wait"><b>Handed back.</b> ${esc(fact(r, "By") || "An agent")} left this one to you: ${esc(low(fact(r, "Why")))}
       <div class="org-fl" style="margin:8px 0 0"><button class="b p" data-cedit>Write the reply</button><button class="b" data-cact="no_reply">No reply needed</button></div></div>`;
-  if (!p.reply) return `<div class="org-dr"><b>No draft yet.</b> The next agent on this desk that reads its brief drafts it from the records. To have it now, open Agents and say: <b>draft the replies</b>.
+  if (!p.reply) return `<div class="org-dr"><b>No draft yet.</b> The next agent on one of its desks that reads its brief drafts it from the records. To have it now, say in a panel: <b>draft the replies</b>.
       ${fact(r, "You said") ? `<div class="org-sg"><b>You said.</b> ${esc(fact(r, "You said"))}</div>` : ""}
-      <div class="org-fl" style="margin:8px 0 0"><button class="b" data-cedit>Write the reply myself</button><button class="b" data-cact="no_reply">No reply needed</button><button class="l" data-view="agents">Open Agents</button></div></div>`;
+      <div class="org-fl" style="margin:8px 0 0"><button class="b" data-cedit>Write the reply myself</button><button class="b" data-cact="no_reply">No reply needed</button><button class="l" data-view="agents">Open a desk</button></div></div>`;
   const may = o && o.level !== "nothing";
   return `<div class="org-dr"><div style="margin-bottom:4px"><b>${fact(r, "By") === "you" ? "Your reply" : "Draft reply"}</b> <span class="org-mu">${fact(r, "By") && fact(r, "By") !== "you" ? `by ${esc(fact(r, "By"))}` : ""}${fact(r, "Changed") ? " · changed by you" : ""}</span></div>${draftBox}${read}
       ${st === "gap" ? `<div class="org-sg"><b>It stands on a question no record answers.</b> ${esc(fact(r, "Gap"))} <button class="l" data-view="knowledge">Answer it in Knowledge</button>, or change the reply: it cannot be sent as it is.</div>` : ""}
@@ -209,7 +209,7 @@ function integrations(c) {
   const byHand = msgs(c).filter(r => !fact(r, "Channel") || fact(r, "Channel") === "by-hand").length + c.recs("paste").length;
   return `<div class="org-top"><h3>Integrations</h3><span class="org-mu">${all.filter(r => r.state === "working").length} working${all.some(r => r.state === "asked for") || asked.length ? ` · ${all.filter(r => r.state === "asked for").length + asked.length} asked for` : ""}</span><span class="org-u"><button class="l" data-snew>Add a service</button></span></div>
     ${asked.length ? `<div class="org-h">Asked for by an agent · ${asked.length}</div><div class="org-card">${asked.map(c.propRow).join("")}</div>` : ""}
-    ${all.filter(r => r.state === "asked for").map(r => `<div class="org-ask"><span><b>Asked for</b> · ${esc(r.title)}${fact(r, "Asked by") ? `, by ${esc(fact(r, "Asked by"))}` : ""}${fact(r, "Brings in") ? `, to bring in ${esc(fact(r, "Brings in").toLowerCase())}` : ""}. The key is yours to paste; then an agent tests it.</span><span class="org-u"><button class="b" data-go="${r.key}">Open</button></span></div>`).join("")}
+    ${all.filter(r => r.state === "asked for").map(r => `<div class="org-askd"><span><b>Asked for</b> · ${esc(r.title)}${fact(r, "Asked by") ? `, by ${esc(fact(r, "Asked by"))}` : ""}${fact(r, "Brings in") ? `, to bring in ${esc(fact(r, "Brings in").toLowerCase())}` : ""}. The key is yours to paste; then an agent tests it.</span><span class="org-u"><button class="b" data-go="${r.key}">Open</button></span></div>`).join("")}
     <div class="org-card pad" style="margin-top:12px"><div class="org-it"><div class="t">Service</div><div class="t">Brings in</div><div class="t">May send out</div><div class="t">Reached by</div><div class="t">Last worked</div>
       ${all.map(r => `<div><button class="l" data-go="${r.key}"><b>${esc(r.title)}</b></button></div><div>${esc(fact(r, "Brings in") || "Nothing")}${fact(r, "Into") ? `<small class="org-mu">→ ${esc(fact(r, "Into"))}</small>` : ""}</div><div>${sends(r)}</div><div>${esc(fact(r, "Reached by") || "An agent's own tool")}<small class="org-mu">${fact(r, "Key") ? `key: ${esc(fact(r, "Key"))}${s.keys && !s.keys.includes(fact(r, "Key")) ? `, <span class="org-wn">missing</span>` : ""}` : "no key"}</small></div><div>${dot(c, r)}</div>`).join("")}
       <div><b>By hand</b></div><div>Whatever you paste<small class="org-mu">→ Conversations, People</small></div><div>You send it yourself</div><div>You, and an agent files it</div><div class="org-mu">${byHand ? c.plural(byHand, "message", "messages") : "nothing yet"}</div>
@@ -243,7 +243,7 @@ function service(c) {
       <div class="org-stp"><i class="${has ? "ok" : val.key ? "no" : ""}">3</i><div><b>The key</b><div class="r"><input name="key" value="${esc(val.key)}" placeholder="Its name: SUPPORT_MAIL" aria-label="The key's name" style="flex:0 1 200px"><input name="secret" type="password" autocomplete="off" placeholder="${has ? "Kept. Paste a new one to replace it." : "Paste the key here"}" aria-label="The key's value"></div><small class="org-mu">Typed here, never in a panel. It is kept with this desk's keys; agents use the name and never see the value. Leave both empty for a service that needs none.</small></div></div>
       <div class="org-stp"><i class="${r?.state === "working" ? "ok" : failed ? "no" : ""}">4</i><div><b>The test, by an agent</b>${tested ? ` <span class="org-mu">· ${failed ? "failed" : "passed"} ${c.when(tested)}</span>` : ""}
         ${failed ? `<div class="org-dr wait" style="margin:6px 0">${esc(v("Test"))}</div>` : r?.state === "working" && v("Test") ? `<div class="org-mu">${esc(v("Test"))}</div>` : ""}
-        <div class="org-mu">${r ? `Open Agents and say: <b>test the ${esc(r.title)} service</b>. It reads one thing with its own tool, sends nothing, and reports here.${failed ? " Until a test passes, nothing is brought in or sent through it." : ""}` : "After you save, an agent tests it and reports here."} ${r ? `<button class="l" data-view="agents">Open Agents</button>` : ""}</div></div></div>
+        <div class="org-mu">${r ? `Say in a panel: <b>test the ${esc(r.title)} service</b>. It reads one thing with its own tool, sends nothing, and reports here.${failed ? " Until a test passes, nothing is brought in or sent through it." : ""}` : "After you save, an agent tests it and reports here."} ${r ? `<button class="l" data-view="agents">Open Agents</button>` : ""}</div></div></div>
       <div class="org-fl"><button class="b p" data-ssave>${r ? "Save" : "Add it"}</button><button class="b" data-view="integrations">${r ? "Back" : "Leave it for later"}</button></div>
     </div></div>`;
 }
@@ -315,7 +315,7 @@ export async function open(c, view) {
 }
 
 export function input(c, t) {
-  if (t.matches("[data-cpaste]")) { t.classList.toggle("has", !!t.value.trim()); c.S.el.querySelector("[data-cpaste-acts]").hidden = !t.value.trim(); return true; }
+  if (t.matches("[data-cpaste]")) { t.classList.toggle("has", !!t.value.trim()); c.S.$("[data-cpaste-acts]").hidden = !t.value.trim(); return true; }
   if (t.matches("[data-tick]")) { const k = t.dataset.tick; if (t.checked) c.S.ticks.add(k); else c.S.ticks.delete(k); c.draw(); return true; }
   return false;
 }

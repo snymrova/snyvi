@@ -137,6 +137,14 @@ pub fn propose(
             may.name()
         ));
     }
+    // 2.2: a dashboard that would not draw is turned back here, with the
+    // kinds there are, and never reaches the reader.
+    if k.name == "dashboard" {
+        let unfit = dashboard::unfit(conn, desk, &settled.body)?;
+        if !unfit.is_empty() {
+            return refuse(unfit);
+        }
+    }
     if may == access::Level::Do && !from.wait && !switched {
         let wrote: i64 = conn.query_row(
             "SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND who = 'agent' AND act = 'wrote' AND at > ?2",

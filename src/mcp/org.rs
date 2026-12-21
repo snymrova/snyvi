@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 const BRIEF: &str = "Read this desk's organization brief before any work on the business: what it is (About), how far you may go \
 in each feature (the access table: read, propose or do), what the user answered to your earlier proposals, and \
-what you are not shown. About 300 words. Everything past it is a call away: org_find, then org_read.";
+what you are not shown. A few hundred words. Everything past it is a call away: org_find, then org_read.";
 
 const FIND: &str = "Search the organization's records (people, knowledge pages, About) by words, or pass `kind` alone for that \
 kind's index. Answers one line a record: its key, title, state and the words around the match. Read the ones \
@@ -110,8 +110,8 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_propose", "title": "Propose a record or a change", "description": PROPOSE,
             "inputSchema": { "type": "object", "properties": {
                 "key": { "type": "string", "description": "The record to change. Leave out for a new one." },
-                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook", "goal", "task", "service", "routine", "skill", "number", "dashboard"],
-                    "description": "For a new record: about (the one page about the business), person, page (knowledge), handbook (the one list of how things are done here, a line each), goal, task (its body holds done-means lines, `- [ ] ` each; fact Goal names its goal's key), or service (one you ask the user to connect: state `asked for`, facts Brings in, Into, Sends, Reached by, and Key, the name of the key it needs), number (a figure: facts Unit, Goal, Plan, Source, Watch; its values come by org_set Value or a collector), or dashboard (prose with ```panel blocks; the skill's org.md, Numbers)." },
+                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook", "goal", "task", "service", "routine", "skill", "number", "dashboard", "collection"],
+                    "description": "For a new record: about (the one page about the business), person, page (knowledge), handbook (the one list of how things are done here, a line each), goal, task (its body holds done-means lines, `- [ ] ` each; fact Goal names its goal's key), or service (one you ask the user to connect: state `asked for`, facts Brings in, Into, Sends, Reached by, and Key, the name of the key it needs), number (a figure: facts Unit, Goal, Plan, Source, Watch; its values come by org_set Value or a collector), dashboard (prose with ```panel blocks, each opening `tile:`, `line:`, `bars:`, `funnel:`, `table:` or `text:` and then figure names; one that would not draw is refused with the reason; the skill's org.md, Numbers), or collection (the fields of a kind, by key collections/<kind>: a line a field, `- Dog: text, observed`)." },
                 "title": { "type": "string", "description": "One line, at most 160 characters." },
                 "state": { "type": "string", "description": "Optional word or two: member, lead, quiet, draft." },
                 "body": { "type": "string", "description": "The record's text in Markdown, whole, at most 64 KB. End a line you guessed with [guess]; the user confirms it." },
@@ -449,7 +449,7 @@ impl Session {
         };
         if kind.is_empty() {
             return said(
-                "org_propose needs `kind` for a new record (about, person, page, handbook, goal, task, service, routine or skill), or `key` to change one.",
+                "org_propose needs `kind` for a new record (about, person, page, handbook, goal, task, service, routine, skill, number, dashboard or collection), or `key` to change one.",
                 true,
             );
         }

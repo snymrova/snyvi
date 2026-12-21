@@ -265,10 +265,47 @@ pub(crate) async fn org_record(
         })))
     });
     match r {
-        Ok(Some(v)) => Json(v).into_response(),
+        Ok(Some(mut v)) => {
+            // 2.2: the body drawn as a document is (bold, tables, links,
+            // code), by the same renderer and its sanitizer, outside the
+            // store's lock. The page read five marks of Markdown by itself.
+            let html = v["record"]["body"].as_str().map(|b| {
+                app.renderer
+                    .render(crate::render::Kind::Markdown, None, &linked(b))
+            });
+            v["html"] = json!(html);
+            Json(v).into_response()
+        }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => org_err(e),
     }
+}
+
+/// A body's `[[people/meera-shah]]` as a Markdown link the page makes a
+/// button of (`#org:` and the key). Only what can be a key is touched.
+pub(crate) fn linked(body: &str) -> String {
+    let mut out = String::with_capacity(body.len() + 32);
+    let mut rest = body;
+    while let Some(a) = rest.find("[[") {
+        let Some(b) = rest[a + 2..].find("]]") else {
+            break;
+        };
+        let (key, end) = (&rest[a + 2..a + 2 + b], a + b + 4);
+        out.push_str(&rest[..a]);
+        let keyish = !key.is_empty()
+            && key.len() <= 120
+            && key
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'/' | b'_'));
+        if keyish {
+            out.push_str(&format!("[{key}](#org:{key})"));
+        } else {
+            out.push_str(&rest[a..end]);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// 1.72: the reader pastes something in. Kept whole as a record of its own
@@ -1020,5 +1057,38 @@ pub(crate) async fn org_field(
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => org_err(e),
+    }
+}
+
+#[cfg(test)]
+mod drawn {
+    use super::linked;
+
+    #[test]
+    fn a_bodys_double_brackets_become_links_only_where_they_hold_a_key() {
+        assert_eq!(
+            linked("See [[people/meera-shah]] and [[goals/a_b]]."),
+            "See [people/meera-shah](#org:people/meera-shah) and [goals/a_b](#org:goals/a_b)."
+        );
+        // What could not be a key is left as it was written.
+        for same in ["[[not a key]]", "[[x](y)]]", "[[open", "[[]]", "plain"] {
+            assert_eq!(linked(same), same);
+        }
+    }
+
+    #[test]
+    fn a_drawn_body_keeps_no_script_and_no_handler() {
+        let r = crate::render::Renderer::new();
+        let html = r.render(
+            crate::render::Kind::Markdown,
+            None,
+            &linked("**Bold** [[people/a]]\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[js](javascript:alert(1))"),
+        );
+        assert!(html.contains("<strong>Bold</strong>"), "{html}");
+        assert!(html.contains("href=\"#org:people/a\""), "{html}");
+        assert!(
+            !html.contains("<script") && !html.contains("onerror") && !html.contains("javascript:"),
+            "{html}"
+        );
     }
 }

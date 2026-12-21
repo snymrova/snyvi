@@ -33,7 +33,7 @@
  * name opens in a Peep (ui/peep.js) without leaving the page. The Side is
  * quiet: the quota in grey until a fifth is left, and This week a line a
  * desk a day, its lines a click away in a Peep. */
-let K = null, cx = null, st = null, top = null, slot = null, sideEl = null, oyEl = null, off = [], timer = 0, corner = null, shown = true;
+let K = null, cx = null, st = null, top = null, slot = null, tail = null, sideEl = null, oyEl = null, off = [], timer = 0, corner = null, shown = true, orgN = null;
 /** What the page holds between reads: the bar's desk, line and last word;
  *  Restore's Choose… list; the log's open days; Your week's draft. */
 const ui = { nb: false, to: 0, text: "", said: null, rsSaid: "", picks: null, skip: new Set(), allDays: false, wk: null, wkSaid: "", sent: "" };
@@ -113,7 +113,7 @@ function draw() {
   }
   const ds = mine(j), live = ds.filter(d => !d.parked).sort((a, b) => (b.touched || 0) - (a.touched || 0)), parked = ds.filter(d => d.parked);
   const untold = (j.threads || []).filter(t => t.stage === "shipped" && !t.told_at && !t.removed_at && ds.some(d => d.id === t.desk_id));
-  const o = corner && corner.onyou(), fr = corner ? corner.offerCount?.() || 0 : 0;
+  const org = !!cx.scope(), o = corner && corner.onyou(), fr = corner ? corner.offerCount?.() || 0 : 0;
   // A friend's lines and an agent's offers are On you's too: the tray has
   // them under its shelves, and so does this.
   const offers = corner ? corner.offersHtml() : "";
@@ -130,13 +130,15 @@ function draw() {
   render(html`<div class="td-head"><h1 class="td-date">${date}</h1><span class="td-sum">${sum}</span><span class="k-gap"></span>
       ${noteBar(live.length ? live : ds)}</div>
     ${restore(j)}
-    <div class="td-ny" @keydown=${rowKey} @click=${rowClick}>${any ? oyEl : empty(o ? "Nothing needs you." : "Loading…")}</div>
-    ${yourWeek(j)}
+    <div class="td-ny" @keydown=${rowKey} @click=${rowClick}>${any ? oyEl : empty(!o || (org && orgN == null) ? "Loading…" : orgN ? `${orgN} ${orgN === 1 ? "thing waits" : "things wait"} for you, just below.` : "Nothing needs you.")}</div>`, top);
+  // 2.2: under an organization its shelves come next (the slot), and the
+  // week and the desks after them, so what waits is never below the fold.
+  render(html`${yourWeek(j)}
     ${section("Where you left off", { count: live.length })}
     <div class="td-list" @click=${go} @keydown=${e => { if (e.key === "Enter") go(e); else if (e.key === " " && e.target.matches(".k-row[data-k]")) { e.preventDefault(); cx.peep?.({ kind: "desk", v: +e.target.dataset.k }, e.target); } }}>${live.length ? deskRows(live) : empty(parked.length ? "Every desk is parked." : "No desk here yet.")}</div>
     ${parked.length ? html`<details class="td-fold"><summary>Parked · ${parked.length}</summary><div class="td-list" @click=${go}>${deskRows(parked)}</div></details>` : nothing}
     ${untold.length ? html`<details class="td-fold"><summary>Shipped, not told · ${untold.length}</summary>
-      ${untold.map(t => K.row({ title: t.name, sub: (j.desks.find(d => d.id === t.desk_id) || {}).name || "", end: t.shipped_at ? cx.rel(t.shipped_at) : "", tab: true, attrs: { k: t.desk_id } }))}</details>` : nothing}`, top);
+      ${untold.map(t => K.row({ title: t.name, sub: (j.desks.find(d => d.id === t.desk_id) || {}).name || "", end: t.shipped_at ? cx.rel(t.shipped_at) : "", tab: true, attrs: { k: t.desk_id } }))}</details>` : nothing}`, tail);
 }
 
 /* ---------- the note bar ----------
@@ -431,9 +433,10 @@ export async function show(c) {
   cx = c;
   top = document.createElement("div"); top.className = "td";
   slot = document.createElement("div"); slot.className = "td-org";
+  tail = document.createElement("div"); tail.className = "td td-tail"; orgN = null;
   oyEl = document.createElement("div"); oyEl.className = "td-oy";
   oyEl.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (b && corner) corner.act(b.dataset.a, b); });
-  c.host.replaceChildren(top, slot);
+  c.host.replaceChildren(top, slot, tail);
   sideEl = document.createElement("div");
   c.side.replaceChildren(sideEl); c.rail.classList.remove("empty");
   st = K.createStore({ j: null, off: false });
@@ -447,10 +450,15 @@ export async function show(c) {
 /** Only on the organization's Today: its other views have the Stage to themselves. */
 export function only(on) {
   if (!st || shown === on) return;
-  shown = on; top.hidden = !on;
+  shown = on; top.hidden = tail.hidden = !on;
+  // Its other views are drawn for the Stage's width, not Today's column.
+  slot.classList.toggle("wide", !on);
   cx.rail.classList.toggle("empty", !on);
   draw();
 }
+/** How much waits in the organization's own shelves (org.js counts them),
+ *  so the first line never says nothing does while they hold something. */
+export function waits(n) { if (!st || orgN === n) return; orgN = n; draw(); }
 /** Something it shows moved: read again, soon, so a burst is one read. */
 export function soon() { if (!st) return; clearTimeout(timer); timer = setTimeout(load, 400); }
 /** On you's rows changed (corner.js): drawn again from what is held. */
@@ -461,14 +469,19 @@ export function hide(left = true) {
   clearTimeout(timer);
   if (left) { ui.rsSaid = ""; ui.rsH = 0; ui.picks = null; }
   for (const f of off) f();
-  if (st) { K.render(K.nothing, top); K.render(K.nothing, sideEl); }
-  top?.remove(); slot?.remove(); sideEl?.remove();
-  st = cx = top = slot = sideEl = oyEl = null; off = [];
+  if (st) { K.render(K.nothing, top); K.render(K.nothing, tail); K.render(K.nothing, sideEl); }
+  top?.remove(); slot?.remove(); tail?.remove(); sideEl?.remove();
+  st = cx = top = slot = tail = sideEl = oyEl = null; off = [];
 }
 
 const CSS = `
 .td, .td-org:not(:empty) { box-sizing: border-box; max-width: 880px; margin: 0 auto; padding: 0 var(--sp-9); }
 .td { padding-top: var(--sp-6); padding-bottom: var(--sp-7); }
+.td:has(+ .td-org:not(:empty)) { padding-bottom: 0; }
+.td-tail { padding-top: 0; }
+/* 2.2: off Today the organization's screens have the Stage, not the reading column. */
+#doc:has(> .td-org.wide) { max-width: none; }
+.td-org.wide:not(:empty) { max-width: 1088px; padding-top: var(--sp-6); }
 .td-date { margin: 0 0 var(--sp-4); font-size: var(--fs-2); color: var(--fg-3); }
 .td-head { display: flex; align-items: baseline; gap: var(--sp-4); margin: 0 0 var(--sp-5, 12px); }
 .td-head > .td-date { margin: 0; font-size: var(--fs-t1, 18px); font-weight: 650; color: var(--fg); letter-spacing: -.01em; }

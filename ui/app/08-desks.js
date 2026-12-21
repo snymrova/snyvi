@@ -281,7 +281,7 @@
   function cameFrom() {
     if (state.view === "doc" || (state.view === "browse" && state.browsePath)) return (history.state && history.state.back) || null;
     if (state.view === "home") return { home: true };
-    if (state.view === "org") return { org: state.org, v: state.orgView };
+    if (state.view === "org") return { org: state.org, v: state.orgView, k: state.orgAt || "" };
     if (state.view === "inbox") return { inbox: true };
     if (state.view === "browse" && state.browseRoot) return { browse: state.browseRoot.id, path: "" };
     if (state.view === "connect") return { connect: true };

@@ -90,7 +90,7 @@ export function today(c) {
     if (sc && last && ["failed", "held"].includes(last.state) && last.ended_at > day && !sc.back) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} ${last.state === "held" ? "is held" : "could not run"}<small>${esc(last.line)}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
     else if (last && last.state === "failed" && last.ended_at > day) rows.push(["back", `<div class="org-li"><b class="k">Routine</b><div>${esc(r.title)} could not run<small>${esc(last.by || "An agent")}: ${esc(last.line)}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
     else if (last && last.state === "done" && last.ended_at > day) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} ran ${at(c, last.started_at)}${last.late ? ", late" : ""}: ${esc(last.line)}</div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
-    if (x.due && !x.running && Date.now() / 1000 - x.due > 3600 && !c.S.data.paused) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} has been due since ${at(c, x.due)}<small>No agent has read its brief on this desk since. It runs once, late, when one does.</small></div><span class="org-u"><button class="l" data-view="agents">Open Agents</button></span></div>`]);
+    if (x.due && !x.running && Date.now() / 1000 - x.due > 3600 && !c.S.data.paused) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} has been due since ${at(c, x.due)}<small>No agent on its desks has read its brief since. It runs once, late, when one does.</small></div><span class="org-u"><button class="l" data-view="agents">Open Agents</button></span></div>`]);
   });
   const rv = reviews(c)[0];
   if (rv && rv.updated_at > week) rows.push(["watched", `<div class="org-li"><div>The week's review is written: ${esc(rv.title)}</div><span class="org-u"><button class="l" data-go="${rv.key}">Read it</button></span></div>`]);
@@ -141,7 +141,7 @@ function routineSheet(c, w) {
       ${sc.head ? `<div class="org-pre">${esc(sc.head)}</div>` : ""}</div>` : "";
   return `<div class="org-top"><h3>${esc(r.title)}</h3><span class="org-tag${st === "on" ? " org-ok" : ""}">${esc(st)}</span><span class="org-u">${acts}</span></div>
     ${c.proposed(r.key, w.body)}${script}
-    ${x.due && st === "on" && !sc ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> The next agent on this desk that reads its brief runs it. To have it now, open Agents and say: <b>run what is due</b>. <button class="l" data-view="agents">Open Agents</button>`}</div>` : ""}
+    ${x.due && st === "on" && !sc ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> The next agent on one of its desks that reads its brief runs it. To have it now, say in a panel: <b>run what is due</b>. <button class="l" data-view="agents">Open Agents</button>`}</div>` : ""}
     <div class="org-card pad"><div class="org-kv">
       <div>When</div><div><div class="org-fl" style="margin:0">${WHENS.map(([v, n]) => `<button class="org-tag" data-wset="${v}" aria-pressed="${wn.trim().toLowerCase() === v}">${n}</button>`).join("")}</div>
         <div class="org-fl" style="margin:6px 0 0"><input name="when" value="${esc(wn)}" aria-label="When it is due" placeholder="by hand" style="margin:0;width:200px"><button class="b" data-wsave>Set</button><span class="org-mu">${x.valid ? (x.next_at && st === "on" ? `next ${c.when(x.next_at)}` : "") : `<span class="org-wn">not a time it knows</span>`}</span></div>
@@ -195,7 +195,7 @@ function runs(c) {
       ${s.form === kind ? c.newForm(kind, sk ? "What the job is" : "What it does", "") : `<p class="org-mu" style="margin-top:10px"><button class="l" data-new="${kind}">+ New ${kind}</button>, or ask an agent to write one. ${sk ? "" : "A routine never runs before you switch it on."}${list.length && list.length < (sk ? 6 : 4) ? ` <button class="l" data-starters="${kind}">Add the starting ones</button>` : ""}</p>`}
     </div>`;
   const right = w ? (sk ? skillSheet(c, w) : routineSheet(c, w))
-    : `<div class="org-em" style="margin-top:34px">${sk ? "Pick a skill. An agent loads one only when its job comes up, so it costs nothing until then." : "Pick a routine. At its time, the next agent on this desk that reads its brief runs it and says here what came of it."}</div>`;
+    : `<div class="org-em" style="margin-top:34px">${sk ? "Pick a skill. An agent loads one only when its job comes up, so it costs nothing until then." : "Pick a routine. At its time, the next agent on one of its desks that reads its brief runs it and says here what came of it."}</div>`;
   return `<div class="org-cv">${left}<div>${right}</div></div>`;
 }
 
@@ -206,7 +206,7 @@ function review(c) {
   const tiles = f => `<div class="org-fg"><div><b>${f.came}</b>messages came in</div><div><b>${f.unchanged} of ${f.sent}</b>replies sent as drafted</div><div><b>${f.gaps}</b>gaps raised, ${f.answered} answered</div><div><b>${f.back}</b>handed back to you</div><div><b>${f.wrote}</b>written by agents, ${f.undone} undone</div></div>`;
   if (!w) {
     const k = s.rd?.week;
-    return `<div class="org-top"><h3>Weekly review</h3></div>
+    return `<div class="org-mu"><button class="l" data-view="today">‹ Today</button></div><div class="org-top"><h3>Weekly review</h3></div>
       <div class="org-em" style="margin-top:12px">No review yet. An agent writes one page from the Log, Work and Conversations: what was done, what went wrong, and what should change, as proposals you answer. The routine “Weekly review” does it on Fridays. <button class="l" data-view="routines">Open Routines</button></div>
       ${k ? `<div class="org-h">This week so far, counted by snyvi</div>${tiles(k)}` : ""}`;
   }
@@ -261,7 +261,7 @@ function settings(c) {
     <div class="org-mu">Few settings, because most of what an organization is lives in About and Access. An agent may read all of this and change none of it.</div>
     <div class="org-fx2">
       <div class="org-card pad"><b>The organization</b><div class="org-kv">
-        ${row("Name", esc(d.name || ""), `<span class="org-mu">the desk's name</span>`)}
+        ${row("Name", esc(d.name || ""), `<span class="org-mu">changed from its name's menu, top left</span>`)}
         ${row("About", d.records.some(r => r.key === "about") ? "written" : "not written yet", `<button class="l" data-view="about">Open</button>`)}
         ${row("Handbook", d.handbook ? c.plural(c.lines(d.handbook.body).length, "line", "lines") : "no lines yet", `<button class="l" data-view="knowledge">Open</button>`)}
       </div></div>
@@ -269,7 +269,7 @@ function settings(c) {
         ${row("Folder", `${esc(rd.folder || "")}/org`)}
         ${row("Holds", `${(rd.files || 0) >= 5000 ? "more than " : ""}${c.plural(rd.files || 0, "file", "files")} · ${size(rd.bytes || 0)} · plain Markdown`)}
         ${row("Copy", "It is a folder. Copy it, or keep it in git.")}
-        ${row("Keys", s.keys ? `${c.plural(s.keys.length, "name", "names")} kept · no value is in a record` : "kept with this desk", `<button class="l" data-view="integrations">Integrations</button>`)}
+        ${row("Keys", s.keys ? `${c.plural(s.keys.length, "name", "names")} kept · no value is in a record` : "kept once on this machine, granted to this organization", `<button class="l" data-view="keys">Keys</button>`)}
       </div></div>
       <div class="org-card pad"><b>Standing jobs</b><div class="org-kv">
         ${on.length ? on.map(r => row(esc(r.title), esc(fact(r, "When") || "by hand"), `<button class="l" data-go="${r.key}">Change</button>`)).join("") : row("None on", "A routine is a job with a time.", `<button class="l" data-view="routines">Routines</button>`)}
@@ -280,7 +280,7 @@ function settings(c) {
         ${row("Pause", d.paused ? `paused since ${c.when(d.paused)}` : "not paused", d.paused ? `<button class="l" data-pause="0">Resume</button>` : `<button class="l" data-pause="1">Pause agents</button>`)}
       </div></div>
     </div>
-    <div class="org-card pad"><div class="org-li" style="border:0;padding:0"><div><b>Take this organization out of view</b><small class="org-mu">It leaves the list of organizations and every agent on this desk loses its tools and its brief. The folder stays where it is, and opening Organization on this desk brings it back. Nothing is deleted.</small></div>
+    <div class="org-card pad"><div class="org-li" style="border:0;padding:0"><div><b>Take this organization out of view</b><small class="org-mu">It leaves the list of organizations and every agent on its desks loses its tools and its brief. The folder stays where it is, and it can be brought back. Nothing is deleted.</small></div>
       <span class="org-u">${s.leave ? `<button class="b" data-leave="yes">Yes, remove from view</button><button class="l" data-leave="no">Keep it</button>` : `<button class="b" data-leave="ask">Remove from view</button>`}</span></div></div>`;
 }
 
@@ -294,7 +294,7 @@ const LATER = [
 ];
 
 function features(c) {
-  const on = c.S.data.access.length + 3;
+  const on = c.S.data.access.length;
   return `<div class="org-top"><h3>Features</h3><span class="org-mu">${on} on · ${LATER.length} not in this version</span></div>
     <div class="org-mu">The organization grows when there is something to put in it. These four are planned and not here yet: each card says what it would hold, what an agent would do there, and what it needs first.</div>
     <div class="org-fx2">${LATER.map(([n, g, holds, agent, needs]) => `<div class="org-card pad"><div class="org-top" style="margin:0"><b>${n}</b><span class="org-tag">${g}</span><span class="org-u org-mu">later</span></div>
@@ -305,31 +305,15 @@ function features(c) {
     <p class="org-mu">Until one of these is built, what it would hold can live in Knowledge as a page. Nothing is deleted when a feature arrives.</p>`;
 }
 
-// ---------- A second organization (15) ----------
-
-function all(c) {
-  const s = c.S, { esc } = s.ctx, orgs = s.orgs || [], here = orgs.filter(o => !o.left), gone = orgs.filter(o => o.left);
-  const need = o => o.waiting + o.back + o.gaps, sum = here.reduce((n, o) => n + need(o), 0);
-  const card = o => `<div class="org-card pad"><div class="org-top" style="margin:0"><b>${esc(o.name)}</b><span class="org-mu">${esc(o.folder)}</span><span class="org-u">${o.desk === s.ctx.desk ? `<button class="b" data-view="today">Open</button>` : `<button class="b" data-other="${o.desk}">Open</button>`}</span></div>
-      <div class="org-fl" style="margin:6px 0"><span class="org-tag">${o.waiting} waiting</span><span class="org-tag">${o.back} handed back</span><span class="org-tag">${c.plural(o.gaps, "gap", "gaps")}</span>${o.paused ? `<span class="org-tag org-wn">paused</span>` : ""}</div>
-      ${o.lines.map(l => `<div class="org-li"><div>${esc(l)}</div></div>`).join("") || `<div class="org-mu">Nothing needs you here.</div>`}
-      <div class="org-mu" style="margin-top:6px">${o.agent_at ? `An agent last did something ${c.ago(o.agent_at)}.` : "No agent has worked here yet."}</div></div>`;
-  return `<div class="org-top"><h3>All organizations</h3><span class="org-mu">${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })} · ${c.plural(sum, "thing needs", "things need")} you</span></div>
-    <div class="org-fx2">${here.map(card).join("")}${here.length < 2 ? `<div class="org-em">One desk, one organization. To start a second, make a desk for the other business from Home and open Organization there: it gets its own folder, records, keys, access table and log.</div>` : ""}</div>
-    ${gone.length ? `<div class="org-h">Out of view · ${gone.length}</div><div class="org-card">${gone.map(o => `<div class="org-li"><div>${esc(o.name)}<small>${esc(o.folder)} · nothing was deleted</small></div><span class="org-u"><button class="l" data-other="${o.desk}">Bring back</button></span></div>`).join("")}</div>` : ""}
-    <div class="org-n3"><div><b>Nothing crosses by itself.</b> A person, a page or a key belongs to one organization.</div><div><b>An agent is told where it is.</b> Its tools reach its own desk's folder and no other.</div><div><b>A desk is one organization.</b> A panel never sees two sets of books.</div></div>`;
-}
-
 // ---------- reading, drawing and the presses ----------
 
-const VIEWS = { routines: runs, review, rule, settings, features, all };
+const VIEWS = { routines: runs, review, rule, settings, features };
 
 export const draw = (c, what) => VIEWS[what](c);
 
 /** What a view needs before it is drawn. */
 export async function open(c, view) {
   const s = c.S;
-  if (view === "all") s.orgs = (await raw(c, "/api/org/all")).orgs;
   if (view === "settings") { s.leave = false; s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null); if (s.keys && s.ctx.org) s.keys = [...new Set([...s.keys, ...s.ctx.org().keys])]; }
   if (view === "rule") s.redit = false;
 }
@@ -349,7 +333,7 @@ export async function click(c, b) {
   else if (ds.rallow !== undefined) { await act({ act: "allow", key }); s.ctx.toast("Allowed as it is now", { sub: "It runs at its time while it is switched on" }); }
   else if (ds.ract) {
     await act({ act: ds.ract, key });
-    if (ds.ract === "now") s.ctx.toast("It is due now", { sub: "The next agent on this desk that reads its brief runs it" });
+    if (ds.ract === "now") s.ctx.toast("It is due now", { sub: "The next agent on one of its desks that reads its brief runs it" });
   } else if (ds.wset !== undefined) { const i = el.querySelector('[name="when"]'); i.value = ds.wset; i.focus(); }
   else if (ds.wsave !== undefined) await act({ act: "when", key, when: el.querySelector('[name="when"]').value });
   else if (ds.rule) { s.rid = Number(ds.rule); await c.go("rule"); }
@@ -366,7 +350,7 @@ export async function click(c, b) {
   else if (ds.leave) {
     if (ds.leave !== "yes") { s.leave = ds.leave === "ask"; return c.draw(), true; }
     await c.api("/leave", {});
-    s.ctx.toast("Out of view", { sub: "Open Organization on this desk to bring it back" });
+    s.ctx.toast("Out of view", { sub: "Nothing was deleted" });
     c.close();
   } else if (ds.other) {
     if (!s.ctx.other) return s.ctx.toast("Open that desk, then Organization", { sub: "This window cannot switch desks from here" }), true;

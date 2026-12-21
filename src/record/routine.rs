@@ -664,6 +664,9 @@ pub fn uses(conn: &Connection, desk: i64) -> Result<Vec<(String, i64, i64)>> {
     Ok(rows)
 }
 
+/// How many skills the brief names before it counts the rest.
+const BRIEF_SKILLS: usize = 4;
+
 /// Routines and skills in a brief: what is due, and one sentence a skill.
 /// `None` when the desk has neither.
 pub fn brief(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Option<String>> {
@@ -692,11 +695,14 @@ pub fn brief(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Option<
             ));
         }
     }
-    let skills: Vec<&Record> = all
+    // 2.2: the first few by name and the rest as a count, so a business
+    // with many skills does not spend the brief's words listing them.
+    let on: Vec<&Record> = all
         .iter()
         .filter(|r| r.kind == "skill" && r.state == ON)
-        .take(12)
         .collect();
+    let more = on.len().saturating_sub(BRIEF_SKILLS);
+    let skills: Vec<&Record> = on.into_iter().take(BRIEF_SKILLS).collect();
     if !skills.is_empty() {
         if !out.is_empty() {
             out.push('\n');
@@ -709,6 +715,9 @@ pub fn brief(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Option<
                 s.key,
                 if loads.is_empty() { &s.title } else { loads }
             ));
+        }
+        if more > 0 {
+            out.push_str(&format!("and {more} more: org_find kind skill\n"));
         }
         out.push_str(
             "When one's job comes up, org_read it first and follow its steps and checks.\n",

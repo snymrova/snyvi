@@ -280,7 +280,8 @@ names the review in `read`.
 `ui/org-run.js`: Routines and Skills (39, 45), a correction becomes a rule
 (47), the weekly review (18), Settings (31) with "Remove from view" (the
 folder stays, opening Organization on the desk brings it back), Features
-(14, the five later ones drawn as later), and All organizations (15).
+(14, the five later ones drawn as later). All organizations (15) left in
+2.2: the Nav's switcher is the list.
 
 ## Fields (1.78)
 
@@ -346,10 +347,45 @@ is pinned; a new value counts up once and its line draws its last point,
 both still under `prefers-reduced-motion`. `GET /api/desks/{id}/org/numbers`
 (capability) serves it.
 
+## The tabs put right (2.2)
+
+One shape for every tab (`ui/app/02a-nav.js`, `ui/app/11-orgs.js`,
+`ui/org.js draw`):
+
+- **Width.** Today keeps its reading column. Every other tab uses the
+  Stage, to 1,088 px (`.td-org.wide`), so a table and a two-pane view fit.
+- **The Head.** The organization's name opens About (`?v=about`, no tab
+  lit). A tab counts what waits on its own page (`counts()` in `org.js`,
+  handed to the Nav as `state.orgN`): Today has no count, the Nav's On you
+  is that. After the tabs stand Find (`/`) and the agent's view of the
+  screen that is open. The tabs scroll inside the Head where they do not fit.
+- **Addresses.** A record's is `?v=<tab>&k=<key>`, a proposal's `k=p:<id>`,
+  a gap's `k=g:<id>`. A reload lands on it, and Back is the list it was
+  opened from.
+- **What waits opens over the page.** A proposal, a gap and a paste draw
+  into Peep (`kind: "node"`), over the tab they were pressed on (`S.under`),
+  and closing is that tab again. The weekly review is a page of its own.
+- **Settings is one row**: Routines, Integrations, Keys, Access, Log, Folder
+  and review, Features, Setup. Documents is a part of Work.
+- **A body is drawn by the daemon** as a document is (`org_record` returns
+  `html`, from `render.rs` and its sanitizer; `api_org::linked` makes
+  `[[key]]` a link the page turns into a button, `dress` in `org.js`). The
+  page's own five-mark reader stays for text that is not a record's body.
+- **A proposed dashboard is checked and drawn.** `dashboard::unfit` refuses
+  one with a panel kind there is not, or a figure that is neither there nor
+  waiting, and says the six kinds. The proposal's screen draws it under
+  "As it would be drawn" (`/numbers?proposal=<id>`).
+- **The brief** names what can be built (BUILD, where Numbers, Knowledge or
+  Routines is at propose), counts in words that agree, and lists four skills
+  and how to find the rest.
+- **About** keeps its body's headings. The fields What we do, Customers and
+  Tone, which said the same thing twice, are no longer defaults, and a list
+  seeded with one loses the line unless a value was set (`fields::retire`).
+
 ## An agent's twelve tools
 
 `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`,
-`org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
+`org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is a few hundred words: About, the handbook's
 first lines, the levels, counts, what the reader answered since the agent
 last asked (told once), what waits on them, and what it was not shown.
 `org_find` with a `kind` and no words is that kind's index.

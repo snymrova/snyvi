@@ -47,8 +47,30 @@ pub(crate) async fn org_numbers(
         .get("key")
         .map(|k| k.trim().to_string())
         .unwrap_or_default();
+    // 2.2: a dashboard an agent proposed, drawn before the reader's yes.
+    let proposed = q.get("proposal").and_then(|p| p.parse::<i64>().ok());
     let r = app.store.clocked(|c, now| {
         record::reindex(c, &root, id, now)?;
+        if let Some(pid) = proposed {
+            use rusqlite::OptionalExtension;
+            let found: Option<(String, String, String)> = c
+                .query_row(
+                    "SELECT key, title, body FROM org_proposals WHERE id = ?1 AND org_id = ?2 AND kind = 'dashboard'",
+                    rusqlite::params![pid, id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let Some((key, title, body)) = found else {
+                return Ok(None);
+            };
+            return Ok(Some(json!({
+                "key": key,
+                "title": title,
+                "parts": dashboard::draw(c, &root, id, &body, now)?,
+                "problems": dashboard::problems(c, id, &body)?,
+                "now": now,
+            })));
+        }
         if key.starts_with("dashboards/") {
             let Some(w) = record::read(c, &root, id, &key)? else {
                 return Ok(None);

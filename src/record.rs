@@ -1276,6 +1276,21 @@ pub fn brief_as(
     brief_at(conn, root, desk, name, "", told)
 }
 
+/// The brief's part on what can be built: each thing is a record proposed
+/// with org_propose, and the skill's org.md has the recipe.
+const BUILD: &str = "\nBUILD\nWhen the user wants something to look at or keep, propose it as a record: a dashboard of figures (kind dashboard), a figure to watch (kind number), a field on a kind (a line in collections/<kind>), a routine or a skill. The snyvi skill's org.md has each recipe.\n";
+
+/// A count's noun: one person, one task, and Knowledge's pages by name.
+fn counted(n: i64, plural: &str) -> String {
+    match plural {
+        "people" if n == 1 => "person".into(),
+        "knowledge" if n == 1 => "knowledge page".into(),
+        "knowledge" => "knowledge pages".into(),
+        p if n == 1 && p.ends_with('s') => p[..p.len() - 1].into(),
+        p => p.into(),
+    }
+}
+
 fn brief_at(
     conn: &Connection,
     root: &str,
@@ -1330,7 +1345,7 @@ fn brief_at(
     let counts: Vec<String> = counts(conn, desk)?
         .into_iter()
         .filter(|(k, _)| may(k.feature) >= access::Level::Read)
-        .map(|(k, n)| format!("{n} {}", k.plural))
+        .map(|(k, n)| format!("{n} {}", counted(n, k.plural)))
         .collect();
     out.push_str(&counts.join(" · "));
     out.push('\n');
@@ -1427,6 +1442,14 @@ fn brief_at(
             "\nNOT READ\n{}: no access. Say so when an answer would have needed it.\n",
             hidden.join(", ")
         ));
+    }
+    // 2.2: what an agent can make for this business, said where it reads
+    // first. Before, only the skill's org.md said a dashboard could be built.
+    if ["numbers", "knowledge", "routines"]
+        .iter()
+        .any(|f| may(f) >= access::Level::Propose)
+    {
+        out.push_str(BUILD);
     }
     out.push_str("\nNEXT\norg_find · org_read · org_changed · org_set · org_propose · org_gap · org_task · org_reply · org_send · org_routine · org_review\n");
     Ok(out)

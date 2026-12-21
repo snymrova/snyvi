@@ -46,7 +46,7 @@ export function style() {
   document.head.append(s);
 }
 
-const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations", work: "Work", integrations: "Integrations", routines: "Routines" };
+const NAME = { about: "About", people: "People", knowledge: "Knowledge", conversations: "Conversations", work: "Work", integrations: "Integrations", routines: "Routines", numbers: "Numbers" };
 const LEVEL = { none: "None", read: "Read", propose: "Propose", do: "Do" };
 const BUDGETS = [2000, 6000, 12000, 30000, 0];
 const words = t => (t.trim().match(/\S+/g) || []).length;
@@ -82,8 +82,8 @@ function access(c) {
 
 const ACT = { wrote: "Wrote", accepted: "Said yes to", declined: "Said no to", proposed: "Proposed", pasted: "Pasted", gap: "Filed a gap:", refused: "Turned away while paused:", undid: "Undid", level: "Level of", budget: "Budget of", paused: "Paused", resumed: "Resumed", took: "Took", checked: "Showed proof on", finished: "Finished", "handed back": "Handed back", freed: "Gave up", "sent back": "Sent back", closed: "Accepted as done",
   "brought in": "Brought in", drafted: "Drafted a reply to", "asked to send": "Pressed Send on", "took back": "Took back", changed: "Changed the reply to", "picked up": "Picked up to send:", sent: "Sent", "send failed": "Could not send", "not sent": "Did not send", answered: "Sent by hand:", "no reply": "No reply needed:", "opened again": "Opened again", regretted: "Should not have gone:", tested: "Tested", outward: "Sending through",
-  "switched on": "Switched on", "switched off": "Switched off", "set when": "Set the time of", ran: "Ran", "could not run": "Could not run", reviewed: "Wrote the review" };
-const FILTERS = [["", "All"], ["agents", "By agents"], ["you", "By you"], ["undone", "Undone"], ["people", "People"], ["knowledge", "Knowledge"], ["about", "About"], ["conversations", "Conversations"], ["work", "Work"]];
+  "switched on": "Switched on", "switched off": "Switched off", "set when": "Set the time of", ran: "Ran", "could not run": "Could not run", reviewed: "Wrote the review", set: "Set a field of", measured: "Measured", "moved in": "Moved in" };
+const FILTERS = [["", "All"], ["agents", "By agents"], ["you", "By you"], ["undone", "Undone"], ["people", "People"], ["knowledge", "Knowledge"], ["about", "About"], ["conversations", "Conversations"], ["work", "Work"], ["numbers", "Numbers"], ["routines", "Routines"]];
 const passes = (l, f) => !f || (f === "agents" ? l.who === "agent" : f === "you" ? l.who === "you" : f === "undone" ? l.undone || l.act === "undid" : l.feature === f);
 
 function log(c) {
@@ -109,14 +109,15 @@ function proposal(c) {
   const after = p.body.split("\n").map(l => !l.trim() || have.has(l.trim()) ? esc(l) : `<span class="org-ck">${esc(l)}</span>`).join("\n");
   const facts = f => (f || []).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("\n");
   const next = all[(at + 1) % all.length];
-  return `<div class="org-top org-mu"><span><button class="l" data-view="today">‹ Today</button> · Waiting for your yes</span><span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-popen="${next.id}">Next ›</button>` : ""}</span></div>
+  return `<div class="org-top org-mu"><span>${S.under ? "" : `<button class="l" data-view="today">‹ Today</button> · `}Waiting for your yes</span><span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-popen="${next.id}">Next ›</button>` : ""}</span></div>
     <div class="org-top"><h3>${p.new ? "New: " : "Change: "}${esc(p.title)}</h3></div>
     <div class="org-mu">${esc(c.HOME_NAME[home] || "Record")} · proposed by ${esc(p.by || "an agent")}, ${c.when(p.created_at)} · its level here is ${LEVEL[level]}</div>
     <div class="org-cols" style="margin-top:6px"><div><div class="org-h">Before</div>
         ${before ? `<div class="org-pre">${esc(`${facts(before.facts)}${before.facts?.length ? "\n\n" : ""}${before.body}`)}</div>` : `<div class="org-em">There is no such record yet.</div>`}
-      </div><div><div class="org-h">After${S.pedit ? " · as you change it" : ""}</div>
+      </div><div><div class="org-h">After${S.pedit ? " · as you change it" : S.pdash ? " · its text" : ""}</div>
         ${S.pedit ? `<textarea data-pbody aria-label="The record as it will be written">${esc(p.body)}</textarea>` : `<div class="org-pre">${p.facts ? `${facts(p.facts)}\n\n` : ""}${after}</div>`}
       </div></div>
+    ${!S.pedit && S.pdash ? `<div class="org-h">As it would be drawn</div>${S.pdash.problems?.length ? `<div class="org-wn">${S.pdash.problems.map(esc).join(" · ")}</div>` : ""}${c.drawn()}` : ""}
     <div class="org-cols" style="margin-top:12px"><div class="org-card pad"><div class="org-h" style="margin-top:0">Why</div><div>${esc(p.why)}</div>
         <div class="org-h">It read</div><div>${p.read.length ? p.read.map(k => S.data.records.some(r => r.key === k) ? `<button class="org-tag" data-go="${k}">${esc(c.titleOf(k))}</button>` : `<span class="org-tag">${esc(k)}</span>`).join(" ") : `<span class="org-mu">It named nothing.</span>`}</div>
       </div><div class="org-card pad"><div class="org-h" style="margin-top:0">If you say yes</div>
@@ -133,7 +134,7 @@ function gap(c) {
   const S = c.S, { esc } = S.ctx, all = S.data.gaps, at = all.findIndex(g => g.id === S.gid), g = all[at];
   if (!g) return `<div class="org-mu"><button class="l" data-view="knowledge">‹ Knowledge</button></div><div class="org-em" style="margin-top:12px">That gap has been answered.</div>`;
   return `<div class="org-two"><div>
-      <div class="org-top org-mu"><span><button class="l" data-view="knowledge">‹ Knowledge</button> · Gaps</span><span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-gopen="${all[(at + 1) % all.length].id}">Next ›</button>` : ""}</span></div>
+      <div class="org-top org-mu"><span>${S.under ? "" : `<button class="l" data-view="knowledge">‹ Knowledge</button> · `}Gaps</span><span class="org-u">${at + 1} of ${all.length}${all.length > 1 ? ` · <button class="l" data-gopen="${all[(at + 1) % all.length].id}">Next ›</button>` : ""}</span></div>
       <div class="org-top"><h3>${esc(g.question)}</h3></div>
       <div class="org-mu">Raised by ${esc(g.by || "an agent")} on ${c.when(g.created_at)} · asked ${c.plural(g.asked, "time", "times")}${g.later ? " · you said later" : ""}</div>
       <div class="org-h">Your answer</div>
@@ -175,7 +176,7 @@ function found(c) {
   const S = c.S, { esc } = S.ctx, a = S.ask, d = S.data;
   const hits = a.hits.map(h => `<div class="org-li"><b>${esc(c.HOME_NAME[c.HOME[h.kind]] || "Record")}</b><div><button class="l" data-go="${h.key}">${esc(h.title)}</button><small>${esc(h.line)}</small></div></div>`).join("");
   return `${a.q.trim() ? `<div class="org-h">Records with these words · ${a.hits.length}</div>${hits ? `<div>${hits}</div>` : `<div class="org-mu">No record has them.</div>`}
-      <div class="org-h">An answer in words</div><div class="org-mu">An agent answers and names what it read. Say this in a panel:</div><div class="org-say" data-ask-say>${esc(SAY(a.q.trim()))}</div><button class="l" data-ask-copy>Copy it</button> · <button class="l" data-view="agents">Open Agents</button>` : ""}
+      <div class="org-h">An answer in words</div><div class="org-mu">An agent answers and names what it read. Say this in a panel:</div><div class="org-say" data-ask-say>${esc(SAY(a.q.trim()))}</div><button class="l" data-ask-copy>Copy it</button> · <button class="l" data-view="agents">Open a desk</button>` : ""}
     <div class="org-h">Do</div>
     <div class="org-li"><div><button class="l" data-view="knowledge">Go to Knowledge</button>${d.gaps.length ? ` <span class="org-mu">· ${c.plural(d.gaps.length, "gap", "gaps")} open</span>` : ""}</div></div>
     <div class="org-li"><div><button class="l" data-pause="${d.paused ? 0 : 1}">${d.paused ? "Resume agents" : "Pause agents"}</button></div></div>
@@ -204,7 +205,7 @@ function agent(c) {
   const name = S.key ? c.titleOf(S.key) : SCREEN[S.view] || "The brief";
   const runs = d.reads.map(r => `<div class="org-li"><div>${esc(NAME[r.feature] || r.feature)}<small>${c.plural(r.records, "record", "records")} read · ${num(r.words)}${r.budget ? ` of ${num(r.budget)}` : ""} words · since ${c.when(r.since)}</small></div></div>`).join("");
   return `<div class="org-two"><div>
-      <div class="org-top"><h3>${esc(name)}</h3><span class="org-tag">as an agent reads it</span><span class="org-mu">${num(words(text))} ${brief ? "of about 300" : (() => { const b = (d.budgets.find(([f]) => f === S.view) || [0, 6000])[1]; return b ? `of its ${num(b)}-word budget` : "words"; })()}${brief ? " words" : ""}</span><span class="org-u"><button class="b" data-agent-copy>Copy</button></span></div>
+      <div class="org-top"><h3>${esc(name)}</h3><span class="org-tag">as an agent reads it</span><span class="org-mu">${num(words(text))} ${brief ? "" : (() => { const b = (d.budgets.find(([f]) => f === S.view) || [0, 6000])[1]; return b ? `of its ${num(b)}-word budget` : "words"; })()}${brief ? " words" : ""}</span><span class="org-u"><button class="b" data-agent-copy>Copy</button></span></div>
       <div class="org-pre tall" data-agent-text>${esc(text)}</div>
     </div><div class="org-side2">
       ${brief ? `<div class="org-h" style="margin-top:0">Where the words go</div>${parts(text).map(p => `<div class="org-li"><div>${esc(p.head)}</div><span class="org-mu">${p.n}</span></div>`).join("")}
@@ -234,7 +235,7 @@ async function find(c) {
   if (q) try { hits = (await c.api(`/find?q=${encodeURIComponent(q)}`)).hits; } catch { hits = []; }
   if (c.S !== S || !S.ask || n !== asked) return;
   S.ask.hits = hits;
-  const r = S.el.querySelector("[data-ask-r]");
+  const r = S.$("[data-ask-r]");
   if (r) r.innerHTML = found(c);
 }
 
@@ -243,7 +244,7 @@ export function box(c, open) {
   const S = c.S;
   S.ask = open ? { q: "", hits: [] } : null;
   c.draw();
-  S.el.querySelector(open ? "[data-ask]" : ".org-nav")?.focus();
+  S.$(open ? "[data-ask]" : ".org-nav")?.focus();
 }
 
 export async function input(c, t) {
@@ -261,24 +262,24 @@ export async function click(c, b) {
   if (S.ask && (ds.view || ds.go)) S.ask = null;
   if (ds.popen) await c.go("proposal", "", Number(ds.popen));
   else if (ds.gopen) await c.go("gap", "", Number(ds.gopen));
-  else if (ds.pedit !== undefined) { S.pedit = true; c.draw(); S.el.querySelector("[data-pbody]")?.focus(); }
-  else if (ds.psay !== undefined) { S.psay = true; c.draw(); S.el.querySelector("[data-said]")?.focus(); }
+  else if (ds.pedit !== undefined) { S.pedit = true; c.draw(); S.$("[data-pbody]")?.focus(); }
+  else if (ds.psay !== undefined) { S.psay = true; c.draw(); S.$("[data-said]")?.focus(); }
   else if (ds.pcancel !== undefined) { S.pedit = S.psay = false; c.draw(); }
   else if (ds.pyes !== undefined || ds.pno !== undefined) {
     const yes = ds.pyes !== undefined, all = S.data.proposals, at = all.findIndex(p => p.id === S.pid);
-    const body = yes && S.pedit ? S.el.querySelector("[data-pbody]").value : undefined;
-    await c.api(`/proposals/${S.pid}`, { yes, said: S.el.querySelector("[data-said]")?.value || "", ...(body === undefined ? {} : { body }) });
+    const body = yes && S.pedit ? S.$("[data-pbody]").value : undefined;
+    await c.api(`/proposals/${S.pid}`, { yes, said: S.$("[data-said]")?.value || "", ...(body === undefined ? {} : { body }) });
     const next = all.length > 1 ? all[(at + 1) % all.length].id : 0;
     await c.load();
-    await (next ? c.go("proposal", "", next) : c.go("today"));
+    await (next ? c.go("proposal", "", next) : c.back());
   } else if (ds.ganswer) {
-    const text = S.el.querySelector("[data-gtext]").value.trim(), g = S.data.gaps.find(x => x.id === S.gid);
-    const body = ds.ganswer === "page" ? { how: "page", title: S.el.querySelector("[data-gtitle]").value, text }
+    const text = S.$("[data-gtext]").value.trim(), g = S.data.gaps.find(x => x.id === S.gid);
+    const body = ds.ganswer === "page" ? { how: "page", title: S.$("[data-gtitle]").value, text }
       : ds.ganswer === "handbook" ? { how: "handbook", text: `Hand this to me, do not draft an answer: ${g.question}${text ? ` (${text.replace(/\s+/g, " ")})` : ""}` }
       : { how: "later" };
     const { record } = await c.api(`/gaps/${S.gid}`, body);
     await c.load();
-    await (record ? c.go(c.HOME[record.kind], record.key) : c.go("today"));
+    await (record ? c.go(c.HOME[record.kind], record.key) : c.back());
   } else if (ds.undo) {
     const { done } = await c.api(`/log/${ds.undo}/undo`, {});
     S.ctx.toast("Undone", { sub: done });
