@@ -8,6 +8,11 @@
  * with a script) keeps an iframe of its own in its sheet, as every frame had
  * before. The documents take no pointer: a click anywhere on a frame is the
  * frame's box's.
+ *
+ * Since 2.3 the document holds only the sections that are live (08-lod.js):
+ * on screen and up close, six at most. The rest are a picture in their
+ * sheet, or nothing while they are away, so the document sits at the live
+ * sections' bounding box, not the board's.
  */
 
 let doc = null;           // the board's one iframe, for its sections
@@ -24,15 +29,21 @@ let docBox = { ox: 0, oy: 0 };
 let cssSent = null;
 
 const sections = () => shown().filter(f => !f.island && f.doc);
+/** The sections drawn live now: what the board's document holds. */
+const liveSections = () => sections().filter(f => isLive(f.id));
 
 /** One frame's element: its label (name, size, version) above, and the
  *  sheet at the size it is drawn. */
+let frameT = null;
 function frameEl(f) {
-  const el = document.createElement("section");
-  el.className = "bd-frame";
+  if (!frameT) {
+    frameT = document.createElement("section");
+    frameT.className = "bd-frame";
+    frameT.innerHTML = `<header class="bd-label"><span class="bd-name"></span><span class="bd-size"></span><span class="bd-ver"></span></header>` +
+      `<div class="bd-sheet"></div>`;
+  }
+  const el = frameT.cloneNode(true);
   el.dataset.id = f.id;
-  el.innerHTML = `<header class="bd-label"><span class="bd-name"></span><span class="bd-size"></span><span class="bd-ver"></span></header>` +
-    `<div class="bd-sheet"></div>`;
   return el;
 }
 
@@ -61,16 +72,21 @@ function paintFrame(el, f) {
     if (sheet.dataset.src !== "") { sheet.dataset.src = ""; sheet.innerHTML = `<p class="bd-empty">${f.missing ? "The file is gone from the folder." : "Not read yet."}</p>`; }
     return;
   }
-  const key = f.island ? frameSrc(f) : `s:${f.hash}`;
-  if (sheet.dataset.src === key) { if (f.island) postLive(sheet, f); return; }
+  // An island's page runs only while it is live (2.3, 08-lod.js): away, or
+  // past the six, its sheet is a plain box.
+  const on = !f.island || isLive(f.id);
+  const key = !f.island ? `s:${f.hash}` : on ? frameSrc(f) : `off:${f.hash}`;
+  if (f.island) sheet.classList.toggle("bd-box", !on);
+  if (sheet.dataset.src === key) { if (f.island && on) postLive(sheet, f); return; }
+  const was = sheet.dataset.src || "";
   sheet.dataset.src = key;
   sheet.dataset.live = "";
-  if (!f.island) sheet.replaceChildren();
+  if (!f.island) picDrop(f.id);
+  else if (!on) sheet.replaceChildren();
   else {
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.setAttribute("referrerpolicy", "no-referrer");
-    frame.setAttribute("loading", "lazy");
     frame.setAttribute("aria-label", f.name || f.id);
     frame.tabIndex = -1;
     frame.width = String(f.w);
@@ -86,6 +102,8 @@ function paintFrame(el, f) {
     });
     sheet.replaceChildren(frame);
   }
+  // An island going to its box and coming back is the same frame, not news.
+  if (f.island && was.slice(was.indexOf(":") + 1) === key.slice(key.indexOf(":") + 1) && was) return;
   // A frame that arrives, or is rewritten, says so once; the first paint of
   // a board does not flash every frame.
   if (!fitted) return;
@@ -113,13 +131,21 @@ function postLive(sheet, f) {
 function paintFrames() {
   if (!world || !board) return;
   const want = new Map(shown().map(f => [f.id, f]));
-  for (const el of [...world.querySelectorAll(":scope > .bd-frame")]) if (!want.has(el.dataset.id)) el.remove();
+  // One pass over what is there: a lookup a frame was a board's size
+  // squared, which a board of hundreds felt.
+  const have = new Map();
+  for (const el of [...world.querySelectorAll(":scope > .bd-frame")]) {
+    if (want.has(el.dataset.id)) have.set(el.dataset.id, el); else el.remove();
+  }
+  const fresh = document.createDocumentFragment();
   for (const f of want.values()) {
-    let el = world.querySelector(`:scope > .bd-frame[data-id="${CSS.escape(f.id)}"]`);
-    if (!el) { el = frameEl(f); world.append(el); }
+    let el = have.get(f.id);
+    if (!el) { el = frameEl(f); fresh.append(el); }
     paintFrame(el, f);
   }
+  world.append(fresh);
   host.classList.toggle("bd-none", !want.size);
+  lodSoon();
 }
 
 /** The board's one document, made the first time it has a section. */
@@ -147,7 +173,9 @@ function dropDoc() {
 
 /** The document at the sections' bounding box, in world pixels. */
 function placeDoc(ss) {
-  if (!doc || !ss.length) return;
+  if (!doc) return;
+  // With no section live it holds nothing, and is no size.
+  if (!ss.length) { Object.assign(doc.style, { width: "0px", height: "0px" }); return; }
   const ox = Math.min(...ss.map(f => f.x)), oy = Math.min(...ss.map(f => f.y));
   const x1 = Math.max(...ss.map(f => f.x + f.w)), y1 = Math.max(...ss.map(f => f.y + heightOf(f)));
   docBox = { ox, oy };
@@ -156,18 +184,29 @@ function placeDoc(ss) {
 
 const tell = m => doc?.contentWindow?.postMessage({ snyvi: "board", ...m }, "*");
 
-/** The sections into the board's document: each one's HTML fetched once per
- *  hash, sent once per hash, and the rest only placed. */
+/** The HTML kept at most, for sections that are not live now: one that
+ *  comes back within a pan is not fetched again. */
+const HTML_KEEP = 24;
+
+/** The live sections into the board's document: each one's HTML fetched
+ *  once per hash, sent once per hash, and the rest only placed. The
+ *  document is made when the first section goes live -- a board that opens
+ *  on pictures has none, and a section's picture is over it until the
+ *  document has drawn it -- and then kept though none is live. */
 async function syncDoc() {
-  const ss = sections();
-  if (!ss.length) { dropDoc(); return; }
+  if (!sections().length) { dropDoc(); return; }
+  const ss = liveSections();
+  if (!ss.length && !doc) return;
   ensureDoc();
   const at = ++syncN;
   await Promise.all(ss.filter(f => !htmlOf.has(f.hash)).map(f =>
     fetch(frameSrc(f)).then(r => (r.ok ? r.text() : "")).then(t => { htmlOf.set(f.hash, t); }, () => {})));
   if (at !== syncN || !doc) return;
   const keep = new Set(ss.map(f => f.hash));
-  for (const h of [...htmlOf.keys()]) if (!keep.has(h)) htmlOf.delete(h);
+  for (const h of [...htmlOf.keys()]) {
+    if (htmlOf.size <= HTML_KEEP) break;
+    if (!keep.has(h)) htmlOf.delete(h);
+  }
   placeDoc(ss);
   if (!docReady) return;
   // The shared CSS before the sections it is for (1.67, board.css). A
@@ -179,7 +218,7 @@ async function syncDoc() {
     if (sent.get(f.id) !== f.hash && htmlOf.has(f.hash)) { s.html = htmlOf.get(f.hash); sent.set(f.id, f.hash); }
     return s;
   });
-  for (const id of [...sent.keys()]) if (!ss.some(f => f.id === id)) { sent.delete(id); liveSaid.delete(id); }
+  for (const id of [...sent.keys()]) if (!ss.some(f => f.id === id)) { sent.delete(id); liveSaid.delete(id); lodLeft(id); }
   tell({ t: "sections", ox: docBox.ox, oy: docBox.oy, list });
   for (const f of ss) {
     const data = board?.live?.[f.id];
@@ -207,11 +246,14 @@ function docSaid(e) {
     let moved = false;
     for (const [id, h] of Object.entries(m.sizes)) {
       const n = Math.max(0, Math.min(4000, Math.round(Number(h) || 0)));
+      // A height is a section drawn: its picture can come off (08-lod.js).
+      if (!n || !sent.has(id)) continue;
+      lodDrawn(id, n);
       if (measured[id] !== n) { measured[id] = n; moved = true; }
     }
-    if (!moved) return;
+    if (!moved) { lodSoon(); return; }
     paintFrames();
-    placeDoc(sections());
+    placeDoc(liveSections());
     if (!touched && shown().length) fit();
-  }
+  } else if (m.t === "shot") lodShot(m);
 }

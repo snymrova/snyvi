@@ -248,12 +248,15 @@ function viewsMount(d) {
     `No panel to dock. <button type="button" data-a="new">New panel</button>`);
   if (was !== el.className) refit();
   const surf = el.querySelector(".dk-vsurf");
-  if (surf.dataset.board === viewOn.board && surf.childElementCount) return;
+  // Asked twice before the chunk came, it was opened twice, and read twice.
+  if (surf.dataset.board === viewOn.board && (surf.childElementCount || surf.dataset.opening)) return;
   surf.dataset.board = viewOn.board;
+  surf.dataset.opening = "1";
   const want = viewOn;
   boardUse().then(m => {
+    delete surf.dataset.opening;
     if (viewOn !== want || !surf.isConnected) return;
-    m.open({ host: surf, desk: d.id, board: want.board, api: ctx.api, esc: ctx.esc, focus: tellFocus, named: () => { const c = current(); if (c) viewsSlot(c); }, dir: "design",
+    m.open({ host: surf, desk: d.id, board: want.board, api: ctx.api, blob: ctx.blob, esc: ctx.esc, focus: tellFocus, named: () => { const c = current(); if (c) viewsSlot(c); }, dir: "design",
       // The board's title opens the desk's boards list, under it (33-switch.js).
       list: el => blToggle(el, false),
       ask: askClaude, sayErr: e => ctx.sayErr(e).why,
@@ -263,7 +266,7 @@ function viewsMount(d) {
       versions: f => ctx.api(`/api/desks/${d.id}/board/${encodeURIComponent(want.board)}/frames/${encodeURIComponent(f)}/versions`),
       read: id => ctx.read(id),
       seen: b => boardSeen(d.id, b) });
-  }, () => { surf.innerHTML = `<p class="dk-none">Could not load the board.</p>`; });
+  }, () => { delete surf.dataset.opening; surf.innerHTML = `<p class="dk-none">Could not load the board.</p>`; });
 }
 
 function boardUse() {

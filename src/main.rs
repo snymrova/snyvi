@@ -2,6 +2,7 @@ mod accounts;
 mod agents;
 mod bench;
 mod board;
+mod board_pic;
 mod brief;
 mod browse;
 mod capability;

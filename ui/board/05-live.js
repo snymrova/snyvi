@@ -14,6 +14,7 @@ async function load() {
   host.querySelector(".bd-off").hidden = true;
   if (j.unchanged) return;
   board = j;
+  lodRead();
   versKeep();
   picked = picked.filter(id => shown().some(f => f.id === id));
   paintFrames();
@@ -25,6 +26,9 @@ async function load() {
     if (v) { view = v; touched = true; applyView(); } else fit();
     fitted = true;
   }
+  // The states now, not a frame from now: the pictures are asked for
+  // before the boxes are first painted.
+  lod();
   paintList();
   paintIntro();
   if (o.named) o.named();
@@ -101,6 +105,9 @@ export function open(opts) {
   board = null;
   style();
   wire();
+  hostMeasure();
+  hostRO = new ResizeObserver(() => { hostMeasure(); lodSoon(); });
+  hostRO.observe(host);
   applyView();
   paintBar();
   return load();
@@ -110,6 +117,9 @@ export function open(opts) {
  *  not removed. */
 export function close() {
   removeEventListener("message", docSaid);
+  if (wired) { wired.abort(); wired = null; }
+  if (hostRO) { hostRO.disconnect(); hostRO = null; }
+  lodClose();
   dropDoc();
   htmlOf.clear();
   if (host) { host.classList.remove("bd", "bd-none", "bd-panning"); host.replaceChildren(); }
@@ -125,4 +135,4 @@ export const name = () => (board ? board.name || board.id : "");
 
 /** Fit the frames again: the dock beside the board moved or changed shape,
  *  and what fitted a tall canvas is lost in a wide one. */
-export function refit() { if (host && shown().length) fit(); }
+export function refit() { if (host && shown().length) { hostMeasure(); fit(); } }

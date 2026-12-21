@@ -444,3 +444,91 @@ fn the_readers_order_holds_and_a_board_it_leaves_out_goes_after() {
     std::fs::write(d.path.join("design/boards.json"), "{not json").unwrap();
     assert_eq!(ids(&d.path), ["aardvark", "alpha", "beta", "gamma"]);
 }
+
+/// 2.3: a board read hashed every frame's bytes each time. Now a file whose
+/// time and size are the ones remembered is not opened; one that changed is.
+#[test]
+fn a_read_opens_only_the_frames_that_changed() {
+    let d = Dir::new("snyvi-board");
+    for i in 0..12 {
+        let id = format!("f{i}");
+        write(
+            &d.path,
+            "many",
+            &id,
+            &format!("<p>{i}</p>"),
+            Size::default(),
+        )
+        .unwrap();
+    }
+    let dir = dir(&d.path, "many", false).unwrap().unwrap();
+    // A file this new is read whatever is remembered: put them in the past.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let age = |id: &str| {
+        std::fs::File::options()
+            .write(true)
+            .open(dir.join(format!("{id}.html")))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    };
+    for i in 0..12 {
+        age(&format!("f{i}"));
+    }
+    let reads = || FRAME_READS.with(|n| n.replace(0));
+    let (_, first, h1) = frames(&dir);
+    assert_eq!(reads(), 12);
+    let (_, second, h2) = frames(&dir);
+    assert_eq!(reads(), 0, "nothing changed, nothing opened");
+    assert_eq!(h1, h2);
+    assert_eq!(first[3].hash, second[3].hash);
+    assert_eq!(second[3].bytes, "<p>3</p>".len());
+
+    // One rewritten, with the same time put back but another size: read.
+    std::fs::write(dir.join("f3.html"), "<p>three</p>").unwrap();
+    age("f3");
+    let (_, third, h3) = frames(&dir);
+    assert_eq!(reads(), 1);
+    assert_ne!(third[3].hash, first[3].hash);
+    assert_ne!(h3, h1);
+
+    // A fresh file is read each time, so two writes in one second of a
+    // coarse clock cannot leave the first one's hash.
+    std::fs::write(dir.join("f4.html"), "<p>4444</p>").unwrap();
+    frames(&dir);
+    frames(&dir);
+    assert_eq!(reads(), 2);
+}
+
+#[test]
+fn a_frame_that_loads_from_the_network_says_so() {
+    assert!(loads_net(r#"<img src="https://x.test/a.jpg">"#));
+    assert!(loads_net("<img src=http://x.test/a.jpg>"));
+    assert!(loads_net(
+        "<style>.a{background:url( 'https://x.test/a.png')}</style>"
+    ));
+    assert!(loads_net(
+        r#"<style>@import "https://x.test/a.css";</style>"#
+    ));
+    assert!(loads_net(r#"<img srcset="https://x.test/a.jpg 2x">"#));
+    assert!(!loads_net(r#"<a href="https://x.test">x</a>"#));
+    assert!(!loads_net(
+        r#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#
+    ));
+    assert!(!loads_net(r#"<img src="data:image/png;base64,AAAA">"#));
+    assert!(!loads_net("<p>see https://x.test and http</p>"));
+
+    let d = Dir::new("snyvi-board");
+    write(
+        &d.path,
+        "net",
+        "a",
+        r#"<img src="https://x.test/a.jpg">"#,
+        Size::default(),
+    )
+    .unwrap();
+    write(&d.path, "net", "b", "<p>b</p>", Size::default()).unwrap();
+    let dir = dir(&d.path, "net", false).unwrap().unwrap();
+    let (_, fs, _) = frames(&dir);
+    assert!(fs[0].net && !fs[1].net);
+}
