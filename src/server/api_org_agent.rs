@@ -21,7 +21,7 @@
 //! (`org_seen_text`), so what they check is what an agent gets.
 
 use super::*;
-use crate::record::{self, access, fields, gap, out, propose, run, say, talk, task};
+use crate::record::{self, access, batch, fields, gap, kind, out, propose, run, say, talk, task};
 
 #[derive(Deserialize, Default)]
 pub(crate) struct OrgQ {
@@ -85,6 +85,33 @@ pub(crate) struct ProposeBody {
     /// The agent's name, as its MCP client gave it.
     #[serde(default)]
     pub(crate) by: String,
+    /// 2.4: the record to change, by its key. The kind and the file's name
+    /// are the key's, and it is read here: the tool's own process does not
+    /// know the kinds an organization named itself.
+    #[serde(default)]
+    pub(crate) key: String,
+    /// 2.4: many records under one yes (`record::batch`). With rows, the
+    /// record above is not one: its kind is every row's that names none.
+    #[serde(default)]
+    pub(crate) rows: Vec<RowBody>,
+    /// With rows: the file they were read from, by its name.
+    #[serde(default)]
+    pub(crate) source: String,
+    /// With rows: which column became which field, a line a column.
+    #[serde(default, rename = "match")]
+    pub(crate) matched: String,
+}
+
+/// One row of a batch, as an agent sends it.
+#[derive(Deserialize, Default)]
+pub(crate) struct RowBody {
+    /// Where in the source it is: a number or a string.
+    #[serde(default)]
+    pub(crate) row: serde_json::Value,
+    #[serde(flatten)]
+    pub(crate) record: RecordBody,
+    #[serde(default)]
+    pub(crate) unreadable: String,
 }
 
 /// The kinds an agent may read on a desk, and the features it may not.
@@ -99,6 +126,12 @@ fn shown(
         } else {
             hidden.push(k.feature);
         }
+    }
+    // 2.4: the organization's own kinds, all under one row of the table.
+    if access::level(c, desk, kind::FEATURE)? >= access::Level::Read {
+        kinds.extend(kind::registered().iter().map(|k| k.name));
+    } else {
+        hidden.push(kind::FEATURE);
     }
     Ok((kinds, hidden))
 }
@@ -134,7 +167,7 @@ const INDEX: usize = 40;
 fn index_text(c: &rusqlite::Connection, desk: i64, kind: &str, now: i64) -> anyhow::Result<String> {
     let Some(k) = record::kind(kind).filter(|k| !k.dir.is_empty()) else {
         return record::refuse(format!(
-            "there is no index of \"{kind}\"; the kinds with one are person, page, paste, goal, task, message, service, routine, skill, review, number and dashboard"
+            "there is no index of \"{kind}\"; the kinds with one are person, page, paste, goal, task, message, service, routine, skill, review, number, dashboard, and the organization's own (org_brief lists them)"
         ));
     };
     if access::level(c, desk, k.feature)? < access::Level::Read {
@@ -300,7 +333,8 @@ pub(crate) async fn pane_org_propose(
         Err(no) => return *no,
     };
     let desk = placed.desk_id;
-    let d = b.record.draft();
+    let (rows, source, matched, key) = (b.rows, b.source, b.matched, b.key);
+    let mut d = b.record.draft();
     let from = propose::Asker {
         why: &b.why,
         read: &b.read,
@@ -310,21 +344,79 @@ pub(crate) async fn pane_org_propose(
     };
     let r = app.store.clocked(|c, now| {
         org_opened(c, desk)?;
+        // 2.4: the organization's own kinds are known once its folder is read.
+        record::reindex(c, &placed.root, desk, now)?;
+        if !key.trim().is_empty() {
+            let Some((k, s)) = record::parse_key(key.trim()) else {
+                return record::refuse(format!(
+                    "\"{}\" is not a record's key; org_find gives keys, like people/meera-shah",
+                    key.trim()
+                ));
+            };
+            d.kind = k.name.to_string();
+            d.slug = s.to_string();
+        }
+        if !rows.is_empty() {
+            let inc = batch::Incoming {
+                kind: d.kind.clone(),
+                source,
+                matched,
+                rows: rows
+                    .into_iter()
+                    .map(|r| {
+                        let row = match &r.row {
+                            serde_json::Value::String(s) => s.clone(),
+                            serde_json::Value::Null => String::new(),
+                            other => other.to_string(),
+                        };
+                        let rd = r.record.draft();
+                        batch::RowIn {
+                            row,
+                            kind: rd.kind,
+                            slug: rd.slug,
+                            title: rd.title,
+                            state: rd.state,
+                            body: rd.body,
+                            facts: rd.facts,
+                            unreadable: r.unreadable,
+                        }
+                    })
+                    .collect(),
+            };
+            let n = inc.rows.len();
+            let id_ = batch::propose(c, &placed.root, desk, &inc, &from, now)?;
+            return Ok(Proposed::Batch(id_, n));
+        }
         let out = propose::propose(c, &placed.root, desk, &d, &from, now)?;
         crate::org::tag(c, desk, &id, from_desk, now)?;
-        Ok(out)
+        Ok(Proposed::One(out))
     });
     match r {
-        Ok(propose::Outcome::Waiting(n)) => {
+        Ok(Proposed::Batch(n, rows)) => {
+            org_moved(&app, desk);
+            (
+                StatusCode::CREATED,
+                Json(json!({ "batch": n, "rows": rows })),
+            )
+                .into_response()
+        }
+        Ok(Proposed::One(propose::Outcome::Waiting(n))) => {
             org_moved(&app, desk);
             (StatusCode::CREATED, Json(json!({ "waiting": n }))).into_response()
         }
-        Ok(propose::Outcome::Written(rec)) => {
+        Ok(Proposed::One(propose::Outcome::Written(rec))) => {
             org_moved(&app, desk);
             (StatusCode::CREATED, Json(json!({ "written": rec }))).into_response()
         }
         Err(e) => org_err(e),
     }
+}
+
+/// What came of `pane_org_propose`: one record's proposal, or a batch by
+/// its id and how many rows it holds.
+enum Proposed {
+    One(propose::Outcome),
+    Batch(i64, usize),
 }
 
 /// 1.78: an agent sets one field of one record (`fields::set`). Observed,

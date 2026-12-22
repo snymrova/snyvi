@@ -127,6 +127,9 @@ function split(body) {
   return i < 0 ? [body, []] : [ls.slice(0, i).join("\n"), ls.slice(i + 1).map(l => l.replace(/^[-*]\s+(\[.\]\s*)?/, "").trim()).filter(Boolean)];
 }
 
+/* 2.4: a step's mark, drawn as a tag where the step ends. */
+const marks = html => html.replace(/\s*\((lookup|rule|your yes)\)(\s*<\/(?:li|p)>)/gi, (_, m, end) => ` <span class="org-tag${m.toLowerCase() === "your yes" ? " org-wn" : ""}">${m.toLowerCase()}</span>${end}`);
+
 function routineSheet(c, w) {
   const { esc } = c.S.ctx, r = w.record, x = rowOf(c, r.key), st = stateOf(r), [steps, means] = split(w.body);
   const wn = fact(r, "When"), ten = x.runs, kept = ten.filter(t => t.state === "done").length, late = ten.filter(t => t.late).length;
@@ -148,8 +151,10 @@ function routineSheet(c, w) {
         ${x.valid ? "" : `<small class="org-mu" style="display:block">every 30 min · daily 08:00 · weekdays 08:00 · weekly fri 07:00 · monthly 1 08:00 · on message</small>`}</div>
       <div>If you are away</div><div>No agent on the desk at its time: it runs once when one next reads its brief, and says it ran late. Nothing queues. Agents paused: it waits and shows as held.</div>
       <div>Starts</div><div>${c.forDesk(r) ? `${c.forDesk(r)} ` : ""}The first agent ${fact(r, "Desk") ? "on that desk" : "on a desk of this organization"} to read its brief once it is due. snyvi starts no agent itself.</div>
-      <div>Steps</div><div>${c.md(steps, "")}<small class="org-mu" style="display:block">org/${esc(r.key)}.md · the agent reads this file, the same words you see · <button class="l" data-edit>Edit</button></small></div>
-      <div>How far</div><div>${esc(fact(r, "How far") || "As far as the access table lets any agent go.")} <button class="l" data-view="access">Access</button></div>
+      <div>Steps</div><div>${marks(c.md(steps, r.key))}${/\((lookup|rule|your yes)\)/i.test(steps) ? `<small class="org-mu" style="display:block;margin-bottom:4px">lookup: read from the records, never guessed · rule: your own line, applied as written · your yes: proposed, never done</small>` : ""}<small class="org-mu" style="display:block">org/${esc(r.key)}.md · the agent reads this file, the same words you see · <button class="l" data-edit>Edit</button></small></div>
+      ${fact(r, "Needs") ? `<div>It needs</div><div>${esc(fact(r, "Needs"))}${x.missing?.length ? `<small class="org-wn" style="display:block">Not here yet: ${esc(x.missing.join(", "))}. It cannot be switched on until they are. Ask an agent to propose them.</small>` : ""}</div>` : ""}
+      ${r.guesses && st !== "on" ? `<div>To confirm</div><div><span class="org-wn">${c.plural(r.guesses, "line is", "lines are")} still a guess.</span> An agent took ${r.guesses === 1 ? "it" : "them"} from your words: say “This is right” on each below, or change it, before switching on.</div>` : ""}
+      <div>How far</div><div>${ten.some(t => t.state === "done") ? "" : "Its first run only proposes: every change waits for your yes. "}${esc(fact(r, "How far") || "As far as the access table lets any agent go.")} <button class="l" data-view="access">Access</button></div>
       <div>Done means</div><div>${means.length ? means.map(m => esc(m)).join("<br>") : `<span class="org-mu">Not said yet. Add a “## Done means” list to the steps.</span>`}</div>
       <div>Tells you</div><div>${esc(fact(r, "Tells") || "One line on Today under Watched, each run.")}</div>
     </div></div>

@@ -377,6 +377,13 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     (
         "POST",
+        "/api/desks/1/org/batches/1",
+        Some("{}"),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
         "/api/desks/1/org/access",
         Some(r#"{"feature":"nope","level":"read"}"#),
         Gate::Desk,

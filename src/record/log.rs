@@ -95,6 +95,7 @@ fn lines(conn: &Connection, desk: i64, key: &str, limit: usize) -> Result<Vec<Li
             undone,
             can_undo: !undone
                 && (act == "level"
+                    || act == "batch"
                     || (wrote && (act == "wrote" || act == "accepted" || act == "closed"))),
             act,
             key,

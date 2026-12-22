@@ -173,6 +173,11 @@ fn defaults(kind: &str) -> Vec<Field> {
 pub fn parse(body: &str) -> Vec<Field> {
     let mut out: Vec<Field> = Vec::new();
     for l in body.lines() {
+        // 2.4: the fields end where a heading starts: `## Stages` and what
+        // comes after are the kind's own (`kind::stages`).
+        if l.trim_start().starts_with("## ") {
+            break;
+        }
         let Some((name, rest)) = l.trim().strip_prefix("- ").and_then(|l| l.split_once(':')) else {
             continue;
         };
@@ -585,6 +590,13 @@ pub fn set(
     }
     // 1.78: a figure's Value is no fact of its head but a line of its values
     // file, through the one door there is for those.
+    // 2.4: a record of one of the reader's kinds moves through its stages
+    // by the same call, and the stage's own mark says whether it waits.
+    if field.trim().eq_ignore_ascii_case("stage") {
+        if let Some(moved) = kind::move_to(conn, root, org, key, value, from, now)? {
+            return Ok(moved);
+        }
+    }
     if k.name == "number" && field.trim().eq_ignore_ascii_case("value") {
         let rec = number::set_value(conn, root, org, key, value, from.source, from.by, now)?;
         return Ok(Set::Written(rec));

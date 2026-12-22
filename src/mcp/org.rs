@@ -36,13 +36,16 @@ const PROPOSE: &str = "Propose a new record or a change to one. Send the record 
 patch) with `why`, one line the user reads before saying yes, and `read`, the keys you used. The access table \
 decides: at propose it waits for the user's yes and your next org_brief tells you the answer; at do it is \
 written now and logged. Pass `key` to change a record; without one a new record is named from its title. \
-Link records as [[people/meera-shah]]. Never fill a field by guessing. For one field of a record that is there, use org_set instead: it moves nothing else.";
+Link records as [[people/meera-shah]]. Never fill a field by guessing. For one field of a record that is there, use org_set instead: it moves nothing else. \
+A kind of the business's own (orders, posts, stock) is proposed as kind collection with key collections/<name>: its fields a line each, \
+then `## Stages` and a stage a line, `: you` after one only the user moves into. \
+Many records at once (a sheet you read, a pack) go as `rows` under one yes: the user sees ten first, then the rest.";
 
 const SET: &str = "Set one field of one record from something you read. org_read lists a record's fields: which are empty, and \
 whether each is observed (what happened: a last talk, a release; written now and logged) or decided (the \
 business's own choice: a plan, an owner; it waits for the user's yes). `source` is what you read it in: a \
 record's key, a file, a commit, an address. Never set a field you did not read; with nothing to read, org_gap \
-with the record's `key` and the `field`. A date is 2026-12-31. A figure (numbers/app-mau) takes a value with the \
+with the record's `key` and the `field`. A date is 2026-12-31. A record of one of the organization's own kinds moves with the field Stage: a stage of yours is written, a stage of the user's waits. A figure (numbers/app-mau) takes a value with the \
 field Value: `1234`, or `1234 on 2026-12-12`; it is added to the figure's values, never written over one.";
 
 const GAP: &str = "File a question you could not answer from the records, in place of guessing. Say the question as the user \
@@ -87,8 +90,8 @@ pub(super) fn specs() -> Vec<Value> {
             "name": "org_find", "title": "Search the organization's records", "description": FIND,
             "inputSchema": { "type": "object", "properties": {
                 "query": { "type": "string", "description": "A few words: a name, a topic. All must match." },
-                "kind": { "type": "string", "enum": ["person", "page", "paste", "goal", "task", "message", "service", "routine", "skill", "review", "desk", "collection", "number", "dashboard"],
-                    "description": "With no query: this kind's index, a line a record, newest change first." }
+                "kind": { "type": "string",
+                    "description": "With no query: this kind's index, a line a record, newest change first. One of person, page, paste, goal, task, message, service, routine, skill, review, desk, collection, number, dashboard, or a kind of the organization's own as org_brief names it (orders)." }
             }, "additionalProperties": false },
             "annotations": read_only
         }),
@@ -106,23 +109,7 @@ pub(super) fn specs() -> Vec<Value> {
             }, "additionalProperties": false },
             "annotations": read_only
         }),
-        json!({
-            "name": "org_propose", "title": "Propose a record or a change", "description": PROPOSE,
-            "inputSchema": { "type": "object", "properties": {
-                "key": { "type": "string", "description": "The record to change. Leave out for a new one." },
-                "kind": { "type": "string", "enum": ["about", "person", "page", "handbook", "goal", "task", "service", "routine", "skill", "number", "dashboard", "collection"],
-                    "description": "For a new record: about (the one page about the business), person, page (knowledge), handbook (the one list of how things are done here, a line each), goal, task (its body holds done-means lines, `- [ ] ` each; fact Goal names its goal's key), or service (one you ask the user to connect: state `asked for`, facts Brings in, Into, Sends, Reached by, and Key, the name of the key it needs), number (a figure: facts Unit, Goal, Plan, Source, Watch; its values come by org_set Value or a collector), dashboard (prose with ```panel blocks, each opening `tile:`, `line:`, `bars:`, `funnel:`, `table:` or `text:` and then figure names; one that would not draw is refused with the reason; the skill's org.md, Numbers), or collection (the fields of a kind, by key collections/<kind>: a line a field, `- Dog: text, observed`)." },
-                "title": { "type": "string", "description": "One line, at most 160 characters." },
-                "state": { "type": "string", "description": "Optional word or two: member, lead, quiet, draft." },
-                "body": { "type": "string", "description": "The record's text in Markdown, whole, at most 64 KB. End a line you guessed with [guess]; the user confirms it." },
-                "facts": { "type": "object", "additionalProperties": { "type": "string" },
-                    "description": "The few short facts shown on top of the record, whole: {\"Plan\": \"Group, since March\"}. Leave out to keep them as they are." },
-                "why": { "type": "string", "description": "One line for the user: what this changes and on what ground." },
-                "read": { "type": "array", "maxItems": 30, "items": { "type": "string" },
-                    "description": "The keys of the records you read to write this." }
-            }, "required": ["title", "body", "why"], "additionalProperties": false },
-            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
-        }),
+        spec_propose(),
         json!({
             "name": "org_set", "title": "Set one field of a record", "description": SET,
             "inputSchema": { "type": "object", "properties": {
@@ -189,6 +176,38 @@ pub(super) fn specs() -> Vec<Value> {
     .into_iter()
     .chain(specs_run())
     .collect()
+}
+
+/// 2.4: `org_propose`'s own spec, apart from the rest: it is the longest.
+fn spec_propose() -> Value {
+    json!({
+        "name": "org_propose", "title": "Propose a record or a change", "description": PROPOSE,
+        "inputSchema": { "type": "object", "properties": {
+            "key": { "type": "string", "description": "The record to change. Leave out for a new one." },
+            "kind": { "type": "string",
+                "description": "For a new record: about (the one page about the business), person, page (knowledge), handbook (the one list of how things are done here, a line each), goal, task (its body holds done-means lines, `- [ ] ` each; fact Goal names its goal's key), or service (one you ask the user to connect: state `asked for`, facts Brings in, Into, Sends, Reached by, and Key, the name of the key it needs), number (a figure: facts Unit, Goal, Plan, Source, Watch; its values come by org_set Value or a collector), dashboard (prose with ```panel blocks, each opening `tile:`, `line:`, `bars:`, `funnel:`, `table:` or `text:` and then figure names; one that would not draw is refused with the reason; the skill's org.md, Numbers), routine, skill, collection (the fields of a kind, by key collections/<kind>: a line a field, `- Dog: text, observed`; under a new name it makes a kind of the business's own and always waits for the user), or one of those own kinds by its name (orders): its `state` is its stage, and its `facts` are its fields." },
+            "title": { "type": "string", "description": "One line, at most 160 characters." },
+            "state": { "type": "string", "description": "Optional word or two: member, lead, quiet, draft." },
+            "body": { "type": "string", "description": "The record's text in Markdown, whole, at most 64 KB. End a line you guessed with [guess]; the user confirms it." },
+            "facts": { "type": "object", "additionalProperties": { "type": "string" },
+                "description": "The few short facts shown on top of the record, whole: {\"Plan\": \"Group, since March\"}. Leave out to keep them as they are." },
+            "why": { "type": "string", "description": "One line for the user: what this changes and on what ground." },
+            "read": { "type": "array", "maxItems": 30, "items": { "type": "string" },
+                "description": "The keys of the records you read to write this." },
+            "rows": { "type": "array", "maxItems": 2000,
+                "description": "Many records under one yes, in place of title and body: each row a record of `kind` (or its own `kind`). A row you could not read carries `unreadable` with why, and is asked as a gap, never guessed. A new kind's list of fields goes in as a row of kind collection.",
+                "items": { "type": "object", "properties": {
+                    "row": { "type": ["integer", "string"], "description": "Where in the source it is: the sheet's row number." },
+                    "kind": { "type": "string" }, "slug": { "type": "string" },
+                    "title": { "type": "string" }, "state": { "type": "string" }, "body": { "type": "string" },
+                    "facts": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "unreadable": { "type": "string", "description": "Why this row is no record: no date, two prices." }
+                }, "additionalProperties": false } },
+            "source": { "type": "string", "description": "With rows: the file's name, as the user knows it: orders-2026.csv." },
+            "match": { "type": "string", "description": "With rows: which column became which field, a line a column: `Total → Price`." }
+        }, "required": ["why"], "additionalProperties": false },
+        "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
+    })
 }
 
 /// 1.76: the tools of release 6, routines and the weekly review.
@@ -433,28 +452,29 @@ impl Session {
             return said(NO_DESK, true);
         };
         let key = arg(args, "key");
-        // A change names its record by key; the kind and the file's name are the key's.
-        let (kind, slug) = if key.is_empty() {
-            (arg(args, "kind"), String::new())
-        } else {
-            match crate::record::parse_key(&key) {
-                Some((k, s)) => (k.name.to_string(), s.to_string()),
-                None => {
-                    return said(
-                        format!("\"{key}\" is not a record's key; org_find gives keys, like people/meera-shah."),
-                        true,
-                    )
-                }
-            }
-        };
-        if kind.is_empty() {
+        let rows = args
+            .get("rows")
+            .filter(|r| r.as_array().is_some_and(|a| !a.is_empty()));
+        // A change names its record by key. The daemon reads the key: it
+        // knows the kinds the organization named itself, and this process
+        // does not.
+        let kind = arg(args, "kind");
+        if kind.is_empty() && key.is_empty() && rows.is_none() {
             return said(
-                "org_propose needs `kind` for a new record (about, person, page, handbook, goal, task, service, routine, skill, number, dashboard or collection), or `key` to change one.",
+                "org_propose needs `kind` for a new record (about, person, page, handbook, goal, task, service, routine, skill, number, dashboard, collection, or a kind of the organization's own), or `key` to change one.",
+                true,
+            );
+        }
+        if rows.is_none()
+            && (arg(args, "title").is_empty() || args.get("body").and_then(Value::as_str).is_none())
+        {
+            return said(
+                "org_propose needs `title` and `body`: the record whole, as it should read after.",
                 true,
             );
         }
         let mut body = json!({
-            "kind": kind, "slug": slug,
+            "kind": kind, "key": key,
             "title": arg(args, "title"), "state": arg(args, "state"),
             "body": args.get("body").and_then(Value::as_str).unwrap_or(""),
             "why": arg(args, "why"),
@@ -464,7 +484,19 @@ impl Session {
         if let Some(facts) = args.get("facts").filter(|f| f.is_object()) {
             body["facts"] = facts.clone();
         }
+        if let Some(rows) = rows {
+            body["rows"] = rows.clone();
+            body["source"] = json!(arg(args, "source"));
+            body["match"] = json!(arg(args, "match"));
+        }
         match client::pane_thread(&self.paths, p, "org/propose", body) {
+            Ok(r) if r.get("batch").is_some() => said(
+                format!(
+                    "Proposed as batch #{}, {} rows. It waits for the user: they check a sample of ten, then say yes to the rest. Nothing is written yet; your next org_brief says what they answered.",
+                    r["batch"], r["rows"]
+                ),
+                false,
+            ),
             Ok(r) => match (r.get("waiting").and_then(Value::as_i64), r.get("written")) {
                 (Some(n), _) => said(
                     format!(

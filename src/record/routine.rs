@@ -248,10 +248,13 @@ pub struct Row {
     /// The last ten runs, newest first.
     pub runs: Vec<Run>,
     pub today: i64,
+    /// 2.4: what its `Needs` names that the organization does not have.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 /// Every routine of a desk, with when it is next due and how it has run.
-pub fn table(conn: &Connection, desk: i64, now: i64) -> Result<Vec<Row>> {
+pub fn table(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<Vec<Row>> {
     let all = list(conn, desk)?;
     let day = now - 86_400;
     all.iter()
@@ -273,9 +276,61 @@ pub fn table(conn: &Connection, desk: i64, now: i64) -> Result<Vec<Row>> {
                     params![desk, r.key, day],
                     |x| x.get(0),
                 )?,
+                missing: missing(conn, root, desk, &r.facts)?,
             })
         })
         .collect()
+}
+
+/// 2.4: the marks a step of a routine can end with. `(lookup)`: read from
+/// the records, never guessed. `(rule)`: the reader's own line, applied as
+/// written. `(your yes)`: proposed, never done.
+pub const MARKS: &[&str] = &["lookup", "rule", "your yes"];
+
+/// Whether any step of a body carries a mark.
+fn marked(body: &str) -> bool {
+    body.lines().any(|l| {
+        let l = l.trim_end().to_lowercase();
+        MARKS.iter().any(|m| l.ends_with(&format!("({m})")))
+    })
+}
+
+/// 2.4: what a routine's `Needs` fact names that is not here. The fact reads
+/// `orders: Price, Paid; people: Plan`: a kind by its name or its folder,
+/// then the fields of it the steps read. A line each, as the reader is told.
+pub fn missing(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    facts: &[(String, String)],
+) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for part in fact(facts, "Needs")
+        .split(';')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        let (name, wants) = part.split_once(':').unwrap_or((part, ""));
+        let name = name.trim().to_lowercase();
+        let found = KINDS
+            .iter()
+            .find(|k| k.name == name || k.dir == name)
+            .or_else(|| kind::known(&name).filter(|k| kind::has(root, k)));
+        let Some(k) = found else {
+            out.push(format!("a kind \"{name}\""));
+            continue;
+        };
+        let have = fields::of(conn, root, desk, k.name)?;
+        let staged = !kind::stages_of(conn, root, desk, k.name)?.is_empty();
+        for f in wants.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+            let there = have.iter().any(|h| h.name.eq_ignore_ascii_case(f))
+                || (staged && f.eq_ignore_ascii_case("stage"));
+            if !there {
+                out.push(format!("a field \"{f}\" on {}", k.name));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn routine(conn: &Connection, root: &str, desk: i64, key: &str) -> Result<Whole> {
@@ -376,6 +431,23 @@ pub fn mine(
             if !skill {
                 if w_now.is_none() {
                     return refuse("its When does not read as a time: set it first");
+                }
+                // 2.4: a number or a name an agent guessed from the reader's
+                // words is theirs to confirm before the job runs on it, and
+                // so is every kind and field its steps read.
+                if w.record.guesses > 0 {
+                    return refuse(format!(
+                        "{} of its lines {} still a guess: confirm each (This is right) or change it, then switch it on",
+                        w.record.guesses,
+                        if w.record.guesses == 1 { "is" } else { "are" }
+                    ));
+                }
+                let lacks = missing(conn, root, desk, &facts)?;
+                if !lacks.is_empty() {
+                    return refuse(format!(
+                        "it needs {}, and the organization has none yet: ask an agent to propose it, or add the line to the kind's list of fields",
+                        lacks.join(" and ")
+                    ));
                 }
                 script::may_switch_on(conn, desk, &w.record)?;
                 arm(conn, desk, key, next(w_now.unwrap_or(When::ByHand), now), 0)?;
@@ -543,8 +615,16 @@ fn start(
     arm(conn, desk, &r.key, next(timed, now), 0)?;
     let late = !asked && !matches!(timed, When::Message) && now - since > LATE_SECS;
     let far = fact(&r.facts, "How far");
+    // 2.4: what the marks on its steps mean, and that a first run only proposes.
+    let mut rules = String::new();
+    if marked(&w.body) {
+        rules.push_str(" A step ending (lookup) is read from the records: with no record, org_gap, never a guess. (rule) is the user's own line: apply it exactly. (your yes) is proposed and never done, whatever your level.");
+    }
+    if first_run(conn, desk, from.pane, now)? {
+        rules.push_str(" This routine has never finished a run: everything you change this time waits for the user's yes, so propose each change whole with org_propose.");
+    }
     Ok(format!(
-        "You run the routine \"{}\" ({}){}. Its steps are the user's words: do them as written. How far you may go is the access table's, never this page's{}.\n---\n{}\n---\nThen org_routine done with this key and one `line` saying what came of it; `ok: false` with why if it could not be done. {}",
+        "You run the routine \"{}\" ({}){}. Its steps are the user's words: do them as written. How far you may go is the access table's, never this page's{}.{rules}\n---\n{}\n---\nThen org_routine done with this key and one `line` saying what came of it; `ok: false` with why if it could not be done. {}",
         r.title,
         r.key,
         if late {
@@ -563,6 +643,22 @@ fn start(
             n => format!("{n} more due after this: org_routine start again."),
         }
     ))
+}
+
+/// 2.4: whether this panel holds the first run of a routine: one that has
+/// never finished a run. What it changes then waits for the reader, so the
+/// first time a new procedure touches the books they see every change.
+pub fn first_run(conn: &Connection, desk: i64, pane: &str, now: i64) -> Result<bool> {
+    if pane.is_empty() {
+        return Ok(false);
+    }
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM org_runs r WHERE r.org_id = ?1 AND r.pane = ?2 AND r.ended_at = 0
+           AND r.started_at > ?3
+           AND NOT EXISTS (SELECT 1 FROM org_runs d WHERE d.org_id = r.org_id AND d.key = r.key AND d.state = 'done'))",
+        params![desk, pane, now - RUN_SECS],
+        |r| r.get(0),
+    )?)
 }
 
 /// An agent starts the routine that is due, reports on it, or pauses one.

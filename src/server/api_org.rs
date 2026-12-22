@@ -219,6 +219,10 @@ pub(crate) async fn org_get(
             // 1.75: what leaves the organization, a row a service that sends.
             "out": out::table(c, id, now)?,
             "proposals": propose::waiting(c, id)?,
+            // 2.4: the kinds the business named itself, and the batches
+            // (a sheet brought in, a pack) that wait for a yes.
+            "kinds": record::kind::all(c, &root, id)?,
+            "batches": record::batch::waiting(c, id)?,
             "access": access::table(c, id)?,
             "log": log::recent(c, id, 200)?,
         }))
@@ -405,6 +409,55 @@ pub(crate) async fn org_write(
             org_moved(&app, id);
             (StatusCode::CREATED, Json(json!({ "record": rec }))).into_response()
         }
+        Err(e) => org_err(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct BatchBody {
+    /// `sample`, `rest` or `no`.
+    #[serde(default)]
+    pub(crate) say: String,
+    #[serde(default)]
+    pub(crate) said: String,
+}
+
+/// 2.4: the reader's answer to a batch (`record::batch`): write the sample,
+/// write the rest, or no more of it.
+pub(crate) async fn org_batch(
+    State(app): S,
+    headers: HeaderMap,
+    Path((id, batch)): Path<(i64, i64)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<BatchBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let id = match org_id(&app, id) {
+        Ok(i) => i,
+        Err(no) => return *no,
+    };
+    let root = match root_of(&app, id) {
+        Ok(r) => r,
+        Err(no) => return *no,
+    };
+    let say = match b.say.as_str() {
+        "sample" => record::batch::Say::Sample,
+        "rest" => record::batch::Say::Rest,
+        "no" => record::batch::Say::No,
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let r = app.store.clocked(|c, now| {
+        record::reindex(c, &root, id, now)?;
+        record::batch::answer(c, &root, id, batch, say, &b.said, now)
+    });
+    match r {
+        Ok(Some(done)) => {
+            org_moved(&app, id);
+            Json(json!({ "ok": true, "done": done })).into_response()
+        }
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => org_err(e),
     }
 }

@@ -117,6 +117,39 @@ pub fn report(
     Ok((id, 1))
 }
 
+/// 2.4: a question snyvi files itself on the reader's yes to a batch: a row
+/// that could not be read. No table is asked, since the reader is the one
+/// who pressed; past `OPEN_PER_DESK` it is not filed, and `false` says so.
+pub fn file(
+    conn: &Connection,
+    desk: i64,
+    question: &str,
+    looked: &str,
+    (by, pane): (&str, &str),
+    now: i64,
+) -> Result<bool> {
+    let open: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM org_gaps WHERE org_id = ?1 AND answered_at = 0",
+        params![desk],
+        |r| r.get(0),
+    )?;
+    if open >= OPEN_PER_DESK {
+        return Ok(false);
+    }
+    conn.execute(
+        "INSERT INTO org_gaps(org_id, question, looked, by, pane, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            desk,
+            one_line(question, QUESTION_CHARS),
+            one_line(looked, LOOKED_CHARS),
+            by,
+            pane,
+            now
+        ],
+    )?;
+    Ok(true)
+}
+
 /// The gaps that wait on a desk: the most asked first, the ones put off last.
 pub fn open(conn: &Connection, desk: i64) -> Result<Vec<Gap>> {
     let mut st = conn.prepare(

@@ -283,6 +283,55 @@ folder stays, opening Organization on the desk brings it back), Features
 (14, the five later ones drawn as later). All organizations (15) left in
 2.2: the Nav's switcher is the list.
 
+## Kinds of the business's own, and a sheet brought in (2.4)
+
+Until 2.4 every kind was in `record::KINDS`. A kind the business names
+itself is one file, `collections/<name>.md` (`src/record/kind.rs`): the name
+is the file's, its records are in the folder of that name
+(`orders/christmas-box.md`), its fields are the lines `fields::parse` reads
+(which now stop at the first `## `), and under `## Stages` its stages, a
+line each; `- Confirmed: you` is a stage only the reader moves a record
+into. A record's stage is its `state`. All of these kinds are under one row
+of the access table, `records`.
+
+The crate takes a kind as `&'static Kind`, so a name first seen is kept for
+the life of the daemon (`kind::intern`, at most 256). The names are
+process-wide; whether an organization has a kind is its file's to say
+(`kind::has`), asked at every `write`. `reindex` reads the folder's
+`collections/` first, so a file dropped in by hand is a kind at the next
+look. The tool's own process (`snyvi mcp`) knows none of this: `org_propose`
+sends a `key` as it is and the daemon reads it.
+
+`propose` holds an agent to the stages (`kind::gate`): a state that is no
+stage is refused with the ones there are, a new record starts at the first,
+and a move into a stage of the reader's waits whatever the table says. A
+change to a kind's own file always waits. `org_set` with the field Stage
+moves a record (`kind::move_to`): a stage of the agent's is written and
+logged as `set`; one of the reader's becomes a proposal.
+
+A **batch** (`src/record/batch.rs`, tables `org_batches` and
+`org_batch_rows`, migration 52) is many records under one yes: `org_propose`
+with `rows`. It always waits. The reader's first yes writes what it defines
+(kinds, routines, a dashboard) and ten records; their second writes the
+rest. Each field a row sets is noted in `org_fields` as from
+`<file> row N`. A row sent as `unreadable` becomes a gap at the end, twenty
+at most and one more for the remainder. The batch is one `batch` line of
+the Log; its Undo (`batch::undo`) puts back or puts away every record that
+still says what the batch wrote, and counts the ones changed since. snyvi
+opens no file: the agent read the sheet.
+
+A routine's steps may end `(lookup)`, `(rule)` or `(your yes)`
+(`routine::MARKS`); the start text says what each means. Its fact `Needs`
+names the kinds and fields the steps read (`routine::missing`), and it
+cannot be switched on while one is missing or while a line of it is still
+a `[guess]`. What a panel proposes while it holds a routine's first run
+(no run of it ever ended `done`) waits for the reader (`routine::first_run`).
+
+The page: `ui/org-kind.js` (lazy): the Records tab (table, board), Settings
+› Kinds, the stage row above a record, and a batch's card on Today.
+`GET …/org` carries `kinds` and `batches`; `POST …/org/batches/{id}` takes
+`say`: `sample`, `rest` or `no`.
+
 ## Fields (1.78)
 
 A kind has fields: the facts every record of it should carry (`src/record/fields.rs`).

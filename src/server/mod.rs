@@ -645,6 +645,7 @@ fn org_routes() -> Router<Arc<App>> {
         )
         .route("/api/desks/{id}/org/paste", post(org_paste))
         .route("/api/desks/{id}/org/proposals/{proposal}", post(org_answer))
+        .route("/api/desks/{id}/org/batches/{batch}", post(org_batch))
         .route("/api/desks/{id}/org/access", post(org_access))
         .route("/api/desks/{id}/org/pause", post(org_pause))
         .route("/api/desks/{id}/org/gaps/{gap}", post(org_gap))
