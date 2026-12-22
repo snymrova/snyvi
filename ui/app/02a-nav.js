@@ -17,12 +17,12 @@
   ICONS.today = '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>';
   ICONS.lib = '<path d="M4.5 4.5v15M9 4.5v15M13.5 6l5 13.5"/>';
   const n2Top = $("#nav-top"), n2Lib = $("#nav-lib"), n2Org = $("#nav-org"), hdEl = $("#hd");
-  const ORG_VIEWS = [["today", "Today"], ["work", "Work"], ["conversations", "Conversations"], ["numbers", "Numbers"], ["people", "People"], ["knowledge", "Knowledge"], ["routines", "Settings"]];
+  const ORG_VIEWS = [["today", "Today"], ["work", "Work"], ["conversations", "Conversations"], ["records", "Records"], ["numbers", "Numbers"], ["people", "People"], ["knowledge", "Knowledge"], ["routines", "Settings"]];
   /** Which tab an organization's view belongs under: a view with no tab of
    *  its own (Access, the Log, a routine) is part of its Settings. About is
    *  under none: the organization's name in the Head is its way in (2.2),
    *  and Documents are a part of Work. */
-  const orgTab = v => v === "about" ? v : v === "documents" ? "work" : v === "review" ? "today" : (ORG_VIEWS.find(([k]) => k !== "routines" && String(v || "").startsWith(k.slice(0, 4))) || ORG_VIEWS[6])[0];
+  const orgTab = v => v === "about" ? v : v === "documents" ? "work" : v === "review" ? "today" : (ORG_VIEWS.find(([k]) => k !== "routines" && String(v || "").startsWith(k.slice(0, 4))) || ORG_VIEWS[7])[0];
   let n2Was = "", libWas = "", hdWas = "";
   // The Library's chunk and whether it is on the Stage (04a-library.js): here, since renderNav reads them and runs first.
   let libMod = null, libOn = "", tdMod = null, tdOn = false, frMod = null;

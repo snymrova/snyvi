@@ -38,6 +38,8 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/review.rs` | 530 | 1.76: the week counted by the daemon and its review, corrections, a rule proposed from two of them, and one organization's card among all |
 | `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
 | `src/record/fields.rs` | 825 | 1.78: a kind's fields (`collections/<kind>.md` or the defaults), observed or decided, each value's source in `org_fields`; `set` for an agent, `mine` for the reader, a desk's record |
+| `src/record/kind.rs` | 442 | 2.4: a kind of the business's own -- named by `collections/<name>.md`, kept for the daemon's life (`intern`), its records in `<name>/`; its stages under `## Stages`, the gate on a stage that is the reader's (`gate`), an agent's move (`move_to`), and the brief's YOUR KINDS |
+| `src/record/batch.rs` | 986 | 2.4: many records under one yes -- `org_batches`, `org_batch_rows`, migration 52; a batch always waits, the first yes writes what it defines and a sample of ten, the second the rest; a row that could not be read is a gap; one line of the Log, one Undo |
 | `src/vault.rs` | 600 | 1.80: the one key vault -- `vault_keys`, `vault_grants`, `vault_desks`, migration 51 (each key there was keeps its reach and its value's account); which keys reach a desk, the guard that no desk gets two of one name |
 | `src/server/api_vault.rs` | 260 | 1.80: the vault's page, a key kept, relabelled, its value replaced, removed, granted to an organization or narrowed to some of its desks; capability only |
 | `src/org.rs` | 520 | 1.77: organizations above desks -- `orgs`, `org_desks`, migration 48 (a 1.76 organization carried over with its desk's id, the rest in Personal), the folder, the desk a proposal or gap came from |
@@ -51,6 +53,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/org.js`, `ui/org-setup.js`, `ui/org-loop.js` | 580, 200, 290 | the organization's shell, Today, About, People, Knowledge, a record's page, a paste; Setup as a form or an interview; and 1.73's loop: Access, the Log, a proposal and a gap opened, Pause, the box, "You · Agent". Lazy chunks |
 | `ui/org-talk.js` | 385 | 1.75: Conversations with a reply in every state of being sent, Integrations and a service's sheet, "on its own", and Replay |
 | `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features |
+| `ui/org-kind.js` | 211 | 2.4: Records (a kind's records in a table or by stage), Kinds under Settings, and a waiting batch's card on Today |
 | `ui/org-num.js` | 359 | 1.78: Numbers, a dashboard drawn as SVG, the pinned tiles on Today, the source behind every number |
 | `ui/org-do.js` | 330 | 1.74's Do: Work with goals and tasks, a task opened, the desk's notes as a tab, Documents, and Agents: the shell as a left side over the desk, with an edge notes and documents peek from |
 | `src/skill/org.md` | 205 | what an agent reads before a setup interview, filing a paste, a task, a reply, a send, a routine or the week |

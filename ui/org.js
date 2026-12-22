@@ -168,8 +168,9 @@ const GUESS = "[guess]";
 /* The left side, as the frames draw it. A row with no view yet is there so
  * the shape is, and says nothing happens: its screen comes with its release. */
 /* Which list a record's page belongs under. */
-const HOME = { about: "about", collection: "knowledge", desk: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work", message: "conversations", service: "integrations", routine: "routines", skill: "routines", review: "review", number: "numbers", dashboard: "numbers" };
-const HOME_NAME = { people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work", conversations: "Conversations", integrations: "Integrations", routines: "Routines", review: "Weekly review", numbers: "Numbers" };
+/* 2.4: a kind the business named itself has no entry, and is under Records. */
+const HOME = new Proxy({ about: "about", collection: "knowledge", desk: "about", person: "people", page: "knowledge", handbook: "knowledge", paste: "today", goal: "work", task: "work", message: "conversations", service: "integrations", routine: "routines", skill: "routines", review: "review", number: "numbers", dashboard: "numbers" }, { get: (t, k) => t[k] || "records" });
+const HOME_NAME = { records: "Records", people: "People", knowledge: "Knowledge", today: "Today", about: "About", work: "Work", conversations: "Conversations", integrations: "Integrations", routines: "Routines", review: "Weekly review", numbers: "Numbers" };
 
 /** Open the organization of the desk `ctx.desk`.
  *  `ctx` is { capability, desk, esc, toast, keys() }. */
@@ -189,7 +190,8 @@ export async function show(ctx) {
     do: null, tab: "goals", wf: "", nf: "open", notes: [], docs: [], doc: null, docf: "", dq: "", tsay: false, nsay: 0,
     talk: null, ticks: new Set(), cedit: false, csay: false, cwhy: false, older: false, keys: null, snew: null, os: "", went: null, rf: "", rskip: 0, replay: null,
     run: null, rd: null, rtab: "", rid: 0, redit: false, leave: false, orgs: null,
-    num: null, nd: null, ntab: "", ndash: null, nfig: null, nsrc: "" };
+    num: null, nd: null, ntab: "", ndash: null, nfig: null, nsrc: "",
+    kind: null, kn: "", kv: "table", kf: "", kq: "", ksort: null };
   /* 2.2: a proposal, a gap and a paste open over the page, in a Peep, so
    * the list they were opened from stays where it was under them. `over` is
    * the element the Peep is handed; `under` is the screen behind it. Both
@@ -219,6 +221,9 @@ export async function show(ctx) {
   try { s.run = await import(`/assets/org-run.js${new URL(import.meta.url).search}`); s.run.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   try { s.num = await import(`/assets/org-num.js${new URL(import.meta.url).search}`); s.num.style(); }
+  catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
+  // 2.4: the business's own kinds as a table and a board, and a sheet brought in.
+  try { s.kind = await import(`/assets/org-kind.js${new URL(import.meta.url).search}`); s.kind.style(); }
   catch (e) { ctx.toast("Part of the organization did not load", { sub: e }); }
   if (S !== s) return;
   await load();
@@ -390,7 +395,7 @@ const ago = at => {
   return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : new Date(at * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
 };
 const who = by => by === "you" ? "you" : by === "file" ? "a file edit" : by || "an agent";
-const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("collections/") ? "collection" : key.startsWith("desks/") ? "desk" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : key.startsWith("conversations/") ? "message" : key.startsWith("services/") ? "service" : key.startsWith("routines/") ? "routine" : key.startsWith("skills/") ? "skill" : key.startsWith("reviews/") ? "review" : key.startsWith("numbers/") ? "number" : key.startsWith("dashboards/") ? "dashboard" : "page";
+const kindOf = key => key === "about" ? "about" : key === "handbook" ? "handbook" : key.startsWith("people/") ? "person" : key.startsWith("collections/") ? "collection" : key.startsWith("desks/") ? "desk" : key.startsWith("pastes/") ? "paste" : key.startsWith("work/") ? "task" : key.startsWith("goals/") ? "goal" : key.startsWith("conversations/") ? "message" : key.startsWith("services/") ? "service" : key.startsWith("routines/") ? "routine" : key.startsWith("skills/") ? "skill" : key.startsWith("reviews/") ? "review" : key.startsWith("numbers/") ? "number" : key.startsWith("dashboards/") ? "dashboard" : (S?.data?.kinds || []).find(k => key.startsWith(`${k.name}/`))?.name || "page";
 const recs = kind => S.data.records.filter(r => r.kind === kind);
 const titleOf = key => S.data.records.find(r => r.key === key)?.title || key;
 const waitingFor = key => S.data.proposals.filter(p => p.key === key);
@@ -469,7 +474,7 @@ function proposed(key, body, tint) {
 
 /* Today's rows from the chunks, each `[shelf, html]`, and the proposals that
  * have no sheet of their own (a rule has one). */
-const told = () => [...(S.talk ? S.talk.today(talkCtx()) : []), ...(S.run ? S.run.today(runCtx()) : []), ...(S.num ? S.num.today(numCtx()) : [])];
+const told = () => [...(S.kind ? S.kind.today(kindCtx()) : []), ...(S.talk ? S.talk.today(talkCtx()) : []), ...(S.run ? S.run.today(runCtx()) : []), ...(S.num ? S.num.today(numCtx()) : [])];
 const plain = () => { const own = S.run ? S.run.ruled(runCtx()) : new Set(); return S.data.proposals.filter(p => !own.has(p.id)); };
 
 /** The access table as a sentence: features grouped by their level. */
@@ -493,7 +498,7 @@ const onNow = () => S.under ? onOf(S.under.view, S.under.key) : onOf(S.view, S.k
  * Settings, as tabs (frame in-settings). */
 /* 2.2: the tab in the Head is the screen's name, so nothing here repeats
  * it, and Find is the Head's. Settings' parts are one row, all eight. */
-const SET = [["routines", "Routines"], ["integrations", "Integrations"], ["keys", "Keys"], ["access", "Access"], ["log", "Log"], ["settings", "Folder and review"], ["features", "Features"], ["setup", "Setup"]];
+const SET = [["routines", "Routines"], ["kinds", "Kinds"], ["integrations", "Integrations"], ["keys", "Keys"], ["access", "Access"], ["log", "Log"], ["settings", "Folder and review"], ["features", "Features"], ["setup", "Setup"]];
 const inSet = v => SET.some(([x]) => x === v);
 function head() {
   const on = onNow();
@@ -743,7 +748,7 @@ function record(above = "") {
   const { esc } = S.ctx, w = S.whole, r = w.record, home = HOME[r.kind];
   const linked = [...new Set([...w.links, ...w.linked_from])].filter(k => S.data.records.some(x => x.key === k));
   const under = r.kind === "goal" ? recs("task").filter(t => fact(t, "Goal") === r.key) : [];
-  const groups = ["person", "page", "about", "handbook", "paste", "goal", "task", "message", "service"].map(k => [k, linked.filter(l => kindOf(l) === k)]).filter(([, l]) => l.length);
+  const groups = ["person", "page", "about", "handbook", "paste", "goal", "task", "message", "service", ...(S.data.kinds || []).map(k => k.name)].map(k => [k, linked.filter(l => kindOf(l) === k)]).filter(([, l]) => l.length);
   // 1.78: a figure's chart wants the page's width, so its head and chart go above the two columns.
   const top = `<div class="org-mu"><button class="l" data-view="${home}">‹ ${HOME_NAME[home]}</button></div>
       <div class="org-top"><h3>${esc(r.title)}</h3>${r.state ? `<span class="org-tag">${esc(r.state)}</span>` : ""}<span class="org-u"><button class="l" data-edit>Edit</button></span></div>
@@ -806,12 +811,13 @@ function mainOf(agent) {
   const lost = `<div class="org-em">This screen did not load. Open another tab and come back to it.</div>`;
   return s.view === "setup" && s.setupMod ? s.setupMod.draw(setupCtx())
     : agent && s.loop ? s.loop.draw(lc, "agent")
-    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : ["routine", "skill"].includes(s.whole.kind) && s.run ? s.run.draw(runCtx(), "routines") : s.whole.kind === "review" && s.run ? s.run.draw(runCtx(), "review") : s.whole.kind === "dashboard" && s.num && !s.edit ? boardPage() : s.whole.kind === "number" && s.num ? record(s.num.draw(numCtx(), "figure")) : record())
+    : s.key && s.whole ? (s.whole.kind === "about" ? about() : s.whole.kind === "paste" ? paste() : s.whole.kind === "task" && s.do ? s.do.draw(doCtx(), "task") : s.whole.kind === "message" && s.talk ? s.talk.draw(talkCtx(), "conversations") : s.whole.kind === "service" && s.talk ? s.talk.draw(talkCtx(), "service") : ["routine", "skill"].includes(s.whole.kind) && s.run ? s.run.draw(runCtx(), "routines") : s.whole.kind === "review" && s.run ? s.run.draw(runCtx(), "review") : s.whole.kind === "dashboard" && s.num && !s.edit ? boardPage() : (s.data.kinds || []).some(k => k.name === s.whole.kind) && s.kind ? record(s.kind.draw(kindCtx(), "stage")) : s.whole.kind === "number" && s.num ? record(s.num.draw(numCtx(), "figure")) : record())
     : LOOP.includes(s.view) ? (s.loop ? s.loop.draw(lc, s.view) + (s.view === "access" && s.talk ? s.talk.draw(talkCtx(), "outrows") : "") : lost)
     : TALK.includes(s.view) ? (s.talk ? s.talk.draw(talkCtx(), s.view) : lost)
     : DO.includes(s.view) ? (s.do ? s.do.draw(doCtx(), s.view) : lost)
     : RUN.includes(s.view) ? (s.run ? s.run.draw(runCtx(), s.view) : lost)
     : s.view === "numbers" ? (s.num ? s.num.draw(numCtx(), "numbers") : lost)
+    : s.view === "records" || s.view === "kinds" ? (s.kind ? s.kind.draw(kindCtx(), s.view) : lost)
     : (VIEWS[s.view] || today)();
 }
 
@@ -876,6 +882,7 @@ function counts() {
     conversations: recs("message").filter(r => ["drafted", "gap", "handed back"].includes(r.state || "")).length,
     numbers: (s.nd?.crossings || []).filter(x => !x.cleared_at).length + of("number", "dashboard"),
     people: of("person"), knowledge: s.data.gaps.length + of("page", "handbook"),
+    records: s.kind ? s.kind.counts(kindCtx()) : 0,
     agent: s.agent,
   };
 }
@@ -911,6 +918,8 @@ const runCtx = () => ({ S, api, go, load, draw, close, when, ago, plural, lines,
 /* 2.2: Numbers lists the figures and dashboards that wait for a yes, as
  * People does its people: a tab's count is what is on its page. */
 const numWaits = () => { const ps = S.data.proposals.filter(p => p.kind === "number" || p.kind === "dashboard"); return ps.length ? `<div class="org-h">Waiting for your yes · ${ps.length}</div><div class="org-card" style="margin-bottom:12px">${ps.map(propRow).join("")}</div>` : ""; };
+/* What the kind chunk is handed. */
+const kindCtx = () => ({ S, api, go, load, draw, whole, plural, titleOf, recs, propRow });
 const numCtx = () => ({ S, api, go, load, draw, when, md: t => md(t), waits: numWaits });
 
 /* What the setup chunk is handed: the lot, the ways to save, and where to go. */
@@ -921,6 +930,7 @@ function onInput(e) {
   if (t.matches("[data-for]")) return void api("/for", { key: t.dataset.for, desk: t.value }).then(load).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
   if (S.do?.input(doCtx(), t)) return;
   if (S.talk?.input(talkCtx(), t)) return;
+  if (S.kind?.input(kindCtx(), t)) return;
   if (t.matches("[data-ask], [data-budget]")) S.loop?.input(loopCtx(), t).catch(err => S?.ctx.toast("That did not go through", { sub: err }));
   else if (t.matches("[data-paste]")) { t.classList.toggle("has", !!t.value.trim()); S.$("[data-paste-acts]").hidden = !t.value.trim(); }
   else if (t.matches("[data-q]")) { S.q = t.value; const at = t.selectionStart; draw(); const q = S.$("[data-q]"); q.focus(); q.setSelectionRange(at, at); }
@@ -1002,6 +1012,7 @@ async function onClick(e) {
     if (await s.talk?.click(talkCtx(), b)) return;
     if (await s.run?.click(runCtx(), b)) return;
     if (await s.num?.click(numCtx(), b)) return;
+    if (await s.kind?.click(kindCtx(), b)) return;
     if (ds.close !== undefined) close();
     else if (ds.odesk) s.ctx.openDesk?.(Number(ds.odesk));
     else if (s.view === "keys" && await vaultClick(s, ds)) return;

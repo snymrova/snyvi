@@ -19,6 +19,7 @@ pub(super) fn db() -> Connection {
     conn.execute_batch(crate::org::SCHEMA_1_77).unwrap();
     conn.execute_batch(fields::SCHEMA_1_78).unwrap();
     conn.execute_batch(number::SCHEMA_1_78_NUMBERS).unwrap();
+    conn.execute_batch(batch::SCHEMA_2_4).unwrap();
     // Two named organizations, 1 and 2: what a test's numbers are.
     conn.execute_batch(
         "INSERT INTO orgs (id, name) VALUES (1, 'Ledger'); INSERT INTO orgs (id, name) VALUES (2, 'Other');",
@@ -291,6 +292,7 @@ fn the_table_starts_at_propose_and_only_set_moves_it() {
             "integrations",
             "routines",
             "numbers",
+            "records",
         ]
     );
     assert!(t.iter().all(|r| r.level == Level::Propose));
@@ -1778,7 +1780,7 @@ fn the_brief_says_what_can_be_built_where_an_agent_may_propose_it() {
         b.contains("\nBUILD\n") && b.contains("kind dashboard") && b.contains("collections/<kind>"),
         "{b}"
     );
-    for f in ["numbers", "knowledge", "routines"] {
+    for f in ["numbers", "knowledge", "routines", "records"] {
         access::set(&c, 1, f, Level::Read, 11).unwrap();
     }
     let b = brief(&c, &root, 1, "Kulfi", 12).unwrap();

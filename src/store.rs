@@ -606,6 +606,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (49, crate::record::fields::SCHEMA_1_78), // 1.78: where a field's value came from; a proposal or a gap that is one field's
     (50, crate::record::number::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
     (51, crate::vault::SCHEMA_1_80), // 1.80: one key vault, granted to organizations
+    (52, crate::record::batch::SCHEMA_2_4), // 2.4: many records under one yes, a row each
 ];
 
 /// Version 36 (1.58): checks the reader held on a note. The feature went in

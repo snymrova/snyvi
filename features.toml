@@ -25,6 +25,24 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "kinds"
+since = "2.4.0"
+title = "Keep what your business keeps: Records"
+line = "An organization can now keep kinds of its own: orders, posts, stock, bookings. Tell an agent what you keep in one sentence and it proposes the kind: its fields, and the stages a record moves through. After your yes the new Records tab shows it as a table you can sort and filter, and as a board by stage. A stage marked yours holds every agent: its move into Confirmed waits for your yes, whatever its level in Access. Settings has a Kinds tab that says what each kind is."
+
+[[feature]]
+id = "import"
+since = "2.4.0"
+title = "Bring your spreadsheet"
+line = "Ask an agent to bring in a sheet you already have. It reads the file and proposes every row as one batch: you check which column became which field, say yes to a sample of ten, open one to see it is right, then say yes to the rest. Each record remembers the row it came from. A row the agent could not read is asked as a question on Today and never guessed. The whole batch is one line in the Log, with one Undo."
+
+[[feature]]
+id = "procedure"
+since = "2.4.0"
+title = "A routine from how you already do it"
+line = "Describe a job in your own words and an agent drafts it as a routine whose steps are marked: lookup (read from the records, never guessed), rule (your own line, applied as written) or your yes (proposed, never done). A routine says what it needs, and cannot be switched on while a kind or a field it reads is missing, or while a number the agent took from your words is still a guess. Its first run only proposes: every change waits for your yes."
+
+[[feature]]
 id = "board-screen"
 since = "2.3.0"
 title = "Boards open on pictures"

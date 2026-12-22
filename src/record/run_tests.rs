@@ -124,7 +124,7 @@ fn a_routine_is_proposed_off_switched_on_by_the_reader_and_run_only_when_due() {
 
     routine::mine(&c, &root, 1, key, &Mine::On, T + 10).unwrap();
     assert_eq!(state(&c, key), routine::ON);
-    let row = &routine::table(&c, 1, T + 11).unwrap()[0];
+    let row = &routine::table(&c, &root, 1, T + 11).unwrap()[0];
     assert_eq!((row.next_at, row.due, row.valid), (T + 10 + 1800, 0, true));
     assert!(refused(routine::act(&c, &root, 1, &start, &a, T + 20)).contains("not due"));
     assert!(routine::brief(&c, 1, "", T + 20)
@@ -170,7 +170,7 @@ fn a_routine_is_proposed_off_switched_on_by_the_reader_and_run_only_when_due() {
         due + 60,
     )
     .unwrap();
-    let row = &routine::table(&c, 1, due + 61).unwrap()[0];
+    let row = &routine::table(&c, &root, 1, due + 61).unwrap()[0];
     assert_eq!(row.runs[0].state, "done");
     assert_eq!(row.runs[0].line, "3 merged, 1 left to you");
     assert_eq!((row.due, row.running, row.next_at), (0, false, due + 1800));
@@ -188,7 +188,7 @@ fn a_routine_is_proposed_off_switched_on_by_the_reader_and_run_only_when_due() {
         late + 5,
     )
     .unwrap();
-    let row = &routine::table(&c, 1, late + 6).unwrap()[0];
+    let row = &routine::table(&c, &root, 1, late + 6).unwrap()[0];
     assert!(row.runs[0].late && row.runs[0].state == "failed");
     assert_eq!(row.due, 0, "nothing queued for the hours it missed");
 }
@@ -223,7 +223,7 @@ fn run_now_makes_one_due_paused_agents_start_none_and_an_agent_may_only_pause() 
     routine::mine(&c, &root, 1, key, &Mine::Now, late + 3600).unwrap();
     routine::act(&c, &root, 1, &start, &agent("p2"), late + 3601).unwrap();
     assert_eq!(
-        routine::table(&c, 1, late + 3602).unwrap()[0].runs[1].state,
+        routine::table(&c, &root, 1, late + 3602).unwrap()[0].runs[1].state,
         "no report"
     );
 
@@ -278,7 +278,7 @@ fn a_message_with_no_draft_makes_its_routine_due_and_the_starting_set_is_written
         .iter()
         .filter(|r| r.kind == "skill")
         .all(|r| r.state == routine::ON));
-    assert!(routine::table(&c, 1, T + 2)
+    assert!(routine::table(&c, &root, 1, T + 2)
         .unwrap()
         .iter()
         .all(|r| r.valid));
@@ -305,7 +305,7 @@ fn a_message_with_no_draft_makes_its_routine_due_and_the_starting_set_is_written
     let key = "routines/draft-a-reply";
     routine::mine(&c, &root, 1, key, &Mine::On, T + 10).unwrap();
     assert_eq!(
-        routine::table(&c, 1, T + 11)
+        routine::table(&c, &root, 1, T + 11)
             .unwrap()
             .iter()
             .find(|r| r.key == key)

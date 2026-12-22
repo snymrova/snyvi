@@ -43,7 +43,7 @@ pub(crate) async fn org_run(
     let (files, bytes) = review::holds(&root);
     let r = app.store.clocked(|c, now| {
         Ok(json!({
-            "routines": routine::table(c, id, now)?,
+            "routines": routine::table(c, &root, id, now)?,
             // 1.78: each script routine's file, whether it is allowed as it is, and its first lines.
             "scripts": record::list(c, id)?
                 .iter()

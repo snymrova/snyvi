@@ -36,9 +36,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod access;
+pub mod batch;
 pub mod dashboard;
 pub mod fields;
 pub mod gap;
+pub mod kind;
 pub mod log;
 pub mod number;
 pub mod out;
@@ -54,6 +56,8 @@ pub mod task;
 pub mod undo;
 pub mod watch;
 
+#[cfg(test)]
+mod kind_tests;
 #[cfg(test)]
 mod number_tests;
 #[cfg(test)]
@@ -256,7 +260,8 @@ pub fn clear(conn: &Connection) -> Result<()> {
          DELETE FROM org_log; DELETE FROM org_proposals; DELETE FROM org_state; DELETE FROM org_gaps;
          DELETE FROM org_reads; DELETE FROM org_out; DELETE FROM org_next; DELETE FROM org_runs;
          DELETE FROM org_used; DELETE FROM org_rules; DELETE FROM org_fields;
-         DELETE FROM org_values; DELETE FROM org_value_files; DELETE FROM org_crossings; DELETE FROM org_scripts;",
+         DELETE FROM org_values; DELETE FROM org_value_files; DELETE FROM org_crossings; DELETE FROM org_scripts;
+         DELETE FROM org_batch_rows; DELETE FROM org_batches;",
     )?;
     Ok(())
 }
@@ -436,7 +441,10 @@ const FACT_NAME_CHARS: usize = 40;
 const FACT_CHARS: usize = 200;
 
 pub fn kind(name: &str) -> Option<&'static Kind> {
-    KINDS.iter().find(|k| k.name == name)
+    KINDS
+        .iter()
+        .find(|k| k.name == name)
+        .or_else(|| kind::known(name))
 }
 
 /// What a caller got wrong, in words it can be told: a kind there is not, a
@@ -567,7 +575,11 @@ pub fn parse_key(key: &str) -> Option<(&'static Kind, &str)> {
         return Some((k, k.name));
     }
     let (dir, s) = key.split_once('/')?;
-    let k = KINDS.iter().find(|k| !k.dir.is_empty() && k.dir == dir)?;
+    // 2.4: a folder that is no kind of snyvi's may be one of the reader's.
+    let k = KINDS
+        .iter()
+        .find(|k| !k.dir.is_empty() && k.dir == dir)
+        .or_else(|| kind::known(dir))?;
     (!s.is_empty() && slug(s) == s).then_some((k, s))
 }
 
@@ -791,7 +803,7 @@ pub(crate) fn settle(d: &Draft) -> Result<Settled> {
     let Some(k) = kind(d.kind.trim()) else {
         let names: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
         return refuse(format!(
-            "there is no kind \"{}\"; the kinds are {}",
+            "there is no kind \"{}\"; the kinds are {}, and the organization's own (org_brief lists them). A new kind is proposed as its list of fields, collections/<name>",
             d.kind.trim(),
             names.join(", ")
         ));
@@ -849,6 +861,14 @@ pub fn write(
         body,
         facts,
     } = settle(d)?;
+    // 2.4: a kind of the reader's is this organization's only while its
+    // file is here; another organization's kind of that name is not.
+    if !kind::has(root, k) {
+        return refuse(format!(
+            "this organization has no kind \"{}\"; its list of fields, collections/{}, comes first",
+            k.name, k.name
+        ));
+    }
     let path = key_path(root, &key);
     let dir = path.parent().context("a record's folder")?;
     fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
@@ -876,6 +896,10 @@ pub fn write(
         body: &body,
     };
     let record = index(conn, desk, &row, by, now, stat(&path))?;
+    // 2.4: a list of fields under a new name is a kind from here on.
+    if k.name == "collection" {
+        kind::intern(key.rsplit('/').next().unwrap_or(""));
+    }
     Ok(Written {
         record,
         before,
@@ -901,7 +925,9 @@ pub fn reindex(conn: &Connection, root: &str, desk: i64, now: i64) -> Result<usi
     }
     let mut seen: Vec<String> = Vec::new();
     let mut changed = 0;
-    for k in KINDS {
+    // 2.4: snyvi's kinds, then the ones this organization's folder names.
+    let own = kind::names(root);
+    for k in KINDS.iter().chain(own.iter().copied()) {
         let files: Vec<PathBuf> = if k.dir.is_empty() {
             vec![base.join(format!("{}.md", k.name))]
         } else {
@@ -1103,6 +1129,19 @@ pub fn counts(conn: &Connection, desk: i64) -> Result<Vec<(&'static Kind, i64)>>
         )?;
         out.push((k, n));
     }
+    // 2.4: and of each kind of the reader's that has any.
+    let mut st = conn.prepare(
+        "SELECT kind, COUNT(*) FROM org_records WHERE org_id = ?1 AND removed_at = 0 GROUP BY kind ORDER BY kind",
+    )?;
+    let rows = st.query_map(params![desk], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    for row in rows {
+        let (name, n) = row?;
+        if let Some(k) = kind::known(&name) {
+            out.push((k, n));
+        }
+    }
     Ok(out)
 }
 
@@ -1278,7 +1317,7 @@ pub fn brief_as(
 
 /// The brief's part on what can be built: each thing is a record proposed
 /// with org_propose, and the skill's org.md has the recipe.
-const BUILD: &str = "\nBUILD\nWhen the user wants something to look at or keep, propose it as a record: a dashboard of figures (kind dashboard), a figure to watch (kind number), a field on a kind (a line in collections/<kind>), a routine or a skill. The snyvi skill's org.md has each recipe.\n";
+const BUILD: &str = "\nBUILD\nWhen the user wants something to look at or keep, propose it as a record: a dashboard of figures (kind dashboard), a figure to watch (kind number), a field on a kind (a line in collections/<kind>), a new kind (collections/<name>), a routine or a skill. The snyvi skill's org.md has each recipe.\n";
 
 /// A count's noun: one person, one task, and Knowledge's pages by name.
 fn counted(n: i64, plural: &str) -> String {
@@ -1349,10 +1388,20 @@ fn brief_at(
         .collect();
     out.push_str(&counts.join(" · "));
     out.push('\n');
+    if may(kind::FEATURE) >= access::Level::Read {
+        if let Some(own) = kind::brief(conn, root, desk)? {
+            out.push_str(&own);
+        }
+    }
     let answers = propose::told(conn, desk, told)?;
     let gaps = gap::tell(conn, desk, told)?;
-    if !answers.is_empty() || !gaps.is_empty() {
+    let batches = batch::told(conn, desk, told)?;
+    if !answers.is_empty() || !gaps.is_empty() || !batches.is_empty() {
         out.push_str("\nANSWERED SINCE YOU LAST ASKED\n");
+        for b in batches {
+            out.push_str(&b);
+            out.push('\n');
+        }
         for a in answers {
             let said = if a.said.is_empty() {
                 String::new()
@@ -1416,7 +1465,7 @@ fn brief_at(
             out.push_str(&lines);
         }
     }
-    let waiting = propose::waiting(conn, desk)?.len();
+    let waiting = propose::waiting(conn, desk)?.len() + batch::count(conn, desk)? as usize;
     let asked = gap::open(conn, desk)?.len();
     if waiting + asked > 0 {
         out.push_str("\nWAITING FOR THE USER\n");
@@ -1445,7 +1494,7 @@ fn brief_at(
     }
     // 2.2: what an agent can make for this business, said where it reads
     // first. Before, only the skill's org.md said a dashboard could be built.
-    if ["numbers", "knowledge", "routines"]
+    if ["numbers", "knowledge", "routines", kind::FEATURE]
         .iter()
         .any(|f| may(f) >= access::Level::Propose)
     {

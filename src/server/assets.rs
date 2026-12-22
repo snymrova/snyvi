@@ -124,6 +124,9 @@ pub(crate) const ORG_TALK_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org
 pub(crate) const ORG_RUN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-run.js"));
 /// 1.78: Numbers, a dashboard drawn, the tiles on Today, fetched with `org.js`.
 pub(crate) const ORG_NUM_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-num.js"));
+/// 2.4: the business's own kinds as a table and a board, a kind's settings,
+/// and a sheet brought in, fetched with `org.js`.
+pub(crate) const ORG_KIND_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-kind.js"));
 
 /// A song's own controls (audit 3c6958c2a8), fetched on the first press of
 /// one: a document with no song in it never pays for them.
@@ -1150,6 +1153,7 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("org-talk.js", ORG_TALK_JS, JS),
     ("org-run.js", ORG_RUN_JS, JS),
     ("org-num.js", ORG_NUM_JS, JS),
+    ("org-kind.js", ORG_KIND_JS, JS),
     ("player.js", PLAYER_JS, JS),
     ("plan.js", PLAN_JS, JS),
     ("friend.js", FRIEND_JS, JS),

@@ -181,8 +181,10 @@ const OLD_1_47: &str =
 /// With it 1.77's (step 48, `org::SCHEMA_1_77`): the organizations and each
 /// desk's place in one; the renamed columns go with their tables. And
 /// 1.78's (step 49): the fields table; its columns go with theirs. And
-/// 1.80's (step 51, `vault::SCHEMA_1_80`): the vault and its grants.
+/// 1.80's (step 51, `vault::SCHEMA_1_80`): the vault and its grants. And
+/// 2.4's (step 52, `batch::SCHEMA_2_4`): the batches and their rows.
 const OLD_1_71: &str = "DROP TABLE vault_keys; DROP TABLE vault_grants; DROP TABLE vault_desks;
+  DROP TABLE org_batches; DROP TABLE org_batch_rows;
   DROP TABLE org_records; DROP TABLE org_links; DROP TABLE org_fts;
   DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;
   DROP TABLE org_state; DROP TABLE org_gaps; DROP TABLE org_reads; DROP TABLE org_out;
@@ -2376,6 +2378,7 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
 /// What step 49 (1.78, `record::fields`) added, taken away again, and
 /// step 51's vault (1.80).
 const OLD_1_77: &str = "DROP TABLE vault_keys; DROP TABLE vault_grants; DROP TABLE vault_desks;
+  DROP TABLE org_batches; DROP TABLE org_batch_rows;
   DROP TABLE org_fields;
   DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;
   ALTER TABLE org_proposals DROP COLUMN field; ALTER TABLE org_proposals DROP COLUMN source;
