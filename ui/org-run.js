@@ -8,11 +8,12 @@
  * org.js's `runCtx`.
  *
  * A routine and a skill are records: their steps are a file the reader and
- * an agent read alike. snyvi starts no agent. When a routine is due, the
- * brief of each panel on the desk says so, and the first agent to ask is
- * handed the steps. So a routine's page says since when it has been due,
- * and a run says who took it and what came of it. Only the reader's press
- * here switches one on.
+ * an agent read alike. 2.5: when a routine is due, snyvi starts a session
+ * for it in a panel of its desk, on the clock every routine runs on, and
+ * that session is handed the steps; one that names a script is run with no
+ * session. Each is a row on that desk's rail too. So a routine's page says
+ * since when it has been due, and a run says what came of it. Only the
+ * reader's press here switches one on.
  */
 
 const STYLE = `
@@ -108,7 +109,7 @@ function said(c, r) {
   if (st === "paused") return `paused by ${fact(r, "Paused by") || "you"}`;
   if (c.S.data.paused && x.due) return "held · agents are paused";
   if (x.running) return "running now";
-  if (x.due) return `due since ${at(c, x.due)} · ${fact(r, "Script") ? "snyvi runs it" : "waits for an agent"}`;
+  if (x.due) return `due since ${at(c, x.due)} · ${fact(r, "Script") ? "snyvi runs it" : "snyvi starts it on its desk"}`;
   const bits = [];
   if (last) bits.push(last.state === "done" ? `ran ${at(c, last.started_at)}` : last.state === "failed" ? "could not run" : last.state === "no report" ? "no report" : "");
   if (x.next_at) bits.push(`next ${at(c, x.next_at)}`);
@@ -144,12 +145,12 @@ function routineSheet(c, w) {
       ${sc.head ? `<div class="org-pre">${esc(sc.head)}</div>` : ""}</div>` : "";
   return `<div class="org-top"><h3>${esc(r.title)}</h3><span class="org-tag${st === "on" ? " org-ok" : ""}">${esc(st)}</span><span class="org-u">${acts}</span></div>
     ${c.proposed(r.key, w.body)}${script}
-    ${x.due && st === "on" && !sc ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> The next agent on one of its desks that reads its brief runs it. To have it now, say in a panel: <b>run what is due</b>. <button class="l" data-view="agents">Open Agents</button>`}</div>` : ""}
+    ${x.due && st === "on" && !sc ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> snyvi starts it in a panel of its desk within the minute; one routine runs at a time on a desk, so it may wait its turn.`}</div>` : ""}
     <div class="org-card pad"><div class="org-kv">
       <div>When</div><div><div class="org-fl" style="margin:0">${WHENS.map(([v, n]) => `<button class="org-tag" data-wset="${v}" aria-pressed="${wn.trim().toLowerCase() === v}">${n}</button>`).join("")}</div>
         <div class="org-fl" style="margin:6px 0 0"><input name="when" value="${esc(wn)}" aria-label="When it is due" placeholder="by hand" style="margin:0;width:200px"><button class="b" data-wsave>Set</button><span class="org-mu">${x.valid ? (x.next_at && st === "on" ? `next ${c.when(x.next_at)}` : "") : `<span class="org-wn">not a time it knows</span>`}</span></div>
         ${x.valid ? "" : `<small class="org-mu" style="display:block">every 30 min · daily 08:00 · weekdays 08:00 · weekly fri 07:00 · monthly 1 08:00 · on message</small>`}</div>
-      <div>If you are away</div><div>No agent on the desk at its time: it runs once when one next reads its brief, and says it ran late. Nothing queues. Agents paused: it waits and shows as held.</div>
+      <div>If you are away</div><div>snyvi starts it at its time, whether or not you are there. A time that could not start (snyvi was not running, the desk was busy, your limit was reached) runs once, late, and says so. Nothing queues. Agents paused: it waits and shows as held.</div>
       <div>Starts</div><div>${c.forDesk(r) ? `${c.forDesk(r)} ` : ""}The first agent ${fact(r, "Desk") ? "on that desk" : "on a desk of this organization"} to read its brief once it is due. snyvi starts no agent itself.</div>
       <div>Steps</div><div>${marks(c.md(steps, r.key))}${/\((lookup|rule|your yes)\)/i.test(steps) ? `<small class="org-mu" style="display:block;margin-bottom:4px">lookup: read from the records, never guessed · rule: your own line, applied as written · your yes: proposed, never done</small>` : ""}<small class="org-mu" style="display:block">org/${esc(r.key)}.md · the agent reads this file, the same words you see · <button class="l" data-edit>Edit</button></small></div>
       ${fact(r, "Needs") ? `<div>It needs</div><div>${esc(fact(r, "Needs"))}${x.missing?.length ? `<small class="org-wn" style="display:block">Not here yet: ${esc(x.missing.join(", "))}. It cannot be switched on until they are. Ask an agent to propose them.</small>` : ""}</div>` : ""}
@@ -200,7 +201,7 @@ function runs(c) {
       ${s.form === kind ? c.newForm(kind, sk ? "What the job is" : "What it does", "") : `<p class="org-mu" style="margin-top:10px"><button class="l" data-new="${kind}">+ New ${kind}</button>, or ask an agent to write one. ${sk ? "" : "A routine never runs before you switch it on."}${list.length && list.length < (sk ? 6 : 4) ? ` <button class="l" data-starters="${kind}">Add the starting ones</button>` : ""}</p>`}
     </div>`;
   const right = w ? (sk ? skillSheet(c, w) : routineSheet(c, w))
-    : `<div class="org-em" style="margin-top:34px">${sk ? "Pick a skill. An agent loads one only when its job comes up, so it costs nothing until then." : "Pick a routine. At its time, the next agent on one of its desks that reads its brief runs it and says here what came of it."}</div>`;
+    : `<div class="org-em" style="margin-top:34px">${sk ? "Pick a skill. An agent loads one only when its job comes up, so it costs nothing until then." : "Pick a routine. At its time snyvi starts it in a panel of its desk, and what came of it is said here."}</div>`;
   return `<div class="org-cv">${left}<div>${right}</div></div>`;
 }
 
@@ -338,7 +339,7 @@ export async function click(c, b) {
   else if (ds.rallow !== undefined) { await act({ act: "allow", key }); s.ctx.toast("Allowed as it is now", { sub: "It runs at its time while it is switched on" }); }
   else if (ds.ract) {
     await act({ act: ds.ract, key });
-    if (ds.ract === "now") s.ctx.toast("It is due now", { sub: "The next agent on one of its desks that reads its brief runs it" });
+    if (ds.ract === "now") s.ctx.toast("It is due now", { sub: "snyvi starts it in a panel of its desk within the minute" });
   } else if (ds.wset !== undefined) { const i = el.querySelector('[name="when"]'); i.value = ds.wset; i.focus(); }
   else if (ds.wsave !== undefined) await act({ act: "when", key, when: el.querySelector('[name="when"]').value });
   else if (ds.rule) { s.rid = Number(ds.rule); await c.go("rule"); }

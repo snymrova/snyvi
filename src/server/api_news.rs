@@ -64,6 +64,8 @@ pub(crate) async fn news_undo(
             crate::thread::restore_turn(c, item.desk_id, undo["turn"].as_i64().unwrap_or(0))
         }),
         "changed" => super::routine_offer::undo_change(&app, &undo),
+        // 2.5: a routine that ended runs again.
+        "ended" => super::routine_offer::undo_ended(&app, item.routine_id),
         _ => Ok(false),
     };
     match done {

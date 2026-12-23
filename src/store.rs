@@ -607,6 +607,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (50, crate::record::number::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
     (51, crate::vault::SCHEMA_1_80), // 1.80: one key vault, granted to organizations
     (52, crate::record::batch::SCHEMA_2_4), // 2.4: many records under one yes, a row each
+    // 2.5: a routine is a file with a time -- once and windows of hours, four
+    // outcomes, an end, an allowed copy, an organization's routines as rows
+    (53, crate::routine::times::ONCE_COLUMN_2_5),
+    (53, crate::routine::SCHEMA_2_5),
 ];
 
 /// Version 36 (1.58): checks the reader held on a note. The feature went in

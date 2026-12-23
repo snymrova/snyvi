@@ -248,13 +248,35 @@ the file's words, and its `When` is one of `every N min` (5 to 720),
 HH:MM`, `on message`, or nothing for by hand. Its state is `off`, `on` or
 `paused`.
 
-snyvi starts no agent. A routine that is due is named in every panel's
-brief (DUE NOW); the first agent to call `org_routine start` is handed
-the steps and holds the run until `org_routine done` with one line, which
-the reader sees on Today under Watched and on the routine's sheet. A time
-missed runs once, late, and nothing queues. Paused agents start nothing.
-An agent cannot start one that is not due; the reader's "Run now" makes
-it due. An agent may pause a routine with why.
+From 2.5 snyvi starts what is due, on the one clock a desk's own routines
+run on (`src/routine/org.rs`, `src/server/script_run.rs`,
+`src/server/routine_run.rs`). Every half minute each routine record is
+mirrored onto a row of `routines` (`org_id`, `kind` `record` or `script`,
+`cmd` the record's key): the desk it runs on (its `Desk` fact, else the
+organization's first open desk), whether it is on, and since when it is
+due, which is still the record's own answer (`record::routine::standing`).
+The row is written from the record and never the other way. When it rings,
+a record with steps gets a session in a panel of that desk, started with
+snyvi's own sentence around the record's key and nothing else of the
+record; the run is written for that panel (`record::routine::begin`), so
+its `org_routine start` is handed the steps and `org_routine done` is its
+report, which the reader sees on Today under Watched, on the routine's
+page and on the desk's rail. A record that names a `Script` is run by
+snyvi with no session. One routine runs at a time on a desk, the account's
+limit holds a start until the window opens, and a time that could not
+start runs once, late, and says so: nothing queues. Paused agents start
+nothing. An agent starts none itself; the reader's "Run now" makes one
+due. An agent may pause a routine with why.
+
+Until 2.5 snyvi started no agent: a routine that was due was named in
+every panel's brief (DUE NOW) and the first agent to ask took it, and
+scripts had a clock of their own.
+
+Two things are still the organization's own and not the desk engine's:
+the forms of `When` (`every N min` and `on message` have no desk
+equivalent, so the record stays the reader of its own time), and
+`org_runs`, which the agent's start and done, the first-run rule and
+Today read; a script's run is kept on its row too.
 
 Only the reader switches one on. An agent's proposal of a routine or a
 skill waits for a yes at any level, Do included; a new one is written

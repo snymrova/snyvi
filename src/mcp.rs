@@ -69,11 +69,11 @@ grow.md; you never post.";
 /// `offer_routine` (1.53.1, audit 566d17f746 A3): a tool of its own, where
 /// it was the last clause of `suggest_desk_note`'s -- Claude picks a tool by
 /// its name, and "every morning" found cron, `/loop` or `/schedule` first.
-const ROUTINE_DESCRIPTION: &str = "Make or update a routine: a command of this project snyvi runs on its own, at the hours in \
-`when`. Use it whenever the user wants work on a schedule; cron, /loop and \
-/schedule end with your session. Write the command, try it once here, then call this with what the user asked \
-and what your try did. The same command updates its routine, never a second. Nothing runs until the user \
-presses Start. The skill's routine.md is the recipe.";
+const ROUTINE_DESCRIPTION: &str = "Make or update a routine: a command of this project snyvi runs on its own, at the times in \
+`when`, or once. Use it whenever the user wants work on a schedule or at a later time; cron, /loop and \
+/schedule end with your session. Write the command (its head says its model, effort and ask-before), try it \
+once here, then call this with what the user asked and what your try did. The same command updates its \
+routine, never a second. Nothing runs until the user presses Start. The skill's routine.md is the recipe.";
 const OFFER_DESCRIPTION: &str = "Offer to send one of the user's snyvi documents to one of their friends on snyvi, by the friend's name (the \
 desk brief lists them) and the document's id from send_document. Nothing is sent by this call: the user is \
 shown the offer, with your name on it, and presses Send or Not now. Offer only when the user asked for it to \
@@ -645,7 +645,9 @@ impl Session {
     /// A routine, made or updated (1.66, `server::routine_offer`): one call,
     /// checked without running anything, and its result says what happens
     /// next. A session from before 1.66 still sends `every` or `times`; they
-    /// are read as `when`.
+    /// are read as `when`. 2.5: four arguments. What an older session still
+    /// sends as `waits`, `model` or `effort` is passed on only so the
+    /// daemon can say where it goes now: the file's head.
     fn offer_routine(&self, args: &Value) -> Value {
         let Some(p) = self.pane.as_deref() else {
             return said("This session is not running in a snyvi desk, so there is no desk to make a routine on.", true);
@@ -950,12 +952,9 @@ fn routine_spec() -> Value {
             "type": "object",
             "properties": {
                 "command": { "type": "string", "description": "The slash command or skill and its words: `pro-forum`, `standup short`. It must exist as .claude/commands/<name>.md or .claude/skills/<name>/SKILL.md." },
-                "when": { "type": "string", "description": "Every time it runs, in one line, split by `;`: `every day 09:30 13:00; sun 20:00 news`. Words after an hour are added to the prompt at that hour (`news`). A .claude/routines/<name>/gate.sh is asked before each timed run; end a time with `always` to skip it." },
+                "when": { "type": "string", "description": "Its times in one line, split by `;`. One that comes back starts with `every`: `every day 09:30 13:00; every sun 20:00 news; every hour 8-20`. One with no `every` is once, and the routine ends after it: `tomorrow 9`, `fri 18:00`. Words after the hours are added to the prompt at that time (`news`). A .claude/routines/<name>/gate.sh is asked before each timed run; end a time with `always` to skip it." },
                 "asked": { "type": "string", "description": "What the user asked for, in their words: `answer Pro tags within a minute`." },
-                "tried": { "type": "string", "description": "One line on what your own try of it did, run once in your panel: `drafted 2 replies for tags 5304 5311, queued, nothing posted`." },
-                "waits": { "type": "array", "maxItems": 12, "items": { "type": "string" }, "description": "Bash patterns the routine must hand to the user instead of running: a publish, a deploy, a spend. `python3 newsroom/publish.py *`." },
-                "model": { "type": "string", "enum": ["", "haiku", "sonnet", "opus", "fable"], "description": "The model its runs use; empty for the user's default." },
-                "effort": { "type": "string", "enum": ["", "low", "medium", "high"], "description": "Its runs' effort; empty for the default." }
+                "tried": { "type": "string", "description": "One line on what your own try of it did, run once in your panel: `drafted 2 replies for tags 5304 5311, queued, nothing posted`." }
             },
             "required": ["command", "when", "asked", "tried"],
             "additionalProperties": false

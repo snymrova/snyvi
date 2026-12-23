@@ -62,7 +62,10 @@ pub(crate) fn place_turn(app: &App, v: &mut serde_json::Value) {
                 .get("cmd")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or_default();
-            v["waits_ok"] = json!(crate::routine::waits::on_list(&r.waits, cmd));
+            v["waits_ok"] = json!(crate::routine::waits::on_list(
+                &super::routine_run::waits_of(app, &r),
+                cmd,
+            ));
             v["routine"] = json!(r.name);
         }
     }

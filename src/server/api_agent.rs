@@ -997,6 +997,13 @@ pub(crate) async fn pane_brief(
             ))
         })
         .unwrap_or_default();
+    // This panel's own routine is told everything that waits for the reader
+    // in its run, its file's `ask-before` too: Claude is not shown a file's
+    // head, and would meet a refusal it was never told of (2.5).
+    let mut routines = routines;
+    for r in routines.iter_mut().filter(|r| r.pane == id) {
+        r.waits = super::routine_run::waits_of(&app, r);
+    }
     let work = crate::brief::Work {
         nots: &nots,
         notes: &notes,
@@ -1337,17 +1344,10 @@ pub(crate) struct SuggestBody {
     /// A routine's cadence (`crate::routine`): the line is offered as one.
     #[serde(default)]
     pub(crate) every: Option<String>,
-    #[serde(default)]
-    pub(crate) waits: Option<Vec<String>>,
-    /// 1.63: more of a routine's When, its gate and model.
+    /// 1.63: more of a routine's When. (Its waits, gate, model and effort
+    /// came with it until 2.5: the file's head says them now.)
     #[serde(default)]
     pub(crate) times: Option<Vec<super::api_routine::TimeBody>>,
-    #[serde(default)]
-    pub(crate) gate: Option<String>,
-    #[serde(default)]
-    pub(crate) model: Option<String>,
-    #[serde(default)]
-    pub(crate) effort: Option<String>,
     /// The document the line is about, by id (1.54): one of this desk's.
     #[serde(default)]
     pub(crate) doc: Option<String>,
@@ -1360,9 +1360,8 @@ pub(crate) struct SuggestBody {
 /// skills (`routine::places`): an agent never offers its own words as a
 /// prompt, only a file the reader can read before they start it.
 ///
-/// 1.63: it may carry its times with their words, a gate, a model and an
-/// effort -- all on the offer row, which never runs, and all the reader's
-/// to read in the sheet before Start.
+/// 1.63: it may carry its times with their words, on the offer row, which
+/// never runs, and the reader's to read in the sheet before Start.
 fn suggest_routine(
     app: &App,
     placed: &crate::desk::Placed,
@@ -1394,11 +1393,6 @@ fn suggest_routine(
         Ok(w) => w,
         Err(why) => return no(StatusCode::BAD_REQUEST, why),
     };
-    let o = |v: &Option<String>| v.clone().unwrap_or_default();
-    let t = match super::api_routine::triggers_ok(&o(&b.gate), &o(&b.model), &o(&b.effort)) {
-        Ok(t) => t,
-        Err(why) => return no(StatusCode::BAD_REQUEST, why),
-    };
     if when.is_empty() {
         return no(
             StatusCode::BAD_REQUEST,
@@ -1426,13 +1420,6 @@ fn suggest_routine(
             );
         }
     };
-    let waits = b.waits.clone().unwrap_or_default().join("\n");
-    let Some(waits) = crate::routine::waits_ok(&waits) else {
-        return no(
-            StatusCode::BAD_REQUEST,
-            "`waits` takes up to 12 patterns of 200 characters".into(),
-        );
-    };
     let by = if b.by.is_empty() {
         "an agent"
     } else {
@@ -1440,9 +1427,9 @@ fn suggest_routine(
     };
     let offer = crate::routine::Offer { by, pane };
     match app.store.clocked(|c, now| {
-        let added = crate::routine::add(c, placed.desk_id, &line, &waits, &file, &offer, now)?;
+        let added = crate::routine::add(c, placed.desk_id, &line, &[], &file, &offer, now)?;
         if let crate::routine::Added::Routine(r) = &added {
-            crate::routine::offered(c, r.id, &when, &t, now)?;
+            crate::routine::times::set(c, r.id, &when, now)?;
             if let Some(again) = crate::routine::get(c, r.id)? {
                 return Ok(crate::routine::Added::Routine(Box::new(again)));
             }

@@ -313,9 +313,9 @@ fn the_sentence_says_one_thing() {
     );
 }
 
-/// A routine an agent made waits for Start, one changed in what it may run
-/// waits for Allow, and one that cannot run says why: each a Waiting row,
-/// each one agent (1.66).
+/// A routine an agent made waits for Start, one that cannot run says why,
+/// and one whose file has a new version asks once while it runs on (2.5):
+/// each a Waiting row, each one agent (1.66).
 #[test]
 fn a_routine_to_start_allow_or_mend_waits() {
     let (c, _d) = db();
@@ -368,29 +368,33 @@ fn a_routine_to_start_allow_or_mend_waits() {
     assert_eq!(kinds(&oy), ["routine_stuck"]);
     assert_eq!(oy.rows[0].text, "digest can't run: its command is gone");
     crate::routine::unstuck(&c, start).unwrap();
-    // A 1.66-1.78 change to only its watch is nothing to allow now.
+    assert!(gather(&c, NOW).unwrap().rows.is_empty());
+    // 2.5: with a copy of what was allowed it runs on, and a new version
+    // of its file is one row: allow it, or keep the old one.
     c.execute(
-        "UPDATE routines SET pending = '{\"watch\":\"w.sh\",\"by\":\"claude-code\"}' WHERE id = ?1",
+        "UPDATE routines SET cmd_hash = 'abc123' WHERE id = ?1",
         params![start],
     )
     .unwrap();
-    assert!(
-        gather(&c, NOW).unwrap().rows.is_empty(),
-        "a watch-only change waits on nothing"
-    );
-    assert!(crate::routine::get(&c, start)
-        .unwrap()
-        .unwrap()
-        .pending
-        .is_empty());
-    c.execute(
-        "UPDATE routines SET pending = '{\"gate\":\"gate.sh\"}' WHERE id = ?1",
-        params![start],
-    )
-    .unwrap();
+    assert!(crate::routine::set_copy(&c, start, "abc123").unwrap());
+    assert!(crate::routine::stuck(&c, start, "changed · Allow", NOW - 5).unwrap());
     let oy = gather(&c, NOW).unwrap();
-    assert_eq!(kinds(&oy), ["routine_allow"]);
-    assert_eq!(oy.rows[0].may, ["gate: gate.sh"]);
+    assert_eq!(kinds(&oy), ["routine_new"]);
+    assert_eq!(
+        oy.rows[0].text,
+        "digest has a new version. It runs on as you allowed it."
+    );
+    assert_eq!(
+        oy.sentence,
+        "One agent is waiting on you: digest has a new version on a."
+    );
+    // Keep the old one: the row goes, and the version is remembered.
+    assert!(crate::routine::decline(&c, start, "def456").unwrap());
+    assert!(gather(&c, NOW).unwrap().rows.is_empty());
+    assert_eq!(
+        crate::routine::get(&c, start).unwrap().unwrap().declined,
+        "def456"
+    );
 }
 
 /// A card of questions asked together is one row and one agent (U3), its

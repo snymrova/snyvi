@@ -186,3 +186,22 @@ fn a_command_gone_within_one_tick_is_gone_from_the_list() {
     assert_eq!(std::fs::metadata(&cmds).unwrap().modified().unwrap(), then);
     assert_eq!(resolve_at(&at_, "news"), Resolved::Words);
 }
+
+/// The head is read whole: a pattern lost here is a command that runs
+/// without asking (2.5).
+#[test]
+fn the_head_keeps_every_ask_before_pattern() {
+    let long = format!("deploy.sh {} *", "x".repeat(400));
+    let many: String = (0..40).map(|i| format!("  - cmd{i} *\n")).collect();
+    let h = head(&format!(
+        "---\nmodel: sonnet\neffort: low # cheap\nask-before:\n  - git push * # theirs\n  - \"echo a #b\" # quoted\n  - {long}\n{many}description: x\n---\n# News\n"
+    ));
+    assert_eq!((h.model.as_str(), h.effort.as_str()), ("sonnet", "low"));
+    assert_eq!(h.ask_before.len(), 43);
+    assert_eq!(h.ask_before[0], "git push *");
+    assert_eq!(h.ask_before[1], "echo a #b");
+    assert_eq!(h.ask_before[2], long);
+    let win = head("---\r\nask-before: [git push *, rm *]\r\n---\r\n# News");
+    assert_eq!(win.ask_before, ["git push *", "rm *"]);
+    assert_eq!(head("# News\nmodel: opus"), Head::default());
+}

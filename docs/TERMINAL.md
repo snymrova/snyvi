@@ -518,6 +518,46 @@ and an agent's offer, which may carry times, a gate, a watch and a shape,
 never runs; nothing received is ever a routine's prompt but ids in the
 reader's shape; and bytes reach a PTY's input from the reader's keys alone.
 
+2.5 (plan 607bac8090) keeps every line above and changes:
+
+- what a run is denied and what it runs with are read from the file the
+  reader allowed, not from the routine's row: `ask-before`, `model` and
+  `effort` in its head (`routine::places::head`), a check as `gate.sh` in
+  its scripts folder. An offer carries a command, a when and two lines for
+  the reader, and nothing that widens a run. What a row kept from before
+  2.5 is still applied, added to what the head says, never in place of it
+- Start and Allow, and nothing else, copy the file and its scripts,
+  all but `state/`, under snyvi's data folder
+  (`routines/<id>/copy/<hash>/`, `src/routine/copy.rs`), verified
+  against the hash before and after. A file that no longer hashes as
+  allowed does not stop the routine: the session is started with
+  `--plugin-dir` on that copy and the prompt `/allowed:<cmd>`, the copy's
+  scripts first on `PATH`, and a deny on the live scripts' path, so what
+  runs is what was allowed. The reader is asked once: Allow the new
+  version, or keep the old one. With no copy (a routine from before 2.5
+  not yet allowed again) it stops and waits, as before
+- a run's scripts are called by name: the folder is first on the
+  session's `PATH` and in `SNYVI_ROUTINE_DIR`
+- the last line of a run's last message is read for two words
+  (`routine::outcome`): `nothing:` and `finished:`. `finished:` ends the
+  routine, which is undone by one press in News; neither can start,
+  widen or change anything
+- a when with no `every` is once: it rings one time and the routine ends
+- one session a desk at a time, eight routines a desk, 25 minutes and the
+  80% line for all of them; a time the limit refused is held to the
+  window's opening and runs once
+- an organization's routine record that is on is mirrored as a row
+  (`routine::org`) and started by the same clock. Its session's prompt is
+  snyvi's own sentence around the record's key, which is held to
+  `[A-Za-z0-9._/-]`; no title, step or fact of a record is ever in a
+  prompt. The steps reach the agent the way they always did, through
+  `org_routine start`, behind the access table. Only the reader switches
+  a record on, and an agent's proposal of one is written off
+
+What it does not change: no token route makes, saves, starts or ends a
+routine; an offer never runs; and bytes reach a PTY's input from the
+reader's keys alone.
+
 ## 10. Retired: Open terminal here (1.16)
 
 Desk note #81, "remove open terminal feature". Once desks shipped, the
