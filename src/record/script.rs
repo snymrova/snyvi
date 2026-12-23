@@ -166,6 +166,14 @@ pub fn due(conn: &Connection, org: i64, now: i64) -> Result<Vec<(Record, i64)>> 
     Ok(out)
 }
 
+/// The script routine `key` when it is on, due or not: for the reader's
+/// Run now on its row (2.5).
+pub fn on(conn: &Connection, org: i64, key: &str) -> Result<Option<Record>> {
+    Ok(list(conn, org)?.into_iter().find(|r| {
+        r.kind == "routine" && r.state == ON && r.key == key && !fact(&r.facts, "Script").is_empty()
+    }))
+}
+
 fn arm_next(conn: &Connection, org: i64, r: &Record, now: i64) -> Result<()> {
     let w = routine::when(fact(&r.facts, "When")).unwrap_or(routine::When::ByHand);
     routine::arm(conn, org, &r.key, routine::next(w, now), 0)

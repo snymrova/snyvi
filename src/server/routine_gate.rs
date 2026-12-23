@@ -77,20 +77,30 @@ fn place_of(root: &Path, r: &Routine) -> Option<places::Place> {
 
 /// The ground for a routine on its desk: its folder, its scripts, the keys
 /// its lines and scripts name. Read on a blocking thread: it reads files.
+///
+/// 2.5: the scripts are the allowed copy's (`routine::copy`) when the
+/// routine has one, so what snyvi runs itself is byte for byte what the
+/// reader allowed, and still runs when the file has moved on. Without a
+/// copy yet, they are the scripts where they lie, as before.
 pub(crate) async fn ground(app: &App, r: &Routine, desk: &crate::desk::Desk) -> Ground {
     let root = PathBuf::from(&desk.root);
     let rr = r.clone();
-    let (dir, names) = tokio::task::spawn_blocking(move || {
+    let data = app.paths.data_dir.clone();
+    let (dir, live, names) = tokio::task::spawn_blocking(move || {
         let p = place_of(&root, &rr);
-        let dir = p.as_ref().and_then(|p| places::scripts(p, &rr.cmd));
+        let live = p.as_ref().and_then(|p| places::scripts(p, &rr.cmd));
+        let copied = crate::routine::copy::scripts(&data, rr.id, &rr.copy);
         let mut text = format!("{}\n", rr.gate);
-        if let Some(p) = &p {
-            text.push_str(&places::scripts_text(p, &rr.cmd));
+        match (&copied, &p) {
+            (Some(d), _) => text.push_str(&crate::routine::copy::scripts_text(d)),
+            (None, Some(p)) => text.push_str(&places::scripts_text(p, &rr.cmd)),
+            (None, None) => {}
         }
-        (dir, super::api_routine::key_names(&text))
+        let dir = copied.or_else(|| live.clone());
+        (dir, live, super::api_routine::key_names(&text))
     })
     .await
-    .unwrap_or((None, Vec::new()));
+    .unwrap_or((None, None, Vec::new()));
     let wanted: Vec<_> = app
         .store
         .desk_keys(desk.id)
@@ -106,7 +116,7 @@ pub(crate) async fn ground(app: &App, r: &Routine, desk: &crate::desk::Desk) -> 
             .await
             .unwrap_or_default()
     };
-    let state = state_dir(&app.paths.data_dir, r, dir.as_deref());
+    let state = state_dir(&app.paths.data_dir, r, live.as_deref());
     Ground {
         cwd: PathBuf::from(&desk.root),
         state,

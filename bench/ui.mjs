@@ -4581,7 +4581,7 @@ async function orgRows(cdp, base, token) {
     await p.clickOn(`#nav-top a[data-org="today"]`);
     await until(`location.pathname === "/org/${org}" && !!document.querySelector('#hd a[data-org="work"]')`);
     const sections = await p.ev(`[...document.querySelectorAll("#hd nav a[data-org]")].map(e => e.dataset.org).join(" ")`);
-    rows.push(["its Head has Today, Work, Conversations, Numbers, People, Knowledge and Settings", sections === "today work conversations numbers people knowledge routines", sections || "no tabs in the Head"]);
+    rows.push(["its Head has Today, Work, Conversations, Records, Numbers, People, Knowledge and Settings", sections === "today work conversations records numbers people knowledge routines", sections || "no tabs in the Head"]);
 
     // A section opens in the middle, not over the page, and is a place.
     const top = await p.ev(`Math.round(document.querySelector("#desk-nav .t-desk")?.getBoundingClientRect().top ?? -1)`);

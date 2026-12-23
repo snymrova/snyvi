@@ -757,7 +757,7 @@ function tnEnv(clamp) {
 /** A row's key in `L.said` and `L.pop`. */
 const oyKey = r => r.kind === "prompt" ? `q${r.pane}` : r.kind === "card" ? `t${r.turn.id}` : r.kind === "due" || r.kind === "suggested" ? `n${r.note}` : r.kind === "plan" ? `p${r.desk}:${r.doc}` : r.kind.startsWith("routine_") ? `r${r.routine_id}` : `l${r.desk}`;
 const OY_BY = { due: "A dated line", plan: "A plan", suggested: "A line to keep" };
-const OY_STEP = { due: ["Done", "cn-oy-done"], routine: ["Go ahead", "cn-oy-go"], plan: ["Approve", "cn-oy-approve"], suggested: ["Keep", "cn-oy-keep"], routine_start: ["Start", "cn-oy-start"], routine_allow: ["Allow", "cn-oy-allow"] };
+const OY_STEP = { due: ["Done", "cn-oy-done"], routine: ["Go ahead", "cn-oy-go"], plan: ["Approve", "cn-oy-approve"], suggested: ["Keep", "cn-oy-keep"], routine_start: ["Start", "cn-oy-start"], routine_new: ["Allow", "cn-oy-allow"] };
 const OY_TIP = { "cn-oy-go": "its next step is Claude's: a routine resumes inside its Waits", "cn-oy-approve": "its panel hears it next", "cn-oy-keep": "on the desk's notes", "cn-oy-done": "ticks the line", "cn-oy-start": "it runs on its own from now, at its times", "cn-oy-allow": "it may run what it asks to, from its next run" };
 /** On you's three shelves (1.66, plan e7fda1ca90): what blocks an agent,
  *  what only the reader can do, and what changed without their press. */
@@ -1067,18 +1067,21 @@ function oyRow(r, all = false) {
     `<span class="cn-t">${text}</span>${thing ? `<span class="cn-by">${thing}</span>` : ""}${acts}</span>${x}</li>`;
 }
 
-/** A routine an agent made or changed, and one that cannot run (1.66): what
- *  the reader asked, what the agent's try did, when it runs and what it
- *  may run, then the one press. Not now puts an offer away, with Undo. */
+/** A routine an agent made, and one that cannot run (1.66): what the reader
+ *  asked, what the agent's try did, when it runs and what it asks before,
+ *  then the one press. Not now puts an offer away, with Undo. 2.5: one
+ *  whose file has a new version (`routine_new`) runs on as allowed: Allow
+ *  takes the new one, Keep the old one passes it over. */
 function routineRow(r, key, s) {
   const { esc } = c;
   const line = (h, t) => t ? `<span class="oy-rl"><span class="oy-rk">${h}</span> ${esc(t)}</span>` : "";
   const chips = r.when ? `<span class="oy-chips">${r.when.split("; ").map(w => `<span class="oy-chip">${esc(w)}</span>`).join("")}</span>` : "";
-  const may = (r.may || []).length ? `<span class="oy-rl"><span class="oy-rk">${r.kind === "routine_allow" ? "Wants" : "May"}</span> ${r.may.map(m => `<code>${esc(m)}</code>`).join(" ")}</span>` : "";
+  const may = (r.may || []).length ? `<span class="oy-rl"><span class="oy-rk">Asks first</span> ${r.may.map(m => `<code>${esc(m)}</code>`).join(" ")}</span>` : "";
   const [step, a] = OY_STEP[r.kind] || [];
   const acts = s ? `<span class="cn-acts"><span class="cn-said" role="status">${esc(s.text)}</span>${s.undo ? `<button type="button" class="cn-undo" data-a="cn-oy-undo" data-k="${esc(key)}">Undo</button>` : ""}</span>`
     : `<span class="cn-acts">${step ? `<button type="button" class="cn-opt rec" data-a="${a}" data-k="${esc(key)}" data-tip="${step}" data-tip-sub="${OY_TIP[a]}">${step}</button>` : ""}` +
       (r.kind === "routine_start" ? `<button type="button" class="cn-opt" data-a="cn-oy-notnow" data-k="${esc(key)}" data-tip="Not now" data-tip-sub="it goes from view, with Undo; the agent hears it">Not now</button>` : "") +
+      (r.kind === "routine_new" ? `<button type="button" class="cn-opt" data-a="cn-oy-keepold" data-k="${esc(key)}" data-tip="Keep the old one" data-tip-sub="it runs on as you allowed it; this goes until the file changes again">Keep the old one</button>` : "") +
       `<button type="button" class="cn-link" data-a="cn-desk" data-k="${r.desk}" data-v="0">Go to desk</button></span>`;
   return `<li class="cn-row cn-ask oy-rt${s ? " mine" : ""}${r.kind === "routine_stuck" ? " oy-stuck" : ""}"><span class="cn-ico">${c.glyph("clock", 12)}</span><span class="cn-b">` +
     `<span class="cn-by"><b>${esc(r.by || r.routine)}</b>${TD ? "" : ` · ${esc(r.desk_name || "a desk")}`} · ${c.relShort(r.at)}</span>` +
@@ -1144,6 +1147,7 @@ function oyAct(a, b) {
     const act = a === "cn-oy-start" ? "start" : "allow";
     return oyDo(key, act === "start" ? `Started: ${r.routine} runs at its times` : `Allowed: ${r.routine} runs it from its next run`, `/api/desks/${d}/routines/${r.routine_id}/${act}`, {}, act === "start" ? [`/api/desks/${d}/routines/${r.routine_id}/pause`, {}] : null);
   }
+  if (a === "cn-oy-keepold") return oyDo(key, `Kept: ${r.routine} runs on as you allowed it`, `/api/desks/${d}/routines/${r.routine_id}/keep`, {});
   if (a === "cn-oy-notnow") return oyDo(key, `Not now: ${r.routine}`, `/api/desks/${d}/routines/${r.routine_id}/remove`, {}, [`/api/desks/${d}/routines/${r.routine_id}/restore`, {}]);
   if (a === "cn-oy-done") return oyDo(key, `Done: ${r.text}`, `/api/desks/${d}/notes/${r.note}`, { done: true }, [`/api/desks/${d}/notes/${r.note}`, { done: false }]);
   if (a === "cn-oy-keep") return oyDo(key, `Kept on ${r.desk_name}`, `/api/desks/${d}/notes/${r.note}/keep`, {});

@@ -9,11 +9,13 @@
 //!
 //! - **One routine per command on a desk.** The same command updates the
 //!   routine that runs it (`routine::by_cmd`); it never makes a second.
-//! - **The reader approves what it may run**, and only that: what waits for
-//!   them, its gate -- and the scripts and frontmatter,
-//!   which `routine::file_state` reads. A change to any of those on a live
-//!   routine waits as `pending` for their Allow; anything else is written at
-//!   once and said in News, with Undo (`news_undo`).
+//! - **The reader approves what it may run**, and only that: its scripts
+//!   and its file's head, which `routine::file_state` reads. 2.5: what
+//!   waits for them (`ask-before`), its model and its effort are said in
+//!   that head, so an offer is a command, a when, and two lines of words,
+//!   and a change to what a live routine may run is a change to its files:
+//!   it runs on from its allowed copy while one card asks. Anything else is
+//!   written at once and said in News, with Undo (`news_undo`).
 //! - **Files by where they are, never a line of shell from the agent.** The
 //!   gate is `.claude/routines/<name>/gate.sh`, when it exists. (A watch,
 //!   `watch.sh` beside it, woke a routine 1.63-1.78.)
@@ -34,11 +36,16 @@ pub(crate) struct OfferBody {
     pub when: String,
     pub asked: String,
     pub tried: String,
+    /// Until 2.5 an offer said these; the file's head does now. Read only
+    /// to say so to an agent that still sends them.
     pub waits: Vec<String>,
     pub model: String,
     pub effort: String,
     pub by: String,
 }
+
+/// What an agent that still sends 2.4's arguments is told.
+const IN_THE_HEAD: &str = " `waits`, `model` and `effort` are no longer an offer's: say them in the file's head (`ask-before:`, `model:`, `effort:`), which is what was read here.";
 
 fn said(code: StatusCode, error: impl Into<String>) -> Response {
     (code, Json(json!({ "error": error.into() }))).into_response()
@@ -73,18 +80,6 @@ fn gate_of(p: &places::Place, cmd: &str) -> Result<String, String> {
     }
 }
 
-/// Two script lines are one when both run the same script by name: a
-/// routine allowed with `sh .claude/routines/x/gate.sh` keeps it.
-fn same_script(was: &str, now: &str) -> bool {
-    let name = |l: &str| {
-        l.split_whitespace()
-            .last()
-            .map(|w| w.rsplit('/').next().unwrap_or(w).to_string())
-            .unwrap_or_default()
-    };
-    was.trim() == now.trim() || (!was.trim().is_empty() && name(was) == name(now))
-}
-
 /// What the agent is told when it is a new routine, or an offer again.
 const START_NEXT: &str = "The user sees one row in Waiting: Start, with what they asked and what you tried. Stop here: their press comes to you as your next message. Do not offer it again meanwhile; a second offer of the same command only updates this one.";
 
@@ -111,7 +106,7 @@ pub(crate) async fn pane_offer_routine(
         Made::Two(a, c) => return said(StatusCode::CONFLICT, format!("/{} is both {a} and {c}, and Claude Code's docs don't say which runs: rename one", line.cmd)),
         _ => return said(StatusCode::BAD_REQUEST, format!("there is no /{0} here: write .claude/commands/{0}.md (or .claude/skills/{0}/SKILL.md) first, then try it once in your panel", line.cmd)),
     };
-    let when = match times::when(&b.when) {
+    let when = match times::when(&b.when, crate::store::now()) {
         Ok(w) => w,
         Err(why) => return said(StatusCode::BAD_REQUEST, why),
     };
@@ -122,13 +117,7 @@ pub(crate) async fn pane_offer_routine(
         Ok(g) => g,
         Err(why) => return said(StatusCode::BAD_REQUEST, why),
     };
-    let t = match super::api_routine::triggers_ok(&gate, &b.model, &b.effort) {
-        Ok(t) => t,
-        Err(why) => return said(StatusCode::BAD_REQUEST, why),
-    };
-    let Some(waits) = routine::waits_ok(&b.waits.join("\n")) else {
-        return said(StatusCode::BAD_REQUEST, "`waits` takes up to 12 Bash patterns of 200 characters, like `git push *` or `python3 publish.py *`");
-    };
+    let old_args = !b.waits.is_empty() || !b.model.is_empty() || !b.effort.is_empty();
     let by = if b.by.is_empty() {
         "an agent".to_string()
     } else {
@@ -137,8 +126,6 @@ pub(crate) async fn pane_offer_routine(
     let change = routine::Change {
         name: line.name.clone(),
         lines: when.lines.clone(),
-        model: t.model.clone(),
-        effort: t.effort.clone(),
         asked: b.asked.trim().to_string(),
         tried: b.tried.trim().to_string(),
     };
@@ -148,22 +135,19 @@ pub(crate) async fn pane_offer_routine(
         .ok()
         .flatten();
     let out = match found {
-        None => create(
-            &app,
-            &placed,
-            &id,
-            &line,
-            &place.file,
-            &waits,
-            &t,
-            &change,
-            &by,
-        ),
-        Some(r) if r.started_at == 0 => offer_again(&app, &r, &id, &waits, &t, &change, &by),
-        Some(r) => update_live(&app, &r, &root, &waits, &t, &change, &by).await,
+        None => create(&app, &placed, &id, &line, &place.file, &gate, &change, &by),
+        Some(r) if r.started_at == 0 => offer_again(&app, &r, &id, &gate, &change, &by),
+        Some(r) => update_live(&app, &r, &root, &change, &by).await,
     };
     match out {
-        Ok((code, told, r)) => {
+        Ok((code, mut told, r)) => {
+            // What `when` read, said back: a once and a time that comes
+            // back differ by one word.
+            let read: Vec<String> = when.lines.iter().map(|l| l.times.words()).collect();
+            told.push_str(&format!(" It runs: {}.", read.join("; ")));
+            if old_args {
+                told.push_str(IN_THE_HEAD);
+            }
             super::routine_run::changed(&app, placed.desk_id);
             super::api_thread::threads_moved(&app, placed.desk_id);
             (
@@ -185,16 +169,15 @@ fn create(
     pane: &str,
     line: &routine::Line,
     file: &str,
-    waits: &[String],
-    t: &routine::Triggers,
+    gate: &str,
     c: &routine::Change,
     by: &str,
 ) -> Done {
     let offer = routine::Offer { by, pane };
     let added = app.store.clocked(|conn, now| {
-        let added = routine::add(conn, placed.desk_id, line, waits, file, &offer, now)?;
+        let added = routine::add(conn, placed.desk_id, line, &[], file, &offer, now)?;
         if let routine::Added::Routine(r) = &added {
-            routine::offered(conn, r.id, &c.lines, t, now)?;
+            routine::set_gate(conn, r.id, gate)?;
             routine::change(conn, r.id, c, now)?;
         }
         Ok(added)
@@ -204,7 +187,7 @@ fn create(
             let r = app.store.clocked(|conn, _| routine::get(conn, r.id)).ok().flatten();
             Ok((StatusCode::CREATED, format!("Offered /{}. {START_NEXT}", line.name), r))
         }
-        Ok(routine::Added::Full) => Err(Box::new(said(StatusCode::CONFLICT, format!("this desk keeps {} routines: one of them can take this as a time of its own (`; sun 20:00 news`), or the user removes one", routine::PER_DESK)))),
+        Ok(routine::Added::Full) => Err(Box::new(said(StatusCode::CONFLICT, format!("this desk keeps {} routines: one of them can take this as a time of its own (`; every sun 20:00 news`), or the user removes one", routine::PER_DESK)))),
         Ok(routine::Added::NoSuchDesk) => Err(Box::new(StatusCode::NOT_FOUND.into_response())),
         Err(e) => Err(Box::new(err(e))),
     }
@@ -216,18 +199,17 @@ fn offer_again(
     app: &App,
     r: &Routine,
     pane: &str,
-    waits: &[String],
-    t: &routine::Triggers,
+    gate: &str,
     c: &routine::Change,
     by: &str,
 ) -> Done {
     let done = app.store.clocked(|conn, now| {
         conn.execute(
-            "UPDATE routines SET waits = ?2, suggested_by = CASE WHEN suggested_by = '' THEN suggested_by ELSE ?3 END,
-               suggested_pane = CASE WHEN suggested_by = '' THEN suggested_pane ELSE ?4 END,
-               gate = ?5
+            "UPDATE routines SET suggested_by = CASE WHEN suggested_by = '' THEN suggested_by ELSE ?2 END,
+               suggested_pane = CASE WHEN suggested_by = '' THEN suggested_pane ELSE ?3 END,
+               gate = ?4
              WHERE id = ?1",
-            rusqlite::params![r.id, waits.join("\n"), crate::thread::line(by, 60), pane, t.gate],
+            rusqlite::params![r.id, crate::thread::line(by, 60), pane, gate],
         )?;
         routine::change(conn, r.id, c, now)
     });
@@ -255,27 +237,10 @@ fn offer_again(
     }
 }
 
-/// A live routine offered again: what it may run waits for Allow, the rest
-/// is written now and said in News, with Undo.
-async fn update_live(
-    app: &App,
-    r: &Routine,
-    root: &FsPath,
-    waits: &[String],
-    t: &routine::Triggers,
-    c: &routine::Change,
-    by: &str,
-) -> Done {
-    let mut pending = routine::Pending {
-        by: by.to_string(),
-        ..Default::default()
-    };
-    if waits != r.waits.as_slice() {
-        pending.waits = Some(waits.to_vec());
-    }
-    if !same_script(&r.gate, &t.gate) {
-        pending.gate = Some(t.gate.clone());
-    }
+/// A live routine offered again: its line and its times are written now and
+/// said in News, with Undo. What it may run is its files' to say (2.5): if
+/// they changed, it runs on from its allowed copy and one card asks.
+async fn update_live(app: &App, r: &Routine, root: &FsPath, c: &routine::Change, by: &str) -> Done {
     let (root2, rr) = (root.to_path_buf(), r.clone());
     let file = tokio::task::spawn_blocking(move || routine::file_state(&root2, &rr))
         .await
@@ -288,8 +253,6 @@ async fn update_live(
     let undo = json!({
         "routine": r.id,
         "name": r.name,
-        "model": r.model,
-        "effort": r.effort,
         "times": was_times.iter().map(|t| json!({ "every": t.every, "words": t.words, "gated": t.gated })).collect::<Vec<_>>(),
     })
     .to_string();
@@ -297,7 +260,6 @@ async fn update_live(
         if !routine::change(conn, r.id, c, now)? {
             return Ok(false);
         }
-        routine::set_pending(conn, r.id, &pending)?;
         if !said_change.is_empty() {
             let text = format!("{} changed {}: {said_change}", by, r.name);
             crate::news::add(
@@ -332,9 +294,8 @@ async fn update_live(
             " Live now: {said_change}. The user sees it in News, with Undo."
         ));
     }
-    let may = !pending.is_empty() || matches!(file, "changed");
-    if may {
-        told.push_str(" What it may run changed (its scripts, frontmatter, waits or gate): it keeps running as it was allowed, and the user sees one row in Waiting to Allow the change. Stop here: their press comes to you as your next message.");
+    if matches!(file, "changed") {
+        told.push_str(" What it may run changed (its scripts or its file's head): it keeps running as it was allowed, from snyvi's copy, and the user sees one card to Allow the new version or keep the old one. Stop here: their press comes to you as your next message.");
     } else if said_change.is_empty() && file != "reworded" {
         told.push_str(" Nothing in it changed.");
     }
@@ -351,25 +312,24 @@ async fn update_live(
     Ok((StatusCode::OK, told, r))
 }
 
-/// News's Undo for an agent's change to a routine (1.66): its line, model,
-/// effort and times put back as they were.
+/// News's Undo for an agent's change to a routine (1.66): its line and its
+/// times put back as they were. A once that has passed since is not one of
+/// them any more.
 pub(crate) fn undo_change(app: &App, undo: &serde_json::Value) -> anyhow::Result<bool> {
     let id = undo["routine"].as_i64().unwrap_or(0);
     let s = |k: &str| undo[k].as_str().unwrap_or_default().to_string();
+    let now = crate::store::now();
     let lines: Vec<times::Line> = undo["times"]
         .as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|t| {
-                    let e = crate::due::every::every(t["every"].as_str()?)?;
-                    Some(times::Line {
-                        times: crate::due::every::Times {
-                            cadence: e.cadence,
-                            at: vec![e.at],
-                        },
-                        words: t["words"].as_str().unwrap_or_default().to_string(),
-                        gated: t["gated"].as_bool().unwrap_or(true),
-                    })
+                    times::line_of(
+                        t["every"].as_str()?,
+                        t["words"].as_str().unwrap_or_default(),
+                        t["gated"].as_bool().unwrap_or(true),
+                        now,
+                    )
                 })
                 .collect()
         })
@@ -377,27 +337,14 @@ pub(crate) fn undo_change(app: &App, undo: &serde_json::Value) -> anyhow::Result
     let c = routine::Change {
         name: s("name"),
         lines,
-        model: s("model"),
-        effort: s("effort"),
         ..Default::default()
     };
     app.store
         .clocked(|conn, now| routine::change(conn, id, &c, now))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::same_script;
-
-    #[test]
-    fn a_script_named_the_same_is_the_same_script() {
-        assert!(same_script(
-            "sh .claude/routines/omd-brief/gate.sh",
-            "gate.sh"
-        ));
-        assert!(same_script("gate.sh", "gate.sh"));
-        assert!(!same_script("", "gate.sh"));
-        assert!(!same_script("gate.sh", ""));
-        assert!(same_script("", ""));
-    }
+/// News's Undo for a routine that ended (2.5): it runs again.
+pub(crate) fn undo_ended(app: &App, id: i64) -> anyhow::Result<bool> {
+    app.store
+        .clocked(|conn, now| routine::act(conn, id, routine::Act::Again, now))
 }

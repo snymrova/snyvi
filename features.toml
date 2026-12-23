@@ -25,6 +25,32 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "routine25"
+since = "2.5.0"
+title = "Routines: one line for when, four words for what came of it"
+line = "A routine's sheet is three things now: a switch, its When in one line (every day 9; every mon 9:30; every hour 8-20), and Run now. What it runs with is read from its file and shown. Each run says what came of it in one word: did, nothing to do, needs you, or failed, with the line it left. One routine runs at a time on a desk, a desk keeps eight, and a time the limit refused runs once when your window opens."
+show = "desk [data-sec=routines]"
+
+[[feature]]
+id = "once"
+since = "2.5.0"
+title = "A routine that runs once, and one that ends"
+line = "Say a time with no every (tomorrow 9, fri 18:00) and the routine runs that once, then ends. A routine whose job is over can say so too, and it leaves the rail for Ended, under the list, where Again brings it back. Nothing is deleted, and News has the Undo."
+
+[[feature]]
+id = "copy"
+since = "2.5.0"
+title = "A routine runs on while its file changes"
+line = "When you start a routine, snyvi keeps a copy of what you allowed. If its file or a script changes later, it keeps running from that copy and asks you once: Allow the new version, or Keep the old one. It no longer stops and waits."
+
+[[feature]]
+id = "orgclock"
+since = "2.5.0"
+title = "An organization's routines start themselves"
+line = "A routine of your organization used to wait for an agent to notice it was due. Now snyvi starts it at its time, in a panel of its desk, and it is a row on that desk's rail beside your own."
+small = "yes"
+
+[[feature]]
 id = "kinds"
 since = "2.4.0"
 title = "Keep what your business keeps: Records"

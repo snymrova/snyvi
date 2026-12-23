@@ -245,16 +245,22 @@ with your own tool, send nothing, and `org_send` test with `service`,
 `ok` and `why`: what you tried and what the service answered, with the
 one thing to do next when it failed.
 
-## Routines: run what is due, and only that
+## Routines: snyvi starts what is due
 
-A routine is the user's job with a time. The brief names the ones that
-are DUE NOW.
+A routine is the user's job with a time. At its time snyvi starts a
+session for it in a panel of its desk, and that session's first words say
+which routine it is for. You start none yourself, and no brief hands one
+out.
 
-1. `org_routine` with `act` start hands you the steps of the first one
-   due. They are the user's words: do them as written. How far you may go
-   is the access table's, never the page's.
+In a panel snyvi started for a routine:
+
+1. `org_routine` with `act` start hands you its steps. They are the
+   user's words: do them as written. How far you may go is the access
+   table's, never the page's.
 2. `org_routine` done with one `line` saying what came of it (`ok` false
-   when it could not finish). The user reads that line on Today.
+   when it could not finish). The user reads that line on Today. Make it
+   the last line of your last message too, `nothing: <why>` when there was
+   nothing to do.
 3. Run none that is not due. "Run now" is the user's press.
 
 You may pause a routine with why (`act` pause) when it keeps failing. You
@@ -269,8 +275,8 @@ run everything you change waits for the user, whatever the table says:
 propose each change whole.
 
 A routine with fact `Script` (a file's full path) is run by snyvi with no
-agent, only once the user has allowed that file as it is. It is never
-DUE NOW for you.
+agent, only once the user has allowed that file as it is. No session is
+started for it.
 
 ## Numbers: figures, dashboards, and a watch that crossed
 

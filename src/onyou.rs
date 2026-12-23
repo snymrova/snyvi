@@ -286,9 +286,9 @@ pub fn shelf_of(kind: &str) -> &'static str {
     }
 }
 
-/// 1.66: a routine an agent made, waiting for Start; one an agent changed in
-/// what it may run, waiting for Allow; and one that cannot run. Each is an
-/// agent stuck on the reader, and each is one press.
+/// 1.66: a routine an agent made, waiting for Start, and one that cannot
+/// run. 2.5: one whose file has a new version, running on as allowed from
+/// its copy: Allow it, or keep the old one. Each is one press.
 fn routine_waiting(
     conn: &Connection,
     desks: &HashMap<i64, String>,
@@ -298,9 +298,9 @@ fn routine_waiting(
     let all: Vec<i64> = conn
         .prepare_cached(
             "SELECT r.id FROM routines r JOIN desks d ON d.id = r.desk_id
-             WHERE r.removed_at = 0 AND d.closed_at = 0
+             WHERE r.removed_at = 0 AND r.ended_at = 0 AND d.closed_at = 0
                AND ((r.suggested_by != '' AND r.started_at = 0)
-                    OR (r.started_at != 0 AND (r.pending != '' OR r.stuck != '')))
+                    OR (r.started_at != 0 AND r.stuck != ''))
              ORDER BY r.id",
         )?
         .query_map([], |r| r.get(0))?
@@ -309,17 +309,13 @@ fn routine_waiting(
         let Some(r) = crate::routine::get(conn, id)? else {
             continue;
         };
-        // A stored change the routine reads as none (`routine::live_pending`)
-        // passes the query but has nothing to allow.
-        if r.started_at != 0 && r.stuck.is_empty() && r.pending.is_empty() {
-            continue;
-        }
         rows.push(routine_row(conn, &r, name(r.desk_id))?);
     }
     Ok(())
 }
 
-/// One routine's Waiting row: Start, Allow, or why it cannot run.
+/// One routine's Waiting row: Start, a new version to allow or pass over
+/// while it runs on (`routine_new`), or why it cannot run.
 fn routine_row(conn: &Connection, r: &crate::routine::Routine, desk_name: String) -> Result<Row> {
     let times = crate::routine::times::times_of(conn, r.id)?;
     let when: Vec<String> = crate::routine::times::lines(&times)
@@ -338,37 +334,32 @@ fn routine_row(conn: &Connection, r: &crate::routine::Routine, desk_name: String
         .map(|w| format!("waits for you: {w}"))
         .collect();
     if !r.gate.is_empty() {
-        may.push(format!("gate: {}", r.gate));
+        may.push(format!("check: {}", r.gate));
     }
     let (kind, text, at) = if r.started_at == 0 {
         ("routine_start", format!("Start {}?", r.name), r.created_at)
-    } else if !r.stuck.is_empty() {
+    } else if r.copy.is_empty() || !crate::routine::copy::SESSIONS {
         (
             "routine_stuck",
             format!("{} can't run: {}", r.name, r.stuck),
             r.stuck_at,
         )
-    } else {
-        let p: crate::routine::Pending = serde_json::from_str(&r.pending).unwrap_or_default();
-        let mut what: Vec<String> = Vec::new();
-        if let Some(w) = &p.waits {
-            what.push(format!(
-                "waits for you: {}",
-                if w.is_empty() {
-                    "nothing".into()
-                } else {
-                    w.join(", ")
-                }
-            ));
-        }
-        if let Some(v) = &p.gate {
-            what.push(format!("gate: {}", if v.is_empty() { "none" } else { v }));
-        }
-        may = what;
+    } else if r.stuck.starts_with("changed") {
+        may.clear();
         (
-            "routine_allow",
-            format!("{} wants to run more. Allow it?", r.name),
-            r.allowed_at.max(r.created_at),
+            "routine_new",
+            format!(
+                "{} has a new version. It runs on as you allowed it.",
+                r.name
+            ),
+            r.stuck_at,
+        )
+    } else {
+        may.clear();
+        (
+            "routine_new",
+            format!("{}: {}. It runs on as you allowed it.", r.name, r.stuck),
+            r.stuck_at,
         )
     };
     Ok(Row {
@@ -707,7 +698,7 @@ pub fn clauses(oy: &OnYou, _now: i64) -> String {
             "plan" => format!("a plan to approve on {}", r.desk_name),
             "prompt" => format!("a prompt open in {} on {}", r.panel, r.desk_name),
             "routine_start" => format!("start {} on {}", r.routine, r.desk_name),
-            "routine_allow" => format!("allow {}'s change on {}", r.routine, r.desk_name),
+            "routine_new" => format!("{} has a new version on {}", r.routine, r.desk_name),
             "routine_stuck" => format!("{} can't run, on {}", r.routine, r.desk_name),
             _ => format!("{} on {}", crate::thread::line(&r.text, 60), r.desk_name),
         };

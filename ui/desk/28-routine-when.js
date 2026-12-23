@@ -1,49 +1,26 @@
 /* ui/desk/28-routine-when.js: a part of desk.js, one module. build.rs joins ui/desk/*.js in name
  * order (src/strip.rs `source`); SNYVI_UI_DIR serves the same join. */
-// ---------- a routine's when: times, Only if, Runs with ----------
+// ---------- a routine's when: one line ----------
 
-/* What wakes a routine and what it runs with (1.63, plan d621276291 step
- * 4), the three parts of its sheet between What it does and Ask me before:
+/* When a routine runs, in one line (2.5, plan 607bac8090 part 7):
  *
- * - **When**: its times, up to six hours over its lines. A line is a
- *   cadence and its hours (`every day 09:30 13:00`), the words that hour
- *   adds to the prompt (`case`), and its Only if tick (C1): on by default
- *   for a time with no words, off for one with words, so a quiet Monday
- *   still runs its case. Each line says when it first runs, read by the
- *   daemon (`GET …/routines/read`), never by a grammar of the window's own.
- * - **Only if**: a command asked before a ticked time's run (C2: the clock
- *   only). Exit 0 runs, 1 is a quiet run with no panel, else a failed gate.
- * - **Runs with**: the model, its effort, and the context: everything, or
- *   without the reader's global notes (S2).
+ *   every day 9 13:00; every mon 9:30 case; every hour 8-20; tomorrow 9
  *
- * Only if folds to one line while empty, so a routine of one hour reads as
- * it did. (1.63-1.78 had a fourth, Wakes on: a watch command whose lines
- * woke it. It went in 1.79.) What the sheet says is kept across its own redraws
- * (`rtOpen.form`), so a time added never loses one typed. */
+ * Lines are split by `;`. One that starts with `every` (or `daily`,
+ * `weekdays`, `hourly`) comes back; any other is once, and a routine whose
+ * only time was once ends after it ran. Words after the hours are added to
+ * the prompt at that hour, and `always` at a line's end skips its check.
+ * The daemon reads it as it is typed (`GET …/routines/read?when=`) and says
+ * each line back with when it next runs: the window has no grammar of its
+ * own.
+ *
+ * 1.63-2.4 asked this as up to six rows of three fields and a tick each,
+ * then Only if, then Runs with: three parts and nine controls. What a
+ * routine runs with is its file's to say now, and the sheet shows it
+ * (21-routine-sheet.js). */
 
-/** The model and effort lists' words. */
-const rtPickName = v => v ? v[0].toUpperCase() + v.slice(1) : "Default";
-
-/** The When's lines as the sheet shows them: what it says now, or the
- *  daemon's read of them. */
-function rtTimesOf(j) {
-  if (rtOpen.form) return rtOpen.form.times;
-  return (j.times || []).map(t => ({ every: t.every, words: t.words, gated: t.gated, next: t.next }));
-}
-
-/** A field's value as the sheet says it now, or the routine's. */
-const rtNow = (r, k) => rtOpen.form ? rtOpen.form[k] : r[k];
-
-/** One line of the When. */
-function rtTimeRow(t, i, draft, e) {
-  const next = t.next ? `${draft ? "first run" : "next"} ${rtNextAt(t.next)}` : "";
-  return `<li class="rt-time" data-i="${i}">` +
-    `<input name="t-every" value="${e(t.every)}" placeholder="every weekday 9" spellcheck="false" autocomplete="off" aria-label="When it runs, line ${i + 1}">` +
-    `<input name="t-words" value="${e(t.words || "")}" placeholder="words it adds" spellcheck="false" autocomplete="off" maxlength="60" aria-label="Words this time adds to the prompt" data-tip="Words it adds" data-tip-sub="said after the command at this hour: case, news">` +
-    `<label class="rt-only" data-tip="Only if" data-tip-sub="its Only if command is asked first at this hour"><input type="checkbox" name="t-gated"${t.gated ? " checked" : ""}${t.touched ? ` data-touched="1"` : ""}>Only if</label>` +
-    `<button type="button" class="rt-tx" data-rt="t-x" data-i="${i}" aria-label="Take this time out" data-tip="Take this time out">✕</button>` +
-    `<span class="rt-fine rt-tnext" aria-live="polite">${e(next)}</span></li>`;
-}
+/** The forms the field offers, each one press away. */
+const RT_WHENS = ["every day 9", "every weekday 9", "every mon 9:30", "every hour 8-20", "tomorrow 9"];
 
 /** When it runs next, short: `tomorrow 9:00`, `Wed 9:00`. */
 function rtNextAt(at) {
@@ -54,123 +31,71 @@ function rtNextAt(at) {
   return `${day} ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 }
 
-/** The three parts, between What it does and Ask me before. */
+/** The When as the sheet says it now, or the daemon's read of it. */
+const rtWhenNow = j => rtOpen.form ? rtOpen.form.when : j.when || "";
+
+/** The part: the line, what the daemon makes of it, and the forms. Its read
+ *  keeps two lines of room, so what it says never moves the parts under it. */
 function rtWhenPart(j, e) {
-  const r = j.routine, draft = r.state === "draft" || r.state === "offer";
-  const times = rtTimesOf(j), gate = rtNow(r, "gate") || "";
-  const open = rtOpen.parts || (rtOpen.parts = new Set());
-  const when = `<div class="rt-part rt-whenp${gate.trim() ? "" : " nogate"}"><h4>When</h4>` +
-    (times.length ? `<ul class="rt-times">${times.map((t, i) => rtTimeRow(t, i, draft, e)).join("")}</ul>` : `<p class="rt-fine">no hour yet: pick one to Start it</p>`) +
-    `<p class="rt-fine rt-whens">${RT_WHENS.map(w => `<button type="button" class="rt-when-b" data-rt="when" data-w="${w}">${w}</button>`).join("")}` +
-    (times.length < 6 ? `<button type="button" class="rt-when-b" data-rt="t-add">+ a time</button>` : `<span>six times at most</span>`) + `</p></div>`;
-  const fold = (k, h, said) => `<div class="rt-part"><h4>${h}</h4><button type="button" class="rt-limline" data-rt="open" data-k="${k}">${said}</button></div>`;
-  const scripts = j.scripts && j.scripts.folder
-    ? `<p class="rt-fine" data-tip="${e(j.scripts.folder)}" data-tip-sub="first on PATH for Only if; a change in it asks you to allow it again">its scripts: ${e(j.scripts.folder)}${j.scripts.files && j.scripts.files.length ? ` · ${e(j.scripts.files.slice(0, 4).join(" "))}${j.scripts.files.length > 4 ? ` +${j.scripts.files.length - 4}` : ""}` : " · none yet"}</p>` : "";
-  const onlyIf = !gate.trim() && !open.has("gate") ? fold("gate", "Only if", "always · add a check that can say a day is quiet")
-    : `<div class="rt-part"><h4>Only if</h4><input name="gate" value="${e(gate)}" placeholder="a command: exit 0 runs, exit 1 is a quiet day" spellcheck="false" autocomplete="off" aria-label="Only if: a command asked first">` +
-      `<p class="rt-fine">asked before each time ticked Only if · exit 0 runs, 1 is a quiet run with no panel, anything else is a failed gate · in the desk's folder, with only the keys it names</p></div>`;
-  const sel = (n, list, now, label) => `<label>${label} <select name="${n}">${list.map(v => `<option value="${e(v)}"${v === now ? " selected" : ""}>${e(rtPickName(v))}</option>`).join("")}</select></label>`;
-  const slim = rtNow(r, "slim");
-  const runsWith = `<div class="rt-part"><h4>Runs with</h4><p class="rt-with">` +
-    sel("model", j.models || [""], rtNow(r, "model") || "", "Model") + sel("effort", j.efforts || [""], rtNow(r, "effort") || "", "Effort") +
-    `<label data-tip="Context" data-tip-sub="without your global notes, a run starts with about half the context: your ~/.claude/CLAUDE.md is left out, your commands and skills stay">Context <select name="slim"><option value=""${slim ? "" : " selected"}>everything</option><option value="1"${slim ? " selected" : ""}>without my global notes</option></select></label></p></div>`;
-  return when + onlyIf + scripts + runsWith;
+  const r = j.routine;
+  if (r.org_id) {
+    return `<div class="rt-part"><h4>When</h4><p>${e(r.every || "by hand")}</p>` +
+      `<p class="rt-fine">${r.due_at ? `next ${e(rtNextAt(r.next_at || r.due_at))} · ` : ""}its when is on its page, under the organization's Routines</p></div>`;
+  }
+  return `<div class="rt-part rt-whenp"><h4>When</h4>` +
+    `<input name="when" value="${e(rtWhenNow(j))}" placeholder="every day 9 · every mon 9:30 · tomorrow 9" spellcheck="false" autocomplete="off" aria-label="When it runs, in one line" aria-describedby="rt-when-said">` +
+    `<p class="rt-fine rt-when-said" id="rt-when-said" aria-live="polite">${e(rtWhenSaid(j.times || [], r))}</p>` +
+    `<p class="rt-fine rt-whens">${RT_WHENS.map(w => `<button type="button" class="rt-when-b" data-rt="when" data-w="${w}" data-tip="${w}" data-tip-sub="${/^every|^hourly/.test(w) ? "it comes back" : "once: it ends after it ran"} · click to add it">${w}</button>`).join("")}</p></div>`;
 }
 
-/** What the three parts say now, as Save sends them. */
-function rtWhenBody(el, r) {
-  const v = n => el.querySelector(`[name=${n}]`);
-  const times = [...el.querySelectorAll(".rt-time")].map(li => ({
-    every: li.querySelector("[name=t-every]").value.trim(),
-    words: li.querySelector("[name=t-words]").value.trim(),
-    gated: li.querySelector("[name=t-gated]").checked,
-    touched: !!li.querySelector("[name=t-gated]").dataset.touched,
-    next: 0,
-  }));
-  return {
-    times,
-    gate: v("gate") ? v("gate").value.trim() : r.gate || "",
-    model: v("model")?.value ?? r.model ?? "",
-    effort: v("effort")?.value ?? r.effort ?? "",
-    slim: v("slim") ? v("slim").value === "1" : !!r.slim,
-  };
+/** What the daemon made of the line: each of its times and when it is next. */
+function rtWhenSaid(lines, r) {
+  if (!lines.length) return r.state === "draft" || r.state === "offer" ? "no time yet: say one to Start it" : "no time: it runs only on Run now";
+  const first = r.state === "draft" || r.state === "offer" ? "first" : "next";
+  // A once says its date a single time.
+  return lines.map(l => {
+    const once = !/^every/.test(l.every), words = l.words ? ` “${l.words}”` : "";
+    if (once && l.next) return `once, ${rtNextAt(l.next)}${words}`;
+    return `${l.every}${words}${l.next ? ` · ${first} ${rtNextAt(l.next)}` : " · passed"}`;
+  }).join("  ·  ");
 }
 
-/** The body Save sends: a line with no cadence is not sent. */
-const rtWhenSend = b => ({ ...b, times: b.times.filter(t => t.every).map(t => ({ every: t.every, words: t.words, gated: t.gated })) });
+/** Whether the sheet says a time (C3): Start waits for one. */
+const rtHasWhen = el => !!(el.querySelector("[name=when]")?.value || "").trim();
 
-/** Whether it may Start as the sheet says it (C3): a time. */
-const rtHasWhen = b => b.times.some(t => t.every);
-
-/** Each line's next, read by the daemon 200 ms after its last key. */
+/** The line read by the daemon, 200 ms after its last key. */
 let rtWhenT = 0, rtWhenN = 0;
-function rtWhenRead(el, only) {
-  const d = current();
-  if (!d || !rtOpen || !rtOpen.j) return;
+function rtWhenRead(el) {
+  const d = current(), inp = el.querySelector("[name=when]"), out = el.querySelector(".rt-when-said");
+  if (!d || !rtOpen || !rtOpen.j || !inp || !out) return;
   clearTimeout(rtWhenT);
-  const n = ++rtWhenN, draft = ["draft", "offer"].includes(rtOpen.j.routine.state);
+  const n = ++rtWhenN, r = rtOpen.j.routine;
   rtWhenT = setTimeout(() => {
-    for (const li of el.querySelectorAll(".rt-time")) {
-      if (only && li !== only) continue;
-      const every = li.querySelector("[name=t-every]").value.trim(), out = li.querySelector(".rt-tnext");
-      if (!every) { out.textContent = ""; out.classList.remove("rt-warn"); continue; }
-      ctx.api(`/api/desks/${d.id}/routines/read?text=${encodeURIComponent(`when · ${every}`)}`).then(j => {
-        if (n !== rtWhenN || !out.isConnected) return;
-        const ok = !!(j.every && j.next);
-        out.textContent = ok ? `${j.every} · ${draft ? "first run" : "next"} ${rtNextAt(j.next)}` : "not a when snyvi reads: every day 9 · every weekday 9 · every mon 9:00 · every day 09:30 13:00";
-        out.classList.toggle("rt-warn", !ok);
-      }).catch(() => {});
-    }
+    ctx.api(`/api/desks/${d.id}/routines/read?when=${encodeURIComponent(inp.value)}`).then(j => {
+      if (n !== rtWhenN || !out.isConnected) return;
+      // The forms an error lists are the buttons under it: here it is what
+      // is wrong, in a line, so nothing below moves.
+      out.textContent = j.error ? j.error.split(": write it like")[0].replace(/`/g, "") : rtWhenSaid(j.lines || [], r);
+      out.classList.toggle("rt-warn", !!j.error);
+    }).catch(() => {});
   }, 200);
 }
 
-/** The parts' clicks; true when one was theirs. `again` redraws the sheet
- *  with what it says kept. */
-function rtWhenClick(w, b, el, again) {
-  const r = rtOpen.j.routine;
-  const keep = () => { rtOpen.form = { ...rtSheetBody(el, r), ...rtWhenBody(el, r) }; };
-  if (w === "open") { keep(); rtOpen.parts.add(b.dataset.k); again(); el.querySelector(`[name=${b.dataset.k}]`)?.focus(); return true; }
-  if (w === "t-add" || w === "when") {
-    keep();
-    const ts = rtOpen.form.times, blank = ts.find(t => !t.every);
-    if (w === "when" && blank) blank.every = b.dataset.w;
-    else if (ts.length < 6) ts.push({ every: w === "when" ? b.dataset.w : "", words: "", gated: true, next: 0 });
-    again();
-    const rows = el.querySelectorAll(".rt-time"), li = rows[rows.length - 1];
-    li?.querySelector(w === "when" ? "[name=t-words]" : "[name=t-every]")?.focus();
-    rtWhenRead(el);
-    return true;
-  }
-  if (w === "t-x") { keep(); rtOpen.form.times.splice(+b.dataset.i, 1); again(); return true; }
-  return false;
-}
-
-/** What typing in the parts does: a time's words untick its Only if until
- *  the reader ticks it themselves (C1), a gate shows the ticks, a cadence
- *  is read again. */
-function rtWhenInput(ev, el) {
-  const t = ev.target, li = t.closest(".rt-time");
-  if (t.name === "t-gated") t.dataset.touched = "1";
-  if (t.name === "t-words" && li) {
-    const g = li.querySelector("[name=t-gated]");
-    if (!g.dataset.touched) g.checked = !t.value.trim();
-  }
-  if (t.name === "gate") el.querySelector(".rt-whenp")?.classList.toggle("nogate", !t.value.trim());
-  if (t.name === "t-every" && li) rtWhenRead(el, li);
+/** A form pressed: added to the line, after a `;` when it has one already. */
+function rtWhenClick(w, b, el) {
+  if (w !== "when") return false;
+  const inp = el.querySelector("[name=when]");
+  if (!inp) return true;
+  const was = inp.value.trim().replace(/;$/, "");
+  inp.value = was ? `${was}; ${b.dataset.w}` : b.dataset.w;
+  inp.focus();
+  inp.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
 }
 
 const RT_WHEN_CSS = `
-.rt-times { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.rt-time { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto auto; gap: 2px 6px; align-items: center; }
-.rt-time .rt-tnext { grid-column: 1 / -1; margin: 0; min-height: 14px; }
-.rt-part .rt-time input[type=text], .rt-time input:not([type]), .rt-part input[name=gate] {
-  width: 100%; box-sizing: border-box; font: inherit; font-family: var(--pn-font, monospace); font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--rule); border-radius: var(--r-xs); padding: 3px 6px; }
-.rt-time input[name=t-words] { font-family: inherit; }
-.rt-only { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--fg-2); cursor: pointer; white-space: nowrap; }
-.rt-whenp.nogate .rt-only { visibility: hidden; }
-.rt-tx { background: none; border: 0; color: var(--fg-3); cursor: pointer; font: inherit; font-size: 11px; padding: 0 2px; }
-.rt-tx:hover { color: var(--fg); }
-.rt-with { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--fg-2); }
-.rt-with select { font: inherit; font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--rule); border-radius: var(--r-xs); padding: 1px 4px; }
+.rt-part input[name=when] { width: 100%; box-sizing: border-box; font: inherit; font-family: var(--pn-font, monospace); font-size: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--rule); border-radius: var(--r-xs); padding: 4px 6px; }
+.rt-part input[name=when]::placeholder { font-family: var(--sans); }
+.rt-part .rt-when-said { min-height: 28px; margin-top: 5px; }
 .rt-warn { color: var(--warn); }
 `;

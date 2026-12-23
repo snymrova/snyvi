@@ -8,12 +8,15 @@
 //! `on` or `paused`. An agent may propose one or a change to one, and may
 //! pause one; only the reader switches one on, and a proposal never does.
 //!
-//! snyvi starts no agent. When a routine is due, the brief of every panel
-//! on the desk says so, and the first agent to ask (`Act::Start`) is handed
-//! the steps and holds the run until it reports (`Act::Done`). A time that
-//! passed while no agent was there runs once, late, and says it was late:
-//! nothing queues. While agents are paused nothing starts, and what is due
-//! is shown as held.
+//! 2.5: when a routine is due, snyvi starts a session for it on its desk,
+//! on the one clock every routine runs on (`crate::routine::org`,
+//! `server::routine_run`): the row that mirrors the record rings, the run
+//! is written (`begin`), and the session's `Act::Start` is handed the
+//! steps and holds the run until it reports (`Act::Done`). Until 2.5 the
+//! brief of every panel said DUE NOW and the first agent to ask took it. A
+//! time that could not start runs once, late, and says it was late: nothing
+//! queues. While agents are paused nothing starts, and what is due is shown
+//! as held.
 //!
 //! `When` is one of: `every 30 min`, `daily 08:00`, `weekdays 08:00`,
 //! `weekly fri 07:00`, `monthly 1 08:00`, `on message` (a message is here
@@ -571,6 +574,13 @@ fn start(
     from: &Agent<'_>,
     now: i64,
 ) -> Result<String> {
+    // 2.5: the run snyvi started this panel for is handed its steps.
+    if let Some((going, late)) = going_here(conn, desk, from.pane, now)? {
+        if key.is_empty() || key == going {
+            let w = routine(conn, root, desk, &going)?;
+            return handed(conn, desk, &w, late, 0, from.pane, now);
+        }
+    }
     let waiting = due_here(conn, desk, from.desk, now)?;
     let Some((r, since)) = waiting
         .iter()
@@ -614,13 +624,103 @@ fn start(
     )?;
     arm(conn, desk, &r.key, next(timed, now), 0)?;
     let late = !asked && !matches!(timed, When::Message) && now - since > LATE_SECS;
+    handed(conn, desk, &w, late, waiting.len() - 1, from.pane, now)
+}
+
+/// The run of a routine snyvi started the panel `pane` for (`begin`), and
+/// whether it started late: `(key, late)`.
+fn going_here(
+    conn: &Connection,
+    desk: i64,
+    pane: &str,
+    now: i64,
+) -> Result<Option<(String, bool)>> {
+    if pane.is_empty() {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT key, due_at, started_at FROM org_runs
+             WHERE org_id = ?1 AND pane = ?2 AND by = ?4 AND ended_at = 0 AND started_at > ?3
+             ORDER BY id DESC LIMIT 1",
+            params![desk, pane, now - RUN_SECS, BY_SNYVI],
+            |r| {
+                let (due, started): (i64, i64) = (r.get(1)?, r.get(2)?);
+                Ok((r.get(0)?, due > 0 && started - due > LATE_SECS))
+            },
+        )
+        .optional()?)
+}
+
+/// Who began a run the one clock started.
+const BY_SNYVI: &str = "snyvi";
+
+/// 2.5: the one clock started a session for a routine that is due, in the
+/// panel `pane` (`server::routine_run`): the run is written and its next
+/// time armed, as an agent's own start did, so `org_routine start` from
+/// that panel is handed the steps and `done` is its report. `false` when
+/// the routine is not there or not on.
+pub fn begin(conn: &Connection, desk: i64, key: &str, pane: &str, now: i64) -> Result<bool> {
+    let all = list(conn, desk)?;
+    let Some(r) = all
+        .iter()
+        .find(|r| r.kind == "routine" && r.key == key && r.state == ON)
+    else {
+        return Ok(false);
+    };
+    let since = due_since(conn, desk, r, &all, now)?;
+    let asked = armed(conn, desk, key)?.1 > 0;
+    conn.execute(
+        "UPDATE org_runs SET ended_at = ?3, state = 'no report' WHERE org_id = ?1 AND key = ?2 AND ended_at = 0",
+        params![desk, key, now],
+    )?;
+    conn.execute(
+        "INSERT INTO org_runs(org_id, key, due_at, started_at, by, pane) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![desk, key, if asked { 0 } else { since }, now, BY_SNYVI, pane],
+    )?;
+    let timed = when(fact(&r.facts, "When")).unwrap_or(When::ByHand);
+    arm(conn, desk, key, next(timed, now), 0)?;
+    Ok(true)
+}
+
+/// 2.5: every routine of an organization as the one clock needs it
+/// (`crate::routine::org`): the record, and since when it is due or when
+/// it is next; 0 for one that is off, by hand, or going now.
+pub fn standing(conn: &Connection, desk: i64, now: i64) -> Result<Vec<(Record, i64)>> {
+    let all = list(conn, desk)?;
+    let mut out = Vec::new();
+    for r in all.iter().filter(|r| r.kind == "routine") {
+        let mut at = match due_since(conn, desk, r, &all, now)? {
+            0 if r.state == ON => armed(conn, desk, &r.key)?.0,
+            since => since,
+        };
+        if at > 0 && at <= now && running(conn, desk, &r.key, now)?.is_some() {
+            at = 0;
+        }
+        out.push((r.clone(), at));
+    }
+    Ok(out)
+}
+
+/// What an agent is told as a run of a routine begins: its steps, how far
+/// it may go, and how to report.
+fn handed(
+    conn: &Connection,
+    desk: i64,
+    w: &Whole,
+    late: bool,
+    more: usize,
+    pane: &str,
+    now: i64,
+) -> Result<String> {
+    let r = &w.record;
     let far = fact(&r.facts, "How far");
     // 2.4: what the marks on its steps mean, and that a first run only proposes.
     let mut rules = String::new();
     if marked(&w.body) {
         rules.push_str(" A step ending (lookup) is read from the records: with no record, org_gap, never a guess. (rule) is the user's own line: apply it exactly. (your yes) is proposed and never done, whatever your level.");
     }
-    if first_run(conn, desk, from.pane, now)? {
+    if first_run(conn, desk, pane, now)? {
         rules.push_str(" This routine has never finished a run: everything you change this time waits for the user's yes, so propose each change whole with org_propose.");
     }
     Ok(format!(
@@ -628,7 +728,7 @@ fn start(
         r.title,
         r.key,
         if late {
-            ", late: its time passed while no agent was here. Say so in your line"
+            ", late: its time passed before it could start. Say so in your line"
         } else {
             ""
         },
@@ -638,7 +738,7 @@ fn start(
             format!("; the user wrote: {far}")
         },
         w.body.trim(),
-        match waiting.len() - 1 {
+        match more {
             0 => "Nothing else is due.".to_string(),
             n => format!("{n} more due after this: org_routine start again."),
         }
@@ -765,7 +865,7 @@ const BRIEF_SKILLS: usize = 4;
 
 /// Routines and skills in a brief: what is due, and one sentence a skill.
 /// `None` when the desk has neither.
-pub fn brief(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Option<String>> {
+pub fn brief(conn: &Connection, desk: i64, _me: &str, _now: i64) -> Result<Option<String>> {
     let all = list(conn, desk)?;
     let mut out = String::new();
     let on = all
@@ -773,21 +873,14 @@ pub fn brief(conn: &Connection, desk: i64, me: &str, now: i64) -> Result<Option<
         .filter(|r| r.kind == "routine" && r.state == ON)
         .count();
     if on > 0 {
-        let waiting = due_here(conn, desk, me, now)?;
+        // 2.5: what is due is snyvi's to start, on the one clock, in a
+        // panel of the routine's desk; a brief no longer hands it out.
         out.push_str("ROUTINES\n");
         if run::paused(conn, desk)? > 0 {
             out.push_str(&format!("{on} on. Agents are paused, so none runs.\n"));
-        } else if waiting.is_empty() {
-            out.push_str(&format!("{on} on, none due now.\n"));
         } else {
-            let names: Vec<String> = waiting
-                .iter()
-                .take(5)
-                .map(|(r, _)| format!("{} ({})", r.title, r.key))
-                .collect();
             out.push_str(&format!(
-                "DUE NOW: {}.\norg_routine start hands you the steps of the first; do them, then org_routine done. Run none that is not due.\n",
-                names.join(" · ")
+                "{on} on. snyvi starts each at its time, in a panel of its desk; you start none. In a panel snyvi started for one, org_routine start hands you its steps.\n"
             ));
         }
     }

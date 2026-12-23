@@ -1249,100 +1249,82 @@ Suggested in the rail's corner, where nothing they do moves the page.
   due and what you did; nothing is typed into a panel. A Claude can
   suggest a line with a date (`suggest` note's `due`) when the line
   has a natural day, a launch step or a follow-up.
-- **A routine comes back.** **Routines** is a section of its own under
+- **A routine runs on its own.** **Routines** is a section of its own under
   Notes, always there: one line when a desk has none, the field, **What
-  should happen, and when?** From 1.67 it is one door: say it in your
-  words ("write the release notes after every merge") and press Enter,
-  and snyvi types that wish, in its own sentence, into a Claude at its
-  prompt on this desk. That agent writes the command, tries it once and
-  offers the routine back; only your Start runs it. With no Claude at its
-  prompt your words make a draft, as before. A slash command or a skill
-  typed with its `/` still makes its draft directly. A started routine's
-  row now leads with its last run: the hour and what the run said in its
-  last line, "looked, nothing to do" for a quiet run, and in amber
-  "stopped at Claude's limit 07:02, nothing was made · runs again 02:00".
-  A click on that line opens its runs. Clicking the field lists the commands and skills
-  Claude Code would run here, over the desk, the project's first and then
-  yours, each with its first line; typing `/` and a few letters narrows it,
-  by name and then by what each says it does; a name in two places is the
-  one Claude Code's docs say wins (yours over the project's, a skill over a
-  command file). Enter, or a pick from the list, makes a **draft** and opens
-  its sheet beside the rail; Tab only completes a name, for words after it.
-  The sheet's head says where it stands (**draft · when?**, **live · next
-  Wed 9:00**, **running 3 min**, **watching · last heard 14:32**), and its
-  parts are:
-  - **What it does**: the file and where it lives, and its scripts' folder.
-  - **When**: its times, up to six hours, each line a cadence and its hours
-    (`every day 09:30 13:00`, `every weekday 9`, `every mon 09:00`, `every
-    1st`, a press away; from 1.67 `every 6 hours` or `every 8 hours from 7`,
-    which is that day's hours 4, 6, 8 or 12 apart), the words that hour adds to the prompt (`case`),
-    and an **Only if** tick. Each line says when it first runs. A draft may
-    have no when yet: **Try once now** works without one.
-  - **Only if**: a command asked before each time ticked Only if (on by
-    default for a time with no words, off for one with words, so a quiet
-    Monday still runs its words). Exit 0 runs it; exit 1 is a **quiet** run,
-    no panel, one grey line; anything else is a failed gate on the row, and
-    three in a row put a card on On you. Only the clock asks it: your
-    answers never do.
-  - **Runs with**: the **Model** (Default, Haiku, Sonnet, Opus, Fable), its
-    **Effort** (low, medium, high), and the **Context**: everything, or
-    **without my global notes**, which leaves out your `~/.claude/CLAUDE.md`
-    and starts a run with about half the context; your commands and skills
-    stay.
-  - **Ask me before**, with what the file suggests (a publish, a send, a
-    deploy, a line that spends a key), each showing the lines it catches.
-  - **Before it runs on its own**: what would stop a run (Claude Code not
-    yet trusted in the folder, a key the file reads that is not on the desk,
-    snyvi not starting at login -- **Start at login** on Linux -- no room in
-    the back), what is fine in one quiet line, and how your answers come
-    back, folded under *For the command's author*.
-  - **Limits**: stops after 25 min, pauses when your five-hour window is
-    80% used.
-  - **History**: each run, what woke it, how it ended, its minutes and how
-    far it moved the five-hour window; a day's quiet runs are one line.
+  should happen, and when?** Say it in your words ("write the release
+  notes after every merge") and press Enter, and snyvi types that wish, in
+  its own sentence, into a Claude at its prompt on this desk. That agent
+  writes the command, tries it once and offers the routine back; only your
+  Start runs it. With no Claude at its prompt your words make a draft. A
+  slash command or a skill typed with its `/` makes its draft directly,
+  and a when after it is read: `/news every day 9`.
 
-  Only if is a command you allow, run in the desk's folder, with the
-  routine's scripts folder (`.claude/routines/<name>/`,
-  or `~/.claude/routines/<name>/` for one of your own commands) first on
-  PATH and only the desk's keys their lines or scripts name; never a
-  panel's environment. A changed script sends the routine back to
-  **Allow…**, with what changed; what the scripts keep in that folder's
-  `state/` is theirs to change.
+  From 2.5 a routine is three things you set, in its sheet:
 
-  **Try once now** is the main button until it has run once, then **Start
-  it** is; both take **with words…** (`tag 5304`, or a time's `case`), so
-  you can try an event's run without waiting for one. **Try once now** runs
-  it in a panel in the back while you watch; its questions come to On you,
-  and your answers go on once. **Start it** needs a time or a watch, allows
-  the file and its scripts as they are, and arms its hours; nothing runs on
-  its own before that. At its hour snyvi starts it as a fresh Claude in
-  auto mode, under a settings file written from the Waits list: what is on
-  it the agent cannot run, and hands you as a card instead. **Run** on that
-  card, on the desk or on Home, starts the command as the panel's process,
-  in one click when it is on your Waits list and as **Run anyway** when it
-  is not. Your answers on its questions start its next session:
-  `/newsroom continue: approve 1, 3` when the command reads a `continue:`
-  form, else the run's own session goes on with them. A run that has not
-  reached Claude 90 seconds after it started -- a sign-in, a trust prompt --
-  is ended as **didn't start: look at its panel**, with a card when you
-  were not watching.
+  - **The switch** in the sheet's head: on, or off (paused).
+  - **When**, one line, its times split by `;`. One that comes back starts
+    with `every`: `every day 9 13:00`, `every weekday 9`,
+    `every mon 9:30`, `every 1st 8`, `every hour 8-20`. One with no
+    `every` is **once**: `tomorrow 9`, `fri 18:00`, `23 dec 9:00`; it runs
+    that one time and the routine ends. Words after the hours are added to
+    the prompt at that time (`every mon 9:30 case`), and `always` at a
+    line's end skips its check. snyvi says each time back as you type,
+    with when it is next.
+  - **Run now**, or **Try once now** on a draft.
 
-  The row's one line is its state (**every day 07:30 · next tomorrow 7:30 ·
-  ran 12 min ago**, **quiet 13:00**,
-  **running 3 min · 2 wait on you**, which opens On you), or why it did not
-  run: the desk is parked, the file changed since you allowed it
-  (**Allow…** opens the sheet with what changed), the five-hour window is
-  past its limit, its gate failed. A paused routine
-  starts nothing, answers included. Its ⋯ has **Run now** (or **Stop**
-  while one runs), **Pause**, **Change…**, **History** and **Remove from
-  view**; a draft's has **Try once now** and **Start it**. The sheet's foot
-  does the same, and its **Save** lights once something changed. A Claude
-  can write a command and its gate script and offer it as a routine
-  (`offer` routine, from the skill's `routine.md`; every panel is told to
-  use it instead of cron, `/loop` or `/schedule`); **Accept…** opens the
-  same sheet, and it runs on its own only after your Start. A Claude's
-  `read_desk`'s notes end with the desk's routines, so it can say what runs
-  here on its own.
+  Everything else it runs with is its file's to say, and the sheet shows
+  it under **What its file says**: `model`, `effort` and `ask-before` in
+  the file's head, and a check, `gate.sh`, in its scripts folder
+  (`.claude/routines/<name>/`). `ask-before` lists the commands it must
+  hand you on a card instead of running. The check is asked before each
+  timed run: exit 0 runs, exit 1 is nothing to do and starts no session.
+  Every routine stops after 25 minutes and waits when your five-hour
+  window is 80% used; a time the limit refused runs once when the window
+  opens, and says how late. What you set in an older snyvi (a model, an
+  effort, what to ask before) is kept and marked **kept by snyvi** until
+  the file says it.
+
+  A row leads with its last run: the hour, and what came of it in one of
+  four words. **did**, with the line the run left; **nothing to do**;
+  **needs you**, which opens On you; **failed**, in amber, with why. Then
+  when it is next. The same four are in the sheet's **History**, with what
+  woke each run, its minutes and how far it moved the five-hour window.
+
+  **Start it** needs a time, allows the file and its scripts as they are,
+  and keeps a copy of them. If the file or a script changes later, the
+  routine **runs on from that copy** and asks you once, on the row, in its
+  sheet and in Waiting: **Allow the new version**, shown what changed, or
+  **Keep the old one**. A change to its words alone runs on, and News
+  shows the diff.
+
+  A routine **ends** when its one time has run, or when a run's last line
+  says `finished:` because its whole job is over. It leaves the rail for
+  **Ended**, a quiet line under the list, where **Again** brings it back,
+  and News has an Undo. **Remove from view** stops one and takes it off
+  the rail; nothing is deleted, and the row keeps an Undo.
+
+  One routine runs at a time on a desk, in a panel in the back; a time
+  that waits its turn runs after, late. A desk keeps eight. At its time
+  snyvi starts it as a fresh Claude in auto mode, under a settings file
+  written from `ask-before`: what is on it the agent cannot run, and hands
+  you as a card instead. **Run** on that card starts the command as the
+  panel's process, in one click when it is on the list and as **Run
+  anyway** when it is not. Your answers to its questions start its next
+  session. A run that has not reached Claude 90 seconds after it started
+  -- a sign-in, a trust prompt -- is ended as **didn't start: look at its
+  panel**.
+
+  A routine of your organization that runs on this desk is a row here
+  too: snyvi starts it at its time and it is handed its steps. Its switch,
+  its when and its steps are on its page, under the organization's
+  Routines.
+
+  A Claude can write a command, its head and its check and offer it as a
+  routine (`offer` routine, from the skill's `routine.md`; every panel is
+  told to use it instead of cron, `/loop` or `/schedule`); **Accept…**
+  opens the same sheet, and it runs on its own only after your Start. A
+  Claude's `read_desk`'s notes end with the desk's routines, so it can say
+  what runs here on its own.
 - **A launch is a list.** When you say *launch*, Claude suggests its steps
   as one set of dated lines (`suggest` launch, from the skill's `launch.md`;
   each post it drafts follows the channel's rules in `grow.md`, and the
