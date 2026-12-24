@@ -81,6 +81,12 @@ pub struct Shown {
 pub struct Said {
     pub url: Option<String>,
     pub token: Option<String>,
+    /// What the terminal answers the program (cursor position, device
+    /// attributes), to be written back to it. Windows' ConPTY asks where
+    /// the cursor is before it passes on a byte of the program's, and waits
+    /// for the answer, so unanswered, `setup-token` never draws anything.
+    /// The emulator's own words, never the page's or the program's.
+    pub replies: Vec<u8>,
 }
 
 /// The hidden terminal's screen, fed as the bytes come.
@@ -99,7 +105,9 @@ impl Reader {
 
     pub fn feed(&mut self, bytes: &[u8]) -> Said {
         self.screen.feed(&mut self.parser, bytes);
-        said(&self.screen.text())
+        let mut s = said(&self.screen.text());
+        s.replies = std::mem::take(&mut self.screen.replies);
+        s
     }
 }
 
@@ -124,7 +132,11 @@ pub fn said(lines: &[String]) -> Said {
                 super::valid_token(&t).ok().map(|()| t)
             })
         });
-    Said { url, token }
+    Said {
+        url,
+        token,
+        replies: Vec::new(),
+    }
 }
 
 /// A code the sign-in page shows, typed back: one line of what a page can
@@ -212,6 +224,9 @@ impl SignIns {
                     Ok(n) => n,
                 };
                 let said = screen.feed(&buf[..n]);
+                if !said.replies.is_empty() {
+                    me.answer(id, &said.replies);
+                }
                 if let Some(url) = said.url {
                     me.update(id, |s| {
                         if s.url.is_none() {
@@ -304,6 +319,20 @@ impl SignIns {
         Ok(())
     }
 
+    /// The terminal's answers, written back to a sign-in still open.
+    fn answer(&self, id: u64, bytes: &[u8]) {
+        let mut now = self.now.lock().unwrap();
+        if let Some(input) = now
+            .as_mut()
+            .filter(|l| {
+                l.shown.id == id && matches!(l.shown.phase, Phase::Starting | Phase::Waiting)
+            })
+            .and_then(|l| l.input.as_mut())
+        {
+            let _ = input.write_all(bytes).and_then(|()| input.flush());
+        }
+    }
+
     /// End the sign-in that is open, if there is one; whether there was.
     /// One whose token is already being kept is past cancelling.
     pub fn cancel(&self) -> bool {
@@ -390,8 +419,8 @@ impl SignIns {
 fn command() -> CommandBuilder {
     #[cfg(test)]
     if let Some(script) = TEST_SCRIPT.lock().unwrap().clone() {
-        let mut c = CommandBuilder::new("/bin/sh");
-        c.args(["-c", &script]);
+        let mut c = CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
+        c.args([if cfg!(windows) { "/C" } else { "-c" }, &script]);
         return c;
     }
     #[cfg(unix)]
@@ -495,6 +524,15 @@ mod tests {
         assert_eq!(s.token.as_deref(), Some(t.as_str()));
     }
 
+    /// Windows' ConPTY asks where the cursor is and shows nothing until it
+    /// hears: the reader hands the answer back, once.
+    #[test]
+    fn the_terminal_answers_a_cursor_question() {
+        let mut r = Reader::new();
+        assert_eq!(r.feed(b"\x1b[6n").replies, b"\x1b[1;1R");
+        assert!(r.feed(b"hello").replies.is_empty());
+    }
+
     #[test]
     fn nothing_that_is_not_a_whole_token_is_taken() {
         let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -562,6 +600,30 @@ mod tests {
         assert!(!s.give_up(2, "late"), "and the clock leaves it be");
         s.end(2, Phase::Done, Some(5), None);
         assert_eq!(s.current().unwrap().phase, Phase::Cancelled);
+    }
+
+    /// Through Windows' own ConPTY, which shows nothing of the program's
+    /// until its question about the cursor is answered: the address arrives.
+    #[cfg(windows)]
+    #[test]
+    fn a_sign_in_reaches_its_address_through_conpty() {
+        *TEST_SCRIPT.lock().unwrap() = Some(
+            "echo https://claude.ai/oauth/authorize?code=true && ping -n 30 127.0.0.1 >nul".into(),
+        );
+        let s = Arc::new(SignIns::default());
+        s.start("Account 2".into(), None, |_| Ok(1)).unwrap();
+        let until = Instant::now() + Duration::from_secs(15);
+        while s.current().unwrap().phase == Phase::Starting && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let now = s.current().unwrap();
+        s.cancel();
+        *TEST_SCRIPT.lock().unwrap() = None;
+        assert_eq!(now.phase, Phase::Waiting, "{now:?}");
+        assert_eq!(
+            now.url.as_deref(),
+            Some("https://claude.ai/oauth/authorize?code=true")
+        );
     }
 
     #[test]
