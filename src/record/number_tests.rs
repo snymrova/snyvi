@@ -604,3 +604,75 @@ fn a_panel_of_0_days_or_all_draws_every_value() {
         [0, 0, 0, 30, 3650, 90]
     );
 }
+
+#[test]
+fn a_dashboard_that_would_not_draw_is_refused_when_it_is_proposed() {
+    let (_d, root, c) = desk("num-unfit");
+    let from = propose::Asker {
+        why: "the user asked for renewals",
+        by: "claude-code",
+        pane: "p1",
+        ..Default::default()
+    };
+    let board = |body: &str| Draft {
+        kind: "dashboard".into(),
+        title: "Renewals".into(),
+        body: body.into(),
+        ..Default::default()
+    };
+    // A kind there is not, and a figure that is not there: both are said,
+    // with the kinds there are, and nothing waits for the reader.
+    let no = refused(propose::propose(
+        &c,
+        &root,
+        1,
+        &board("Who renews.\n\n```panel\npie: members\n```\n\n```panel\nline: churn\n```\n"),
+        &from,
+        T,
+    ));
+    assert!(
+        no.contains("panel 1")
+            && no.contains("panel 2")
+            && no.contains("numbers/churn")
+            && no.contains("tile:, line:, bars:, funnel:, table:, text:"),
+        "{no}"
+    );
+    assert!(propose::waiting(&c, 1).unwrap().is_empty());
+
+    // A figure that is itself waiting for a yes may be named.
+    let figure = Draft {
+        kind: "number".into(),
+        title: "Churn".into(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        propose::propose(&c, &root, 1, &figure, &from, T).unwrap(),
+        propose::Outcome::Waiting(_)
+    ));
+    assert!(matches!(
+        propose::propose(
+            &c,
+            &root,
+            1,
+            &board("```panel\nline: churn\n```\n\nProse alone is fine too.\n"),
+            &from,
+            T,
+        )
+        .unwrap(),
+        propose::Outcome::Waiting(_)
+    ));
+    // Once it is a record, the drawn page still says what waits.
+    assert_eq!(
+        dashboard::problems(&c, 1, "```panel\nline: churn\n```\n")
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_measured_figure_is_titled_from_its_name() {
+    assert_eq!(number::titled("app-back-day1"), "App back day1");
+    assert_eq!(number::titled("mau"), "Mau");
+    assert_eq!(number::titled(""), "");
+}

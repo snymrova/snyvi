@@ -89,9 +89,6 @@ const DEFAULTS: &[(&str, &[Preset])] = &[
     (
         "about",
         &[
-            ("What we do", "text", D),
-            ("Customers", "text", D),
-            ("Tone", "text", D),
             ("Currency", "text", D),
             ("Timezone", "text", D),
             ("Website", "url", O),
@@ -176,6 +173,11 @@ fn defaults(kind: &str) -> Vec<Field> {
 pub fn parse(body: &str) -> Vec<Field> {
     let mut out: Vec<Field> = Vec::new();
     for l in body.lines() {
+        // 2.4: the fields end where a heading starts: `## Stages` and what
+        // comes after are the kind's own (`kind::stages`).
+        if l.trim_start().starts_with("## ") {
+            break;
+        }
         let Some((name, rest)) = l.trim().strip_prefix("- ").and_then(|l| l.split_once(':')) else {
             continue;
         };
@@ -226,6 +228,46 @@ pub fn of(conn: &Connection, root: &str, org: i64, kind: &str) -> Result<Vec<Fie
 /// Write out each kind's list that has no file yet, and a record for each
 /// desk that has none (`desks`: a name and its folder). Quiet: what snyvi
 /// lays down is not a change anyone made, so it is not in the log.
+/// 2.2: About's own headings say what the business does, who for and how
+/// it sounds, and the first run writes them there. These three fields asked
+/// for the same again, so a finished About read "0 of 6 fields". They are
+/// no longer defaults, and a list that still has one as it was seeded loses
+/// the line, unless a value was ever set for it: that one stays.
+const RETIRED: &[&str] = &["What we do", "Customers", "Tone"];
+
+fn retire(conn: &Connection, root: &str, org: i64, now: i64) -> Result<()> {
+    let Some(list) = read(conn, root, org, "collections/about")? else {
+        return Ok(());
+    };
+    let about = read(conn, root, org, "about")?;
+    let set = |name: &str| {
+        about.as_ref().is_some_and(|a| {
+            a.record
+                .facts
+                .iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case(name) && !v.trim().is_empty())
+        })
+    };
+    let gone = |l: &str| {
+        RETIRED
+            .iter()
+            .any(|r| l.trim() == format!("- {r}: text, decided") && !set(r))
+    };
+    if !list.body.lines().any(gone) {
+        return Ok(());
+    }
+    let body: Vec<&str> = list.body.lines().filter(|l| !gone(l)).collect();
+    let d = Draft {
+        kind: "collection".into(),
+        slug: "about".into(),
+        title: list.record.title.clone(),
+        body: body.join("\n"),
+        ..Default::default()
+    };
+    write(conn, root, org, &d, "snyvi", now)?;
+    Ok(())
+}
+
 pub fn ensure(
     conn: &Connection,
     root: &str,
@@ -247,6 +289,7 @@ pub fn ensure(
         };
         write(conn, root, org, &d, "snyvi", now)?;
     }
+    retire(conn, root, org, now)?;
     for (name, folder) in desks {
         let s = slug(name);
         if s.is_empty() || key_path(root, &format!("desks/{s}")).exists() {
@@ -547,6 +590,13 @@ pub fn set(
     }
     // 1.78: a figure's Value is no fact of its head but a line of its values
     // file, through the one door there is for those.
+    // 2.4: a record of one of the reader's kinds moves through its stages
+    // by the same call, and the stage's own mark says whether it waits.
+    if field.trim().eq_ignore_ascii_case("stage") {
+        if let Some(moved) = kind::move_to(conn, root, org, key, value, from, now)? {
+            return Ok(moved);
+        }
+    }
     if k.name == "number" && field.trim().eq_ignore_ascii_case("value") {
         let rec = number::set_value(conn, root, org, key, value, from.source, from.by, now)?;
         return Ok(Set::Written(rec));

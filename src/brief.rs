@@ -341,6 +341,15 @@ fn routine_lines(
         .collect();
     let here = pane_in(&desk.panes, slot);
     if let Some(r) = real.iter().find(|r| !here.is_empty() && r.pane == here) {
+        // 2.5: an organization's routine, started here by snyvi at its
+        // time: its steps are handed by `org_routine start`.
+        if r.org_id != 0 {
+            return vec![format!(
+                "This panel is run by snyvi for the organization's routine \"{}\" ({}), in a panel in the back. org_routine start hands you its steps: do them as written, then org_routine done with one line. Make that line the last line of your last message too, `nothing: <why>` when there was nothing to do. Ask each decision with ask; end with leave_off.",
+                cut(&r.name, 60),
+                cut(&r.cmd, 80),
+            )];
+        }
         // A draft runs only as a try (1.53), with the user watching.
         let what = if r.started_at == 0 {
             "a try of a draft the user is watching".to_string()
@@ -357,6 +366,9 @@ fn routine_lines(
             cut(&r.name, 60),
             when_of(r),
         );
+        // 2.5: what came of the run is read from the last line it writes
+        // (`routine::outcome`).
+        s.push_str(" Make the last line of your last message say what came of this run: `nothing: <why>` when there was nothing to do; `finished: <what>` when this routine's whole job is over, which ends it so it runs no more; else one plain line of what you did. Call its scripts by name (they are first on PATH, and in $SNYVI_ROUTINE_DIR), never by path.");
         if !r.waits.is_empty() {
             let w: Vec<String> = r
                 .waits
@@ -389,7 +401,11 @@ fn routine_lines(
     // not named; an agent's offer is, as waiting for Start.
     let named: Vec<String> = routines
         .iter()
-        .filter(|r| r.removed_at == 0 && (r.started_at != 0 || !r.suggested_by.is_empty()))
+        .filter(|r| {
+            r.removed_at == 0
+                && r.ended_at == 0
+                && (r.started_at != 0 || !r.suggested_by.is_empty())
+        })
         .take(6)
         .map(|r| {
             format!(
@@ -415,26 +431,58 @@ fn standing(r: &crate::routine::Routine, now: i64) -> String {
     if r.started_at == 0 {
         return "waiting for the user's Start".into();
     }
-    if !r.stuck.is_empty() {
+    if !r.stuck.is_empty() && r.copy.is_empty() {
         return format!("can't run, {}", cut(&r.stuck, 60));
     }
     if r.paused_at != 0 {
         return "paused".into();
     }
-    let mut s = if !r.pending.is_empty() {
-        "ok, a change waits for the user's Allow".to_string()
+    let mut s = if !r.stuck.is_empty() {
+        "ok, runs on as allowed while its new version waits for the user".to_string()
     } else {
         "ok".to_string()
     };
     if r.last_at > 0 {
-        s.push_str(&format!(
-            ", ran {}, {}",
-            ago(now - r.last_at),
-            cut(&r.last_state, 30)
-        ));
+        // 2.5: the outcome in its one word, and why when it failed.
+        let came = match r.outcome.as_str() {
+            "" => cut(&r.last_state, 30),
+            "failed" => format!("failed ({})", cut(&r.last_state, 30)),
+            word => word.to_string(),
+        };
+        s.push_str(&format!(", ran {}, {came}", ago(now - r.last_at)));
     }
     if r.due_at > now {
         s.push_str(&format!(", next in {}", ago_words(r.due_at - now)));
+    }
+    // 2.5, two hints, each until it is acted on: sessions that keep finding
+    // nothing want a check, and what a routine kept from before its file
+    // could say it wants to be in the file's head.
+    if r.org_id != 0 {
+        return s;
+    }
+    if r.idle >= crate::routine::IDLE_RUNS && r.gate.is_empty() && !r.words() {
+        s.push_str(&format!(
+            ", found nothing {} runs in a row: write .claude/routines/{}/gate.sh (exit 0 to run, 1 when there is nothing to do) so a look costs no session",
+            r.idle,
+            cut(&r.cmd, 40)
+        ));
+    }
+    let mut kept: Vec<String> = Vec::new();
+    if !r.waits.is_empty() {
+        let w: Vec<String> = r.waits.iter().take(6).map(|w| cut(w, 60)).collect();
+        kept.push(format!("ask-before: {}", w.join(", ")));
+    }
+    if !r.model.is_empty() {
+        kept.push(format!("model: {}", cut(&r.model, 30)));
+    }
+    if !r.effort.is_empty() {
+        kept.push(format!("effort: {}", cut(&r.effort, 30)));
+    }
+    if !kept.is_empty() && !r.words() {
+        s.push_str(&format!(
+            ", snyvi still keeps these for it: write them in its file's head and they are the file's ({})",
+            kept.join("; ")
+        ));
     }
     s
 }
@@ -1786,7 +1834,27 @@ mod tests {
         let other = brief_of(&d, 1, &work, &[], &[], None, now);
         // 1.66: every routine, offers too, with where it stands, so an agent
         // updates the one there is instead of offering a second.
-        assert!(other.contains("Routines on this desk, snyvi's to start at their hour, never yours; offer as a routine with the same command updates one, never adds a second: newsroom (every day 07:30): ok, ran 1 day ago, done; bench (every weekday 09:00): waiting for the user's Start."), "{other}");
+        // 2.5: what snyvi still keeps for one from before its file could
+        // say it is named, until the file's head says it.
+        assert!(other.contains("Routines on this desk, snyvi's to start at their hour, never yours; offer as a routine with the same command updates one, never adds a second: newsroom (every day 07:30): ok, ran 1 day ago, done, snyvi still keeps these for it: write them in its file's head and they are the file's (ask-before: python3 -I newsroom/publish.py *); bench (every weekday 09:00): waiting for the user's Start."), "{other}");
+        // Three runs that found nothing, and no check: the hint to write one.
+        let idle = crate::routine::Routine {
+            waits: Vec::new(),
+            idle: crate::routine::IDLE_RUNS,
+            outcome: "nothing".into(),
+            ..all[0].clone()
+        };
+        let said = standing(&idle, now);
+        assert!(
+            said.contains("ran 1 day ago, nothing, found nothing 3 runs in a row: write .claude/routines/newsroom/gate.sh"),
+            "{said}"
+        );
+        // An organization's row is never told to write files.
+        let org = crate::routine::Routine {
+            org_id: 4,
+            ..idle.clone()
+        };
+        assert!(!standing(&org, now).contains("gate.sh"));
         assert!(
             !mine.contains("bench"),
             "a routine's own panel hears only itself"

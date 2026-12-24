@@ -9,15 +9,28 @@
 //! (`read`, for the chip), then made a draft (`new_routine`), whose sheet
 //! comes back in the same reply. The sheet's Try once now runs it while the
 //! reader watches; Start it allows the file as it is and gives it its hour.
+//!
+//! 2.5 (plan 607bac8090, part 7): the sheet changes a routine's line and
+//! its When, one line, and nothing else. What it runs with -- its model,
+//! its effort, what waits for the reader, its check -- is its file's to
+//! say, and the sheet shows it (`head`, `kept`, `check`). A routine whose
+//! file has a new version runs on from its copy: `allow` takes the new one,
+//! `keep` keeps the old. One that ended is listed apart (`ended`) and
+//! `again` starts it again.
 
 use super::*;
-use crate::due::every::every_times;
+use crate::due::every::{every_times, once};
 use crate::routine::{self, places, times, waits, Added, Made, Routine};
 
 type Q = Query<std::collections::HashMap<String, String>>;
 
 /// The longest diff a sheet shows, in lines.
 const DIFF_LINES: usize = 400;
+/// What a change to an organization's routine is told (2.5): its row here
+/// mirrors a record, and the record's page is where it is changed.
+const ORGS: &str = "this is the organization's routine: its switch, its when and its steps are on its page under the organization's Routines";
+/// How many ended routines History lists.
+const ENDED_SHOWN: i64 = 20;
 
 fn refused(code: StatusCode, error: impl Into<String>) -> Response {
     (code, Json(json!({ "error": error.into() }))).into_response()
@@ -31,26 +44,42 @@ fn row_json(r: &Routine, root: &std::path::Path) -> serde_json::Value {
     v["file"] = json!(file);
     v["state"] = json!(r.state());
     v["health"] = json!(routine_health(r, file));
-    v["next_at"] = json!(r.due_at);
+    // A held hour runs when its hold is over, not at the hour it kept.
+    v["next_at"] = json!(if r.due_at > 0 {
+        r.due_at.max(r.retry_at)
+    } else {
+        0
+    });
     v
 }
 
 /// A routine's health in one word (1.66), for its row's dot and the brief:
-/// `ok`; `late`, it ran badly and will try again; `stopped`, it cannot run
-/// until the reader does something; and `paused`, `draft` or `offer` for
-/// the ones that are not meant to run.
-pub(crate) fn routine_health(r: &Routine, file: &str) -> &'static str {
+/// `ok`; `late`, its last run failed and it will try again; `stopped`, it
+/// cannot run until the reader does something; `new` (2.5), its file has a
+/// new version and it runs on as allowed, from its copy; and `paused`,
+/// `draft`, `offer` or `ended` for the ones that are not meant to run.
+fn routine_health(r: &Routine, file: &str) -> &'static str {
     match r.state() {
         "offer" => return "offer",
         "draft" => return "draft",
         "paused" => return "paused",
+        "ended" => return "ended",
         _ => {}
     }
-    if !r.stuck.is_empty() || matches!(file, "changed" | "gone" | "two") {
-        return "stopped";
+    // A version the reader passed over ("Keep the old one") is no news:
+    // it runs on as allowed, and says nothing until the file changes again.
+    let kept_old = r.stuck.is_empty() && !r.declined.is_empty() && file == "changed";
+    if kept_old && routine::copy::SESSIONS && !r.copy.is_empty() {
+        return "ok";
     }
-    let bad = ["failed", "skipped", "gate failed", "limit", "stopped"];
-    if bad.iter().any(|b| r.last_state.starts_with(b)) {
+    if !r.stuck.is_empty() || matches!(file, "changed" | "gone" | "two") {
+        return if routine::copy::SESSIONS && !r.copy.is_empty() {
+            "new"
+        } else {
+            "stopped"
+        };
+    }
+    if r.outcome == "failed" {
         return "late";
     }
     "ok"
@@ -66,7 +95,8 @@ fn on_desk(app: &App, id: i64, row: i64) -> Option<(Routine, crate::desk::Desk)>
     Some((r, desk))
 }
 
-/// A desk's routines on view, for the rail.
+/// A desk's routines on view, for the rail, and the ones that ended, the
+/// latest first, for its History.
 pub(crate) async fn desk_routines(
     State(app): S,
     headers: HeaderMap,
@@ -79,11 +109,26 @@ pub(crate) async fn desk_routines(
     let Ok(Some(desk)) = app.store.desk(id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match app.store.clocked(|c, _| routine::for_desk(c, id)) {
-        Ok(rs) => {
+    match app.store.clocked(|c, _| {
+        Ok((
+            routine::for_desk(c, id)?,
+            routine::ended_of(c, id, ENDED_SHOWN)?,
+        ))
+    }) {
+        Ok((rs, ended)) => {
             let root = std::path::PathBuf::from(&desk.root);
             let rows: Vec<_> = rs.iter().map(|r| row_json(r, &root)).collect();
-            Json(json!({ "routines": rows })).into_response()
+            // One that ended is not read from disk: its file is not run.
+            let ended: Vec<_> = ended
+                .iter()
+                .map(|r| {
+                    let mut v = json!(r);
+                    v["state"] = json!("ended");
+                    v["health"] = json!("ended");
+                    v
+                })
+                .collect();
+            Json(json!({ "routines": rows, "ended": ended })).into_response()
         }
         Err(e) => err(e),
     }
@@ -123,7 +168,7 @@ pub(crate) async fn desk_commands(
 /// still read, and a tail snyvi cannot read is a hint, not an error.
 fn read_json(root: &std::path::Path, text: &str, now: i64) -> serde_json::Value {
     let text = text.trim();
-    let Some(line) = routine::from_line(text) else {
+    let Some(line) = routine::typed(text, now, crate::due::offset()) else {
         let first = text
             .trim_start_matches('/')
             .split_whitespace()
@@ -142,12 +187,12 @@ fn read_json(root: &std::path::Path, text: &str, now: i64) -> serde_json::Value 
         }
         None => {
             let low = text.to_ascii_lowercase();
-            let tail = ["every ", "daily", "weekdays"]
+            let tail = ["every ", "daily", "weekdays", "hourly"]
                 .iter()
                 .filter_map(|w| low.rfind(w))
                 .max();
             if tail.is_some_and(|i| text.len() - i <= 24) {
-                v["hint"] = json!("its when goes in its sheet: every day · every weekday · every mon · every 1st, and a time: 07:30");
+                v["hint"] = json!("its when goes in its sheet: every day 07:30 · every mon 9 · every hour 8-20 · or once: tomorrow 9");
             }
         }
     }
@@ -171,6 +216,33 @@ fn read_json(root: &std::path::Path, text: &str, now: i64) -> serde_json::Value 
     v
 }
 
+/// A When read for the sheet as it is typed: each of its lines said back
+/// with when it next runs, or why it is not one.
+fn when_json(text: &str, now: i64) -> serde_json::Value {
+    if text.trim().is_empty() {
+        return json!({ "lines": [] });
+    }
+    match times::when(text, now) {
+        Ok(w) => {
+            let off = crate::due::offset();
+            let lines: Vec<serde_json::Value> = w
+                .lines
+                .iter()
+                .map(|l| {
+                    json!({
+                        "every": l.times.words(),
+                        "words": l.words,
+                        "gated": l.gated,
+                        "next": l.times.next_after(now, off),
+                    })
+                })
+                .collect();
+            json!({ "lines": lines })
+        }
+        Err(why) => json!({ "error": why }),
+    }
+}
+
 /// `GET …/routines/read?text=`: what Enter would make of the line.
 pub(crate) async fn read_line(
     State(app): S,
@@ -184,6 +256,10 @@ pub(crate) async fn read_line(
     let Ok(Some(desk)) = app.store.desk(id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    // 2.5: `?when=` reads a When, whole, as the sheet's one line says it.
+    if let Some(w) = q.get("when") {
+        return Json(when_json(w, crate::store::now())).into_response();
+    }
     let text = q.get("text").cloned().unwrap_or_default();
     let root = std::path::PathBuf::from(&desk.root);
     let v = tokio::task::spawn_blocking(move || read_json(&root, &text, crate::store::now()))
@@ -215,7 +291,7 @@ pub(crate) async fn new_routine(
     let Ok(Some(desk)) = app.store.desk(id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Some(line) = routine::from_line(&b.text) else {
+    let Some(line) = routine::typed(&b.text, crate::store::now(), crate::due::offset()) else {
         return refused(
             StatusCode::BAD_REQUEST,
             "a routine is a command or your own words: /newsroom, or open PRs, summarise",
@@ -261,9 +337,9 @@ pub(crate) async fn new_routine(
     }
 }
 
-/// The sheet: the routine, the file it runs and what it says, the Waits
-/// the file suggests and what each pattern catches, Ready, the diff when it
-/// changed, and its last runs.
+/// The sheet: the routine, its When in one line, the file it runs and what
+/// that says it runs with, Ready, the diff when it has a new version, and
+/// its last runs.
 pub(crate) async fn routine_sheet(
     State(app): S,
     headers: HeaderMap,
@@ -315,18 +391,26 @@ async fn sheet_json(app: &Arc<App>, r: &Routine, desk: &crate::desk::Desk) -> se
         .into_iter()
         .map(|k| json!({ "name": k, "has": has.contains(&k.as_str()) }))
         .collect();
+    // 2.5: what waits for the reader is what the file's head names, with
+    // what the routine kept from before the head could say it. The sheet
+    // shows both and edits neither: the file is where it is said.
+    let head = places::head(text);
+    let asks = waits::of(&head.ask_before, &r.waits);
     let skill = place.is_some_and(|p| p.kind == places::Kind::Skill);
     let suggested: Vec<serde_json::Value> = waits::suggest(text, skill)
         .into_iter()
-        .map(|s| {
-            let on = r.waits.iter().any(|w| w == &s.pattern);
-            json!({ "pattern": s.pattern, "lines": s.lines, "why": s.why, "on": on })
-        })
+        .filter(|s| !asks.contains(&s.pattern))
+        .map(|s| json!({ "pattern": s.pattern, "lines": s.lines, "why": s.why }))
         .collect();
-    let catches: Vec<serde_json::Value> = r
-        .waits
+    let catches: Vec<serde_json::Value> = asks
         .iter()
-        .map(|w| json!({ "pattern": w, "lines": waits::catches(w, text) }))
+        .map(|w| {
+            json!({
+                "pattern": w,
+                "lines": waits::catches(w, text),
+                "kept": !head.ask_before.contains(w),
+            })
+        })
         .collect();
     let state = routine::file_state(&root, r);
     let diff = if state == "changed" {
@@ -345,11 +429,18 @@ async fn sheet_json(app: &Arc<App>, r: &Routine, desk: &crate::desk::Desk) -> se
         })
         .unwrap_or_default();
     let scripts = scripts_json(&root, r).await;
+    let check = scripts["files"]
+        .as_array()
+        .is_some_and(|f| f.iter().any(|n| n == super::routine_run::CHECK));
     json!({
+        "when": when_line(&when),
         "times": when,
         "scripts": scripts,
-        "models": routine::MODELS,
-        "efforts": routine::EFFORTS,
+        "head": { "model": head.model, "effort": head.effort, "ask_before": head.ask_before },
+        "kept": { "model": r.model, "effort": r.effort, "waits": r.waits },
+        "check": check,
+        "minutes": routine::MINUTES,
+        "five_hour": routine::FIVE_HOUR,
         "routine": row_json(r, &root),
         "place": place.map(|p| json!({ "file": p.file, "where": p.tag(), "large": found.1 })),
         "about": place.map(|p| p.about.clone()).unwrap_or_default(),
@@ -361,6 +452,26 @@ async fn sheet_json(app: &Arc<App>, r: &Routine, desk: &crate::desk::Desk) -> se
         "diff": diff,
         "runs": runs,
     })
+}
+
+/// A routine's When as one line, the way `times::when` reads it back:
+/// `every day 09:30 13:00; every mon 09:30 case; tomorrow 9 launch`.
+fn when_line(lines: &[times::Said]) -> String {
+    lines
+        .iter()
+        .map(|l| {
+            let mut s = l.every.clone();
+            if !l.words.is_empty() {
+                s.push(' ');
+                s.push_str(&l.words);
+            }
+            if !l.gated {
+                s.push_str(" always");
+            }
+            s
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// The routine's scripts folder and what is in it (R6), as the sheet lists
@@ -396,10 +507,6 @@ async fn scripts_json(root: &std::path::Path, r: &Routine) -> serde_json::Value 
     .unwrap_or(json!(null))
 }
 
-/// The lines to paste into a command's file for a `continue:` form: what
-/// the sheet folds under its Ready line (plan 4f1379f4a4 §4, reworded).
-const CONTINUE_FORM: &str = "## When it is given `continue: <answers>`\n\nThe user answered the questions the last run asked: $ARGUMENTS.\nGo on from the first step not done, with those answers; do not start again.\nAsk anything new with ask, one decision a question, and end with leave_off.";
-
 /// One Ready line: whether it holds, what it says, and the fix -- a button
 /// the sheet draws (`act`) or words.
 fn item(ok: bool, says: impl Into<String>, fix: serde_json::Value) -> serde_json::Value {
@@ -422,7 +529,9 @@ fn trusted(root: &str) -> Option<bool> {
 }
 
 /// Ready (T2, T12, T13): what would stop a run, read when the sheet opens.
-/// It never blocks Try or Start: it says, and the reader decides.
+/// It never blocks Try or Start: it says, and the reader decides. 2.5: a
+/// full back is no longer one of them (a run takes the panel of a routine
+/// that is done), nor how answers reach a run, which was the author's.
 async fn ready(
     r: &Routine,
     desk: &crate::desk::Desk,
@@ -491,44 +600,6 @@ async fn ready(
             json!("Unpark it"),
         ));
     }
-    let has_panel = !r.pane.is_empty() && desk.panes.iter().any(|p| p.id == r.pane);
-    let back = desk
-        .panes
-        .iter()
-        .filter(|p| crate::desk::in_back(p.slot))
-        .count() as i64;
-    if !has_panel && back >= crate::desk::BACK {
-        v.push(item(
-            false,
-            "the desk's back is full: a run needs a panel there",
-            json!("Close a panel in the back"),
-        ));
-    }
-    // How a run takes answers is the command author's to change, not the
-    // reader's: the sheet folds these under "For the command's author"
-    // (audit 566d17f746, R5).
-    if r.words() {
-        v.push(item(
-            true,
-            "your answers to its questions go on in its own session",
-            json!(null),
-        ));
-    } else if routine::continues(text) {
-        v.push(json!({
-            "ok": true,
-            "says": format!("answers go to /{} continue:", r.cmd),
-            "fix": null,
-            "author": true,
-        }));
-    } else {
-        v.push(json!({
-            "ok": true,
-            "says": "answers will resume the run's own session · add a continue form for a fresh one",
-            "fix": null,
-            "paste": CONTINUE_FORM,
-            "author": true,
-        }));
-    }
     v
 }
 
@@ -540,7 +611,7 @@ fn allowed_file(data_dir: &std::path::Path, id: i64) -> std::path::PathBuf {
         .join("allowed.md")
 }
 
-/// Keep the text as allowed (Allow, Start, a live routine's Save).
+/// Keep the text as allowed (Allow, Start).
 fn keep_allowed(data_dir: &std::path::Path, id: i64, text: &str) {
     let f = allowed_file(data_dir, id);
     if let Some(d) = f.parent() {
@@ -612,17 +683,13 @@ pub(crate) fn key_names(text: &str) -> Vec<String> {
 #[serde(default)]
 pub(crate) struct SaveBody {
     name: String,
-    /// Before 1.63, the one when; still read when `times` is not sent.
-    every: String,
-    /// 1.63: the When, whole. Absent keeps the times as they are.
+    /// 2.5: the When in one line, as `times::when` reads it; empty for no
+    /// when. Absent keeps the times as they are.
+    when: Option<String>,
+    /// 1.63-2.4: the When as lines, still read from an older window.
     times: Option<Vec<TimeBody>>,
-    gate: Option<String>,
-    model: Option<String>,
-    effort: Option<String>,
-    slim: Option<bool>,
-    waits: String,
-    minutes: i64,
-    five_hour: i64,
+    /// Before 1.63, the one when; still read when neither is sent.
+    every: String,
 }
 
 /// One line of a When, as the sheet or an agent's offer sends it.
@@ -634,21 +701,15 @@ pub(crate) struct TimeBody {
     pub(crate) gated: Option<bool>,
 }
 
-/// The longest gate line.
-const LINE_MAX: usize = 400;
-
-/// A gate's line: one line, not too long.
-fn command_ok(what: &str, line: &str) -> Result<String, String> {
-    let line = line.trim();
-    if line.chars().any(char::is_control) || line.chars().count() > LINE_MAX {
-        return Err(format!("{what} is one line, {LINE_MAX} characters at most"));
-    }
-    Ok(line.to_string())
-}
-
 /// The When as the sheet sent it, read: each line a cadence and hours,
 /// its words, its tick. A time with words is not gated unless ticked (C1).
 fn times_ok(b: &SaveBody) -> Result<Option<Vec<times::Line>>, String> {
+    if let Some(w) = &b.when {
+        if w.trim().is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        return times::when(w, crate::store::now()).map(|w| Some(w.lines));
+    }
     let sent: Vec<TimeBody> = match &b.times {
         Some(t) => t.clone(),
         None if b.every.trim().is_empty() => return Ok(None),
@@ -664,8 +725,10 @@ fn times_ok(b: &SaveBody) -> Result<Option<Vec<times::Line>>, String> {
 pub(crate) fn read_times(sent: &[TimeBody]) -> Result<Vec<times::Line>, String> {
     let mut v = Vec::new();
     for t in sent.iter().filter(|t| !t.every.trim().is_empty()) {
-        let Some(times) = every_times(&t.every) else {
-            return Err(format!("\"{}\" is not a time snyvi reads: try every day 07:30, every weekday 9 13:00, every mon 09:00, every 1st", t.every.trim()));
+        let read = every_times(&t.every)
+            .or_else(|| once(&t.every, crate::store::now(), crate::due::offset()));
+        let Some(times) = read else {
+            return Err(format!("\"{}\" is not a time snyvi reads, or has passed: try every day 07:30, every weekday 9 13:00, every mon 09:00, every hour 8-20, or once as tomorrow 9", t.every.trim()));
         };
         let Some(words) = times::words_ok(&t.words) else {
             return Err(format!(
@@ -684,26 +747,6 @@ pub(crate) fn read_times(sent: &[TimeBody]) -> Result<Vec<times::Line>, String> 
         return Err(format!("a routine has {} times at most", times::MAX));
     }
     Ok(v)
-}
-
-/// A routine's gate, model and effort, each read.
-pub(crate) fn triggers_ok(
-    gate: &str,
-    model: &str,
-    effort: &str,
-) -> Result<routine::Triggers, String> {
-    let gate = command_ok("Only if", gate)?;
-    let (model, effort) = (model.trim().to_lowercase(), effort.trim().to_lowercase());
-    if !routine::MODELS.contains(&model.as_str()) || !routine::EFFORTS.contains(&effort.as_str()) {
-        return Err(
-            "a model is haiku, sonnet, opus or fable, an effort low, medium or high".into(),
-        );
-    }
-    Ok(routine::Triggers {
-        gate,
-        model,
-        effort,
-    })
 }
 
 /// The name a Save keeps: a command's line starts with its command; the
@@ -725,9 +768,9 @@ fn name_ok(r: &Routine, name: &str) -> Result<String, String> {
     Ok(crate::thread::line(name, routine::WORDS_CHARS))
 }
 
-/// The sheet's Save: the cadence read again, the Waits list, the limits, a
-/// words routine's words; a live routine's file allowed as it is now, and
-/// an offer made the reader's draft.
+/// The sheet's Save: its line and its When, and an offer made the reader's
+/// draft. 2.5: never its file. A new version waiting in the same sheet is
+/// Allow's alone, so a changed hour cannot let a changed script run.
 pub(crate) async fn save_routine(
     State(app): S,
     headers: HeaderMap,
@@ -738,20 +781,14 @@ pub(crate) async fn save_routine(
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
     }
-    let Some((r, desk)) = on_desk(&app, id, row) else {
+    let Some((r, _)) = on_desk(&app, id, row) else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    if r.org_id != 0 {
+        return refused(StatusCode::CONFLICT, ORGS);
+    }
     let when = match times_ok(&b) {
         Ok(w) => w,
-        Err(why) => return refused(StatusCode::BAD_REQUEST, why),
-    };
-    let pick = |sent: &Option<String>, was: &str| sent.clone().unwrap_or_else(|| was.to_string());
-    let t = match triggers_ok(
-        &pick(&b.gate, &r.gate),
-        &pick(&b.model, &r.model),
-        &pick(&b.effort, &r.effort),
-    ) {
-        Ok(t) => t,
         Err(why) => return refused(StatusCode::BAD_REQUEST, why),
     };
     let name = b.name.trim();
@@ -765,29 +802,6 @@ pub(crate) async fn save_routine(
     ) {
         Ok(n) => n,
         Err(why) => return refused(StatusCode::BAD_REQUEST, why),
-    };
-    let Some(waits) = routine::waits_ok(&b.waits) else {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            "Waits for you takes up to 12 patterns, one a line, 200 characters each",
-        );
-    };
-    let root = std::path::PathBuf::from(&desk.root);
-    let (hash, file, text) = if r.words() {
-        (String::new(), String::new(), String::new())
-    } else {
-        match routine::now_of(&root, &r) {
-            Made::File(p, h) => {
-                let text = text_of(&p, &r.cmd);
-                (h, p.file, text)
-            }
-            _ => {
-                return refused(
-                    StatusCode::CONFLICT,
-                    format!("/{} is gone, or two files hold it", r.cmd),
-                )
-            }
-        }
     };
     // A live routine keeps a when (C3): saved with no time, it would never
     // run, and Start refused it for that.
@@ -805,26 +819,9 @@ pub(crate) async fn save_routine(
             "a started routine needs a when: a time -- or Pause it",
         );
     }
-    let s = routine::Save {
-        name,
-        times: when,
-        triggers: t,
-        slim: b.slim.unwrap_or(r.slim),
-        waits,
-        minutes: if b.minutes > 0 { b.minutes } else { r.minutes },
-        five_hour: if b.five_hour > 0 {
-            b.five_hour
-        } else {
-            r.five_hour
-        },
-        hash,
-        file,
-    };
+    let s = routine::Save { name, times: when };
     match app.store.clocked(|c, now| routine::save(c, r.id, &s, now)) {
         Ok(true) => {
-            if r.started_at != 0 && !r.words() {
-                keep_allowed(&app.paths.data_dir, r.id, &text);
-            }
             super::routine_run::changed(&app, id);
             Json(json!({ "ok": true })).into_response()
         }
@@ -873,17 +870,13 @@ fn allow_now(app: &App, r: &Routine, root: &std::path::Path, start: bool) -> Res
         .map_err(|e| format!("{e:#}"))?;
     if done && !r.words() {
         keep_allowed(&app.paths.data_dir, r.id, &text);
-        // 1.66: what it may run and its words, as the reader allowed them;
-        // and an agent's change that waited for this Allow, taken in.
+        // 1.66: what it may run and its words, as the reader allowed them.
         let (root, rr) = (root.to_path_buf(), r.clone());
         if let Some((h, sp)) = routine::split_now(&root, &rr).filter(|(h, _)| *h == hash) {
             let _ = app
                 .store
                 .clocked(|c, _| routine::set_split(c, r.id, &h, &sp));
         }
-    }
-    if done {
-        let _ = app.store.clocked(|c, _| routine::take_pending(c, r.id));
     }
     Ok(done)
 }
@@ -908,7 +901,8 @@ fn try_words_ok(app: &App, r: &Routine, words: &str) -> bool {
 /// The row's menu and the sheet's acts: `run` (Run now), `try` (Try once
 /// now, with `{ words }` in its body when the sheet has them), `start`
 /// (Start it), `allow`, `pause`, `resume`, `remove` (Cancel, on a draft),
-/// `restore`, `stop` (1.63: the run under way).
+/// `restore`, `stop` (1.63: the run under way); and 2.5's `keep` (keep the
+/// old version, on a new version's card) and `again` (one that ended).
 pub(crate) async fn routine_act(
     State(app): S,
     headers: HeaderMap,
@@ -923,6 +917,9 @@ pub(crate) async fn routine_act(
         return StatusCode::NOT_FOUND.into_response();
     };
     let root = std::path::PathBuf::from(&desk.root);
+    if r.org_id != 0 && !matches!(act.as_str(), "run" | "stop") {
+        return refused(StatusCode::CONFLICT, ORGS);
+    }
     let done = match act.as_str() {
         "run" | "try" => {
             let words = serde_json::from_slice::<ActBody>(&body)
@@ -958,9 +955,40 @@ pub(crate) async fn routine_act(
             };
         }
         "start" | "allow" => match allow_now(&app, &r, &root, act == "start") {
-            Ok(d) => Ok(d),
+            Ok(d) => {
+                // 2.5: what was allowed is copied, so it runs on as this
+                // whatever the file becomes.
+                if d {
+                    super::routine_run::keep_copy(&app, r.id, &root).await;
+                }
+                Ok(d)
+            }
             Err(why) => return refused(StatusCode::CONFLICT, why),
         },
+        // 2.5: the new version is passed over, and its card with it.
+        "keep" => {
+            if r.stuck.is_empty() {
+                return refused(StatusCode::CONFLICT, "there is no new version to pass over");
+            }
+            let key = super::routine_run::version_key(&r, &root, &r.stuck).await;
+            let done = app.store.clocked(|c, _| routine::decline(c, r.id, &key));
+            if matches!(done, Ok(true)) {
+                super::api_thread::threads_moved(&app, id);
+            }
+            done
+        }
+        // Removed, its panel goes too, stopped first if a run is in it: kept
+        // in the back, it held one of the four slots every routine needs.
+        "remove" => {
+            super::routine_run::stop(&app, &r);
+            let done = app
+                .store
+                .clocked(|c, now| routine::act(c, r.id, routine::Act::Remove, now));
+            if matches!(done, Ok(true)) {
+                super::routine_run::free_left(&app, Some(r.desk_id));
+            }
+            done
+        }
         word => match routine::Act::of(word) {
             Some(a) => app.store.clocked(|c, now| routine::act(c, r.id, a, now)),
             None => return StatusCode::NOT_FOUND.into_response(),
@@ -1039,6 +1067,42 @@ mod tests {
     }
 
     #[test]
+    fn a_when_is_read_back_for_the_sheet() {
+        let now = 1_800_000_000;
+        let v = when_json("every day 9 13:00; every mon 9:30 case", now);
+        assert_eq!(v["lines"].as_array().unwrap().len(), 2);
+        assert_eq!(v["lines"][0]["every"], "every day 09:00 13:00");
+        assert_eq!(v["lines"][1]["words"], "case");
+        assert!(v["lines"][0]["next"].as_i64().unwrap() > now);
+        assert!(when_json("whenever", now)["error"].is_string());
+        assert_eq!(when_json("  ", now)["lines"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_when_is_said_in_one_line_that_reads_back() {
+        let said = |every: &str, words: &str, gated: bool| times::Said {
+            every: every.into(),
+            words: words.into(),
+            gated,
+            next: 0,
+        };
+        let line = when_line(&[
+            said("every day 09:30 13:00", "", true),
+            said("every mon 09:30", "case", false),
+            said("every hour 08-20", "", true),
+        ]);
+        assert_eq!(
+            line,
+            "every day 09:30 13:00; every mon 09:30 case always; every hour 08-20"
+        );
+        let back = times::when(&line, 1_800_000_000).unwrap();
+        assert_eq!(back.lines.len(), 3);
+        assert_eq!(back.lines[1].words, "case");
+        assert!(!back.lines[1].gated);
+        assert_eq!(when_line(&[]), "");
+    }
+
+    #[test]
     fn a_save_keeps_a_commands_line_and_the_readers_words() {
         let c = Routine {
             name: "bench".into(),
@@ -1105,6 +1169,18 @@ mod save_tests {
         );
         assert!(times_ok(&body(json!([{ "every": "every fortnight" }]))).is_err());
         assert!(times_ok(&body(json!([{ "every": "every day", "words": "/rm" }]))).is_err());
+        // 2.5: the sheet sends the When as one line, and a once in it.
+        let one: SaveBody = serde_json::from_value(
+            json!({ "when": "every day 9 13:00; every mon 9:30 case always; every hour 8-20" }),
+        )
+        .unwrap();
+        let t = times_ok(&one).unwrap().unwrap();
+        assert_eq!(t.len(), 3);
+        assert!(!t[1].gated);
+        let none: SaveBody = serde_json::from_value(json!({ "when": " " })).unwrap();
+        assert_eq!(times_ok(&none).unwrap(), Some(vec![]), "no when");
+        let bad: SaveBody = serde_json::from_value(json!({ "when": "whenever" })).unwrap();
+        assert!(times_ok(&bad).is_err());
         // An older window sends `every` alone; nothing sent keeps them.
         let old: SaveBody = serde_json::from_value(json!({ "every": "every day 07:30" })).unwrap();
         assert_eq!(times_ok(&old).unwrap().unwrap().len(), 1);
@@ -1114,12 +1190,5 @@ mod save_tests {
             Some(vec![]),
             "a draft with no when"
         );
-    }
-
-    #[test]
-    fn a_gate_is_one_line() {
-        assert_eq!(command_ok("Only if", " gate.sh ").unwrap(), "gate.sh");
-        assert!(command_ok("Only if", "a\nb").is_err());
-        assert!(command_ok("Only if", &"x".repeat(401)).is_err());
     }
 }

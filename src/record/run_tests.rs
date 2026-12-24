@@ -124,20 +124,31 @@ fn a_routine_is_proposed_off_switched_on_by_the_reader_and_run_only_when_due() {
 
     routine::mine(&c, &root, 1, key, &Mine::On, T + 10).unwrap();
     assert_eq!(state(&c, key), routine::ON);
-    let row = &routine::table(&c, 1, T + 11).unwrap()[0];
+    let row = &routine::table(&c, &root, 1, T + 11).unwrap()[0];
     assert_eq!((row.next_at, row.due, row.valid), (T + 10 + 1800, 0, true));
     assert!(refused(routine::act(&c, &root, 1, &start, &a, T + 20)).contains("not due"));
     assert!(routine::brief(&c, 1, "", T + 20)
         .unwrap()
         .unwrap()
-        .contains("none due now"));
+        .contains("snyvi starts each at its time"));
+    let at = |now: i64| {
+        routine::standing(&c, 1, now)
+            .unwrap()
+            .into_iter()
+            .find(|(r, _)| r.key == "routines/tidy-people")
+            .map(|(_, at)| at)
+            .unwrap()
+    };
+    assert_eq!(at(T + 20), T + 10 + 1800, "its next time, for the clock");
 
-    // Its time comes: the brief says so, one panel takes it, another cannot.
+    // Its time comes: the one clock sees it due (2.5; the brief said DUE
+    // NOW until then), one panel takes it, another cannot.
     let due = T + 10 + 1800 + 5;
-    assert!(routine::brief(&c, 1, "", due)
+    assert_eq!(at(due), T + 10 + 1800, "due since its time");
+    assert!(!routine::brief(&c, 1, "", due)
         .unwrap()
         .unwrap()
-        .contains("DUE NOW: Tidy People (routines/tidy-people)"));
+        .contains("DUE NOW"));
     let told = routine::act(&c, &root, 1, &Act::Start { key: "" }, &a, due).unwrap();
     assert!(
         told.contains("1. Find people who look like the same person."),
@@ -170,7 +181,7 @@ fn a_routine_is_proposed_off_switched_on_by_the_reader_and_run_only_when_due() {
         due + 60,
     )
     .unwrap();
-    let row = &routine::table(&c, 1, due + 61).unwrap()[0];
+    let row = &routine::table(&c, &root, 1, due + 61).unwrap()[0];
     assert_eq!(row.runs[0].state, "done");
     assert_eq!(row.runs[0].line, "3 merged, 1 left to you");
     assert_eq!((row.due, row.running, row.next_at), (0, false, due + 1800));
@@ -188,7 +199,7 @@ fn a_routine_is_proposed_off_switched_on_by_the_reader_and_run_only_when_due() {
         late + 5,
     )
     .unwrap();
-    let row = &routine::table(&c, 1, late + 6).unwrap()[0];
+    let row = &routine::table(&c, &root, 1, late + 6).unwrap()[0];
     assert!(row.runs[0].late && row.runs[0].state == "failed");
     assert_eq!(row.due, 0, "nothing queued for the hours it missed");
 }
@@ -223,7 +234,7 @@ fn run_now_makes_one_due_paused_agents_start_none_and_an_agent_may_only_pause() 
     routine::mine(&c, &root, 1, key, &Mine::Now, late + 3600).unwrap();
     routine::act(&c, &root, 1, &start, &agent("p2"), late + 3601).unwrap();
     assert_eq!(
-        routine::table(&c, 1, late + 3602).unwrap()[0].runs[1].state,
+        routine::table(&c, &root, 1, late + 3602).unwrap()[0].runs[1].state,
         "no report"
     );
 
@@ -278,7 +289,7 @@ fn a_message_with_no_draft_makes_its_routine_due_and_the_starting_set_is_written
         .iter()
         .filter(|r| r.kind == "skill")
         .all(|r| r.state == routine::ON));
-    assert!(routine::table(&c, 1, T + 2)
+    assert!(routine::table(&c, &root, 1, T + 2)
         .unwrap()
         .iter()
         .all(|r| r.valid));
@@ -305,7 +316,7 @@ fn a_message_with_no_draft_makes_its_routine_due_and_the_starting_set_is_written
     let key = "routines/draft-a-reply";
     routine::mine(&c, &root, 1, key, &Mine::On, T + 10).unwrap();
     assert_eq!(
-        routine::table(&c, 1, T + 11)
+        routine::table(&c, &root, 1, T + 11)
             .unwrap()
             .iter()
             .find(|r| r.key == key)
@@ -320,10 +331,13 @@ fn a_message_with_no_draft_makes_its_routine_due_and_the_starting_set_is_written
         ..Default::default()
     };
     talk::paste(&c, &root, 1, &m, T + 20).unwrap();
-    assert!(routine::brief(&c, 1, "", T + 21)
-        .unwrap()
-        .unwrap()
-        .contains("DUE NOW: Draft a reply"));
+    assert!(
+        routine::standing(&c, 1, T + 21)
+            .unwrap()
+            .iter()
+            .any(|(r, at)| r.key == key && *at > 0 && *at <= T + 21),
+        "a message with no draft makes it due, for the clock"
+    );
     let told = routine::act(&c, &root, 1, &Act::Start { key: "" }, &agent("p1"), T + 22).unwrap();
     assert!(
         told.contains("skills/reply") && !told.contains("late"),
@@ -609,4 +623,51 @@ fn a_rule_the_reader_reworded_is_listed_in_their_words() {
     );
     let book = read(&c, &root, 1, "handbook").unwrap().unwrap();
     assert!(!book.body.contains(line));
+}
+
+/// 2.5: the one clock starts a session for a routine that is due
+/// (`routine::begin`), and that panel's `org_routine start` is handed the
+/// steps; another panel is not, and the time is not due a second time.
+#[test]
+fn a_run_snyvi_began_is_handed_its_steps_in_its_panel() {
+    let (_d, root, c) = desk("run-begun");
+    access::set(&c, 1, "routines", Level::Do, T).unwrap();
+    routine::starters(&c, &root, 1, "routine", T).unwrap();
+    let key = "routines/tidy-people";
+    assert!(
+        !routine::begin(&c, 1, key, "p7", T + 1).unwrap(),
+        "it is off"
+    );
+    routine::mine(&c, &root, 1, key, &Mine::On, T + 10).unwrap();
+    let due = routine::standing(&c, 1, T + 11)
+        .unwrap()
+        .into_iter()
+        .find(|(r, _)| r.key == key)
+        .unwrap()
+        .1;
+    assert!(due > T + 11, "armed for its next time");
+    assert!(routine::begin(&c, 1, key, "p7", due + 5).unwrap());
+    let after = routine::standing(&c, 1, due + 6).unwrap();
+    let at = after.iter().find(|(r, _)| r.key == key).unwrap().1;
+    assert!(at > due + 6, "armed again, not due twice: {at}");
+    let told = routine::act(&c, &root, 1, &Act::Start { key: "" }, &agent("p7"), due + 7).unwrap();
+    assert!(
+        told.contains("1. Find people who look like the same person.") && !told.contains("late"),
+        "{told}"
+    );
+    assert!(refused(routine::act(
+        &c,
+        &root,
+        1,
+        &Act::Start { key },
+        &agent("p2"),
+        due + 8
+    ))
+    .contains("running in another panel"));
+    let done = Act::Done {
+        key,
+        line: "nothing: nobody to tidy",
+        ok: true,
+    };
+    routine::act(&c, &root, 1, &done, &agent("p7"), due + 9).unwrap();
 }

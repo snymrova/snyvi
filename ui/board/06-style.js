@@ -15,7 +15,8 @@ const BOARD_CSS = `
 .bd:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
 .bd.bd-panning { cursor: grabbing; }
 .bd-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.bd-frame { position: absolute; }
+.bd-frame { position: absolute; contain: layout style; }
+.bd-tiny .bd-label { display: none; }
 .bd-label { position: absolute; left: 0; bottom: 100%; display: flex; gap: var(--sp-2); align-items: baseline;
   padding: 0 0 6px; white-space: nowrap; font-size: var(--fs-small); color: var(--fg-2);
   transform: scale(calc(1 / var(--bd-k, 1))); transform-origin: 0 100%; }
@@ -38,6 +39,10 @@ const BOARD_CSS = `
    as its page is: a scheme that differs paints the frame opaque. */
 .bd-doc { position: absolute; border: 0; pointer-events: none; background: transparent; color-scheme: light; }
 .bd-sec .bd-sheet { background: transparent; border-radius: 0; }
+/* 2.3 (08-lod.js): a section's picture fills its sheet, and a sheet with
+   neither a picture nor a live section is a plain box under its label. */
+.bd-pic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
+.bd-sheet.bd-box, .bd-sec .bd-sheet.bd-box { background: var(--rule); box-shadow: inset 0 0 0 calc(1px / var(--bd-k, 1)) var(--rule-2); }
 /* The empty board's intro (05-live.js): there only while the board is empty,
    over the canvas, so it coming and going moves nothing. */
 .bd-intro { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 2 * var(--sp-5)));

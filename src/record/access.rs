@@ -59,6 +59,8 @@ fn features() -> Vec<&'static str> {
             out.push(k.feature);
         }
     }
+    // 2.4: every kind of the reader's own is under one row.
+    out.push(kind::FEATURE);
     out
 }
 

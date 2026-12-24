@@ -123,12 +123,20 @@ function taskRow(c, r, body) {
     ${body ? `<small class="org-dm">Done means: ${esc(body)}</small>` : ""}${c.waitingFor(r.key).length ? '<small class="org-wn">a change waits</small>' : ""}</div><span class="org-u">${holder(c, r)}</span></div>`;
 }
 
+/* 2.2: Work's four parts as one row. Documents is its own view (it has a
+ * reader beside its list), so from there the other three are ways back. */
+function parts(c, tab) {
+  const s = c.S, fresh = s.docs.filter(x => x.unread).length, away = tab === "documents" ? "tabto" : "tab";
+  const b = (k, name, n) => `<button data-${k === "documents" ? "view" : away}="${k}" aria-pressed="${tab === k}">${name} ${n || ""}</button>`;
+  return `<div class="org-top"><h3>Work</h3><span class="org-tabs" role="group" aria-label="Goals, tasks, notes or documents">${b("goals", "Goals", goals(c).length)}${b("tasks", "Tasks", tasks(c).filter(openTask).length)}${b("notes", "Notes", s.notes.filter(openNote).length)}${b("documents", "Documents", fresh ? `${fresh} new` : s.docs.length)}</span>`;
+}
+
 function work(c) {
   const s = c.S, { esc } = s.ctx, gs = goals(c), ts = tasks(c), open = ts.filter(openTask);
   const stale = open.filter(r => fact(r, "Holder") && Date.now() / 1000 - r.updated_at > 7 * DAY).length;
   const nopen = s.notes.filter(openNote).length;
   const tab = ["notes", "tasks"].includes(s.tab) ? s.tab : "goals";
-  const head = `<div class="org-top"><h3>Work</h3><span class="org-tabs" role="group" aria-label="Goals, tasks or notes"><button data-tab="goals" aria-pressed="${tab === "goals"}">Goals ${gs.length || ""}</button><button data-tab="tasks" aria-pressed="${tab === "tasks"}">Tasks ${open.length || ""}</button><button data-tab="notes" aria-pressed="${tab === "notes"}">Notes ${nopen || ""}</button></span>`;
+  const head = parts(c, tab);
   if (tab === "notes") return `${head}<span class="org-mu">${notesLine(c)}</span></div>${notes(c)}`;
   if (tab === "tasks") return `${head}<span class="org-mu">${c.plural(open.length, "open task", "open tasks")}</span><span class="org-u"><button class="l" data-tnew>New task</button></span></div>${s.form === "task" ? taskForm(c) : ""}${flat(c, open)}`;
   const mine = k => ts.filter(r => fact(r, "Goal") === k && (s.wf ? passes(r, s.wf) && openTask(r) : true));
@@ -263,9 +271,9 @@ function reader(c) {
 function documents(c) {
   const s = c.S, { esc } = s.ctx, fresh = s.docs.filter(x => x.unread).length;
   const rows = docRows(c);
-  return `<div class="org-top"><h3>Documents</h3><span class="org-mu">${s.docs.length}${fresh ? ` · ${fresh} new` : ""}</span></div>
+  return `${parts(c, "documents")}<span class="org-mu">What agents sent from its desks' panels</span></div>
     <div class="org-fl">${[["", "All"], ["yes", "Waiting for your yes"], ["new", "Not read yet"]].map(([v, n]) => `<button class="org-tag" data-docf="${v}" aria-pressed="${(s.docf || "") === v}">${n}</button>`).join("")}<input data-dq value="${esc(s.dq || "")}" placeholder="Find…" aria-label="Find a document"></div>
-    <div class="org-dl"><div class="org-card">${rows || `<div class="org-li"><div class="org-mu">${s.docs.length ? "None match." : "Nothing yet. A plan, a review or a report an agent sends from this desk's panels lands here."}</div></div>`}</div><div>${reader(c)}</div></div>`;
+    <div class="org-dl"><div class="org-card">${rows || `<div class="org-li"><div class="org-mu">${s.docs.length ? "None match." : "Nothing yet. A plan, a review or a report an agent sends from a panel on one of its desks lands here."}</div></div>`}</div><div>${reader(c)}</div></div>`;
 }
 
 // ---------- drawing and the presses ----------
@@ -286,7 +294,7 @@ async function openDoc(c, id) {
 export function input(c, t) {
   if (!t.matches("[data-dq]")) return false;
   c.S.dq = t.value; const at = t.selectionStart; c.draw();
-  const q = c.S.el.querySelector("[data-dq]"); q.focus(); q.setSelectionRange(at, at);
+  const q = c.S.$("[data-dq]"); q.focus(); q.setSelectionRange(at, at);
   return true;
 }
 

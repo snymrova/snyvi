@@ -91,6 +91,8 @@ pub fn propose(
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| routine::OFF.to_string());
     }
+    // 2.4: what holds a change for the reader whatever the table says.
+    let hold = holds(conn, root, desk, &mut settled, from.pane, now)?;
     if run::paused(conn, desk)? > 0 {
         // Said in the log, so the reader sees on resume what was turned away.
         let turned: i64 = conn.query_row(
@@ -137,7 +139,15 @@ pub fn propose(
             may.name()
         ));
     }
-    if may == access::Level::Do && !from.wait && !switched {
+    // 2.2: a dashboard that would not draw is turned back here, with the
+    // kinds there are, and never reaches the reader.
+    if k.name == "dashboard" {
+        let unfit = dashboard::unfit(conn, desk, &settled.body)?;
+        if !unfit.is_empty() {
+            return refuse(unfit);
+        }
+    }
+    if may == access::Level::Do && !from.wait && !switched && !hold {
         let wrote: i64 = conn.query_row(
             "SELECT COUNT(*) FROM org_log WHERE org_id = ?1 AND who = 'agent' AND act = 'wrote' AND at > ?2",
             params![desk, now - 3600],
@@ -194,6 +204,41 @@ pub fn propose(
         now,
     )?;
     Ok(Outcome::Waiting(id))
+}
+
+/// 2.4: whether a draft waits for the reader at any level, with its state
+/// set to the stage it will have. Three things hold one:
+///
+/// - It is the list of fields of a kind of the reader's own. That list is
+///   never an agent's to write: its stages say what waits from then on.
+/// - It moves a record into a stage of the reader's (`kind::gate`). A state
+///   that is no stage of its kind is refused here.
+/// - The panel holds a routine's first run (`routine::first_run`).
+///
+/// A record of a kind this organization does not have is refused.
+fn holds(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    settled: &mut Settled,
+    pane: &str,
+    now: i64,
+) -> Result<bool> {
+    let k = settled.k;
+    let defines = k.name == "collection" && {
+        let name = settled.key.rsplit('/').next().unwrap_or("");
+        kind::may_define(root, name)?;
+        kind::known(name).is_some()
+    };
+    if !kind::has(root, k) {
+        return refuse(format!(
+            "this organization has no kind \"{}\" yet; propose its list of fields first (kind collection, key collections/{}), and its records after the user's yes",
+            k.name, k.name
+        ));
+    }
+    let g = kind::gate(conn, root, desk, settled)?;
+    settled.state = g.state;
+    Ok(defines || g.yours || routine::first_run(conn, desk, pane, now)?)
 }
 
 /// A proposal's row: waiting when `answer` is empty, or one the table let

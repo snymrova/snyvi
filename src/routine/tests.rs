@@ -11,6 +11,8 @@ fn db() -> Connection {
     conn.execute_batch(TRIGGER_COLUMNS_1_63).unwrap();
     conn.execute_batch(crate::news::SCHEMA_1_66).unwrap();
     conn.execute_batch(YOU_COLUMNS_1_66).unwrap();
+    conn.execute_batch(times::ONCE_COLUMN_2_5).unwrap();
+    conn.execute_batch(SCHEMA_2_5).unwrap();
     conn.execute(
         "INSERT INTO desks(id, name, root, created_at) VALUES(1, 'news', '/tmp/news', 1)",
         [],
@@ -57,6 +59,39 @@ fn a_line_with_a_cadence_is_a_routine_and_its_first_word_the_command() {
     );
     assert_eq!(line("/bench main").every, None);
     assert_eq!(from_line(""), None);
+}
+
+/// 2.5: after a `/command` typed in the field a once is read as its when;
+/// a number that is the command's own word, or a date in the reader's own
+/// words, is not.
+#[test]
+fn a_command_typed_with_a_date_runs_once() {
+    // Wed 23 Dec 2026, 07:00 UTC.
+    let (now, off) = (1_798_009_200, time::UtcOffset::UTC);
+    let l = |t: &str| typed(t, now, off).unwrap();
+    let sale = l("/sale tomorrow 9");
+    assert_eq!((sale.name.as_str(), sale.cmd.as_str()), ("sale", "sale"));
+    assert_eq!(
+        sale.every.unwrap().words(),
+        "24 dec 2026 09:00",
+        "one time, as said"
+    );
+    let main = l("/bench main, fri 18:00");
+    assert_eq!(main.name, "bench main");
+    assert!(main.every.is_some());
+    for own in [
+        "/tag 5304",
+        "/bench 9",
+        "/news",
+        "write the post tomorrow 9",
+    ] {
+        assert_eq!(l(own).every, None, "{own}");
+    }
+    assert_eq!(l("/tag 5304").name, "tag 5304");
+    assert_eq!(
+        l("/news every day 9").every.unwrap().words(),
+        "every day 09:00"
+    );
 }
 
 /// A name no one's `~/.claude` has, so the reader's own never answer.
@@ -157,6 +192,8 @@ fn a_routine_from_before_1_53_stays_live_with_its_file() {
     conn.execute_batch(crate::thread::SCHEMA).unwrap();
     conn.execute_batch(crate::news::SCHEMA_1_66).unwrap();
     conn.execute_batch(YOU_COLUMNS_1_66).unwrap();
+    conn.execute_batch(times::ONCE_COLUMN_2_5).unwrap();
+    conn.execute_batch(SCHEMA_2_5).unwrap();
     let a = get(&conn, 1).unwrap().unwrap();
     assert_eq!(
         (a.state(), a.started_at, a.file.as_str()),
@@ -167,10 +204,11 @@ fn a_routine_from_before_1_53_stays_live_with_its_file() {
 
 #[test]
 fn what_waits_for_the_reader_is_denied_in_the_runs_settings() {
-    let waits =
-        waits_ok("python3 -I newsroom/publish.py *\n\n  Bash(python3 newsroom/render.py *)  \n")
-            .unwrap();
-    let s = settings(&["Bash(git push *)"], &waits, None);
+    let waits = vec![
+        "python3 -I newsroom/publish.py *".to_string(),
+        "Bash(python3 newsroom/render.py *)".to_string(),
+    ];
+    let s = settings(&["Bash(git push *)"], &waits);
     let deny: Vec<&str> = s["permissions"]["deny"]
         .as_array()
         .unwrap()
@@ -190,8 +228,6 @@ fn what_waits_for_the_reader_is_denied_in_the_runs_settings() {
         1,
         "deny rules and nothing else"
     );
-    assert_eq!(waits_ok("a\u{7}b"), None);
-    assert_eq!(waits_ok(&"x\n".repeat(13)), None);
 }
 
 #[test]
@@ -305,12 +341,6 @@ fn paused_closed_offered_or_removed_never_ring() {
             words: String::new(),
             gated: true,
         }]),
-        waits: vec![],
-        minutes: 25,
-        five_hour: 80,
-        hash: "h2".into(),
-        file: "f".into(),
-        ..Save::default()
     };
     assert!(save(&mut c, b.id, &s, now).unwrap());
     let saved = get(&c, b.id).unwrap().unwrap();
@@ -318,18 +348,16 @@ fn paused_closed_offered_or_removed_never_ring() {
     assert_eq!(ids(&c), vec![a.id]);
     assert!(start(&c, b.id, "h2", "f", now).unwrap());
     assert_eq!(ids(&c), vec![a.id, b.id]);
-    // A live routine's Save allows its file as it is.
-    assert!(save(
-        &mut c,
-        b.id,
-        &Save {
-            hash: "h3".into(),
-            ..s
-        },
-        now
-    )
-    .unwrap());
-    assert_eq!(get(&c, b.id).unwrap().unwrap().cmd_hash, "h3");
+    // 2.5: a live routine's Save is its line and its When. A new version
+    // waiting on it still waits: only Allow lets a changed file run.
+    assert!(set_copy(&c, b.id, "h2").unwrap());
+    assert!(stuck(&c, b.id, "changed · Allow", now).unwrap());
+    assert!(save(&mut c, b.id, &s, now).unwrap());
+    let r = get(&c, b.id).unwrap().unwrap();
+    assert_eq!(
+        (r.cmd_hash.as_str(), r.copy.as_str(), r.stuck.as_str()),
+        ("h2", "h2", "changed · Allow")
+    );
 }
 
 #[test]
@@ -662,71 +690,169 @@ fn a_changed_script_in_the_routines_folder_reads_as_changed() {
     assert!(places::scripts_text(&p, NEWS).contains("omdbot watch --all"));
 }
 
-/// 1.63 (step 5): an agent's offer carries its times, gate, model and
-/// effort onto the offer row, and nothing of it rings; the same
-/// call on a draft or a live routine changes nothing, so a token can never
-/// set what the reader allowed.
+/// 2.1.1: a removed routine's panel in the back is one to close, and only
+/// that: not a routine's still on view, not one no routine had, not one the
+/// reader moved into the grid.
 #[test]
-fn an_offer_carries_its_triggers_and_only_an_offer_takes_them() {
+fn a_removed_routines_panel_in_the_back_is_left_and_nothing_else_is() {
     let mut c = db();
-    let now = 1_800_000_000;
-    let t = Triggers {
-        gate: "gate.sh".into(),
-        model: "sonnet".into(),
-        effort: "low".into(),
+    for (id, slot) in [
+        ("gone", 5),
+        ("kept", 6),
+        ("mine", 7),
+        ("grid", 2),
+        ("both", 8),
+    ] {
+        c.execute(
+            "INSERT INTO panes(id, desk_id, slot, cwd, created_at) VALUES(?1, 1, ?2, '/tmp/news', 1)",
+            params![id, slot],
+        )
+        .unwrap();
+    }
+    let mut made = |name: &str| {
+        let Added::Routine(r) = add(
+            &mut c,
+            1,
+            &line(&format!("{name} · every day 07:30")),
+            &[],
+            "",
+            &Offer::default(),
+            1,
+        )
+        .unwrap() else {
+            panic!("added");
+        };
+        r.id
     };
-    let offer = match add(
+    let ids: Vec<i64> = ["a", "b", "c", "d"].into_iter().map(&mut made).collect();
+    for (id, pane) in ids.iter().zip(["gone", "kept", "grid", "both"]) {
+        set_pane(&c, *id, pane).unwrap();
+    }
+    assert!(
+        left_panels(&c, Some(1)).unwrap().is_empty(),
+        "nothing removed yet"
+    );
+    for id in [ids[0], ids[2], ids[3]] {
+        assert!(act(&c, id, Act::Remove, 10).unwrap());
+    }
+    // "both": a removed routine's, and a routine on view runs in it too.
+    let Added::Routine(e) = add(
         &mut c,
         1,
-        &line("pro-forum"),
+        &line("e · every day 08:00"),
         &[],
         "",
-        &Offer {
-            by: "panel 2",
-            pane: "p1",
-        },
-        now,
-    )
-    .unwrap()
-    {
-        Added::Routine(r) => *r,
-        other => panic!("{other:?}"),
-    };
-    let lines = [
-        when("every day 09:30", "", true),
-        when("every mon 09:30", "case", false),
-    ];
-    assert!(offered(&mut c, offer.id, &lines, &t, now).unwrap());
-    let o = get(&c, offer.id).unwrap().unwrap();
-    assert_eq!(
-        (
-            o.state(),
-            o.gate.as_str(),
-            o.model.as_str(),
-            o.effort.as_str()
-        ),
-        ("offer", "gate.sh", "sonnet", "low")
-    );
-    assert_eq!(times::times_of(&c, o.id).unwrap().len(), 2);
-    assert!(
-        due(&c, now + 30 * 86_400)
-            .unwrap()
-            .iter()
-            .all(|r| r.id != o.id),
-        "an offer never rings"
-    );
-    let d = draft(&mut c, "standup", now);
-    assert!(!offered(&mut c, d.id, &lines, &t, now).unwrap());
-    let live = draft(&mut c, "news · every day 07:30", now);
-    assert!(start(&c, live.id, "h", "", now).unwrap());
-    assert!(!offered(&mut c, live.id, &lines, &t, now).unwrap());
-    for id in [d.id, live.id] {
-        let r = get(&c, id).unwrap().unwrap();
-        assert!(r.gate.is_empty() && r.model.is_empty(), "{}", r.name);
-    }
-    assert_eq!(
-        times::times_of(&c, live.id).unwrap().len(),
+        &Offer::default(),
         1,
-        "a live routine keeps its time"
+    )
+    .unwrap() else {
+        panic!("added");
+    };
+    set_pane(&c, e.id, "both").unwrap();
+    assert_eq!(left_panels(&c, Some(1)).unwrap(), vec!["gone"]);
+    assert_eq!(left_panels(&c, None).unwrap(), vec!["gone"]);
+    assert!(left_panels(&c, Some(2)).unwrap().is_empty());
+}
+
+/// 2.5: a routine ends, and then it is neither due, nor on the rail, nor
+/// in the way of a new one by its name; Again brings it back to its hours.
+#[test]
+fn a_routine_that_ended_runs_no_more_until_again() {
+    let mut c = db();
+    let now = 1_800_000_000;
+    let r = draft(&mut c, "launch · every day 07:30", now);
+    assert!(start(&c, r.id, "h", "", now).unwrap());
+    assert!(finish(&c, r.id, now + 60).unwrap());
+    let e = get(&c, r.id).unwrap().unwrap();
+    assert_eq!((e.state(), e.ended_at), ("ended", now + 60));
+    assert!(due(&c, now + 30 * 86_400).unwrap().is_empty());
+    assert!(for_desk(&c, 1).unwrap().is_empty());
+    assert_eq!(ended_of(&c, 1, 5).unwrap().len(), 1);
+    assert!(act(&c, r.id, Act::Again, now + 120).unwrap());
+    let a = get(&c, r.id).unwrap().unwrap();
+    assert_eq!((a.state(), a.ended_at), ("live", 0));
+    assert!(a.due_at > now + 120, "its next hour, not one it missed");
+}
+
+/// 2.5: a held routine is not due until its hold is over, and three runs
+/// that find nothing are counted for the brief's hint.
+#[test]
+fn a_hold_keeps_a_routine_from_ringing_and_idle_runs_are_counted() {
+    let mut c = db();
+    let now = 1_800_000_000;
+    let r = draft(&mut c, "news · every day 07:30", now);
+    assert!(start(&c, r.id, "h", "", now).unwrap());
+    let at = get(&c, r.id).unwrap().unwrap().due_at;
+    hold(&c, r.id, at + 3600).unwrap();
+    assert!(due(&c, at + 60).unwrap().is_empty(), "held");
+    assert_eq!(due(&c, at + 3601).unwrap().len(), 1);
+    for i in 0..IDLE_RUNS {
+        began(&c, r.id, "you", "/news", SESSION, at + 4000 + i * 10).unwrap();
+        ended_as(
+            &c,
+            r.id,
+            "done",
+            "nothing: no news",
+            Outcome::Nothing,
+            at + 4005 + i * 10,
+        )
+        .unwrap();
+    }
+    let n = get(&c, r.id).unwrap().unwrap();
+    assert_eq!((n.idle, n.outcome.as_str()), (IDLE_RUNS, "nothing"));
+    began(&c, r.id, "you", "/news", SESSION, at + 5000).unwrap();
+    ended_as(&c, r.id, "done", "Posted 2.", Outcome::Did, at + 5005).unwrap();
+    assert_eq!(get(&c, r.id).unwrap().unwrap().idle, 0);
+}
+
+/// 2.5: an organization's routine is mirrored as a row: made when it is
+/// on, due when its record says so, out of view when it is off, and back
+/// with its history when it is on again.
+#[test]
+fn an_organizations_routine_is_mirrored_as_a_row() {
+    let c = db();
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS org_desks(org_id INTEGER, desk_id INTEGER);
+         INSERT INTO org_desks(org_id, desk_id) VALUES(7, 1);",
+    )
+    .unwrap();
+    let now = 1_800_000_000;
+    assert_eq!(org::desk_for(&c, 7, "").unwrap(), Some(1));
+    assert_eq!(org::desk_for(&c, 7, "no such desk").unwrap(), Some(1));
+    assert_eq!(org::desk_for(&c, 8, "").unwrap(), None);
+    let mut m = org::Mirror {
+        org: 7,
+        desk: 1,
+        key: "routines/tidy-people",
+        title: "Tidy People",
+        when: "daily 08:00",
+        on: false,
+        paused: false,
+        script: false,
+        due_at: 0,
+    };
+    assert_eq!(org::mirror(&c, &m, now).unwrap(), None, "off: no row");
+    m.on = true;
+    m.due_at = now + 600;
+    assert_eq!(org::mirror(&c, &m, now).unwrap(), Some(1));
+    assert_eq!(org::mirror(&c, &m, now).unwrap(), None, "nothing moved");
+    let r = org::row_of(&c, 7, m.key).unwrap().unwrap();
+    assert_eq!(
+        (r.kind.as_str(), r.state(), r.name.as_str(), r.org_id),
+        (RECORD, "live", "Tidy People", 7)
     );
+    assert!(due(&c, now).unwrap().is_empty());
+    assert_eq!(
+        due(&c, now + 601).unwrap().len(),
+        1,
+        "the one clock sees it"
+    );
+    m.on = false;
+    assert_eq!(org::mirror(&c, &m, now + 700).unwrap(), Some(1));
+    assert!(for_desk(&c, 1).unwrap().is_empty(), "off: out of view");
+    m.on = true;
+    org::mirror(&c, &m, now + 800).unwrap();
+    assert_eq!(for_desk(&c, 1).unwrap()[0].id, r.id, "the same row, back");
+    assert_eq!(org::sweep(&c, 7, &[], now + 900).unwrap(), vec![1]);
+    assert!(for_desk(&c, 1).unwrap().is_empty());
 }

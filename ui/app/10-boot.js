@@ -30,7 +30,7 @@
   // its history entry says so, and a fresh open has none. A friend's code
   // (snyvi://pair/<code>, src/desktop.rs) comes as `/?pair=<code>`: Today,
   // with the pairing sheet over it, once.
-  else if (state.view === "org") showOrg(new URLSearchParams(location.search).get("v"), false, boot.org);
+  else if (state.view === "org") showOrg(new URLSearchParams(location.search).get("v"), false, boot.org, new URLSearchParams(location.search).get("k") || "");
   else if (state.view === "home" && capability && !location.hash && !location.search && !history.state?.home) { history.replaceState({ home: true }, "", "/"); showOrg("today", false); }
   else if (state.view === "home") {
     const code = new URLSearchParams(location.search).get("pair");

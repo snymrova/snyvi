@@ -22,11 +22,13 @@
  *   {snyvi:"board", t:"live", id, data}  numbers for its [data-live] slots
  *   {snyvi:"board", t:"css", css}  the board's shared CSS (1.67, board.css),
  *       put before every section's own
- *   {snyvi:"board", t:"shot", id, n}  a picture of one section, asked for
+ *   {snyvi:"board", t:"shot", id, n, levels?}  a picture of one section,
+ *       asked for; with levels, its bytes at each (2.3)
  * What goes out, to the parent: {snyvi:"board", t:"ready"} once,
  * {snyvi:"board", t:"sizes", sizes:{id: height}} when a section's height
- * moves, and {snyvi:"board", t:"shot", n, id, png} for a picture asked: a
- * PNG data URL, or "" when this engine would not draw one.
+ * moves, and {snyvi:"board", t:"shot", n, id, png, pics, h} for a picture
+ * asked: a PNG data URL, or "" when this engine would not draw one; with
+ * levels, `pics` [{level, buf}] (null when it would not) and the height.
  */
 
 (() => {
@@ -35,6 +37,8 @@
   let pending = 0;
   /** The board's shared CSS, before each section's own. */
   let shared = "";
+  /** The two canvases a picture's sizes are drawn on (`shot`). */
+  const cv = [null, null];
 
   // A section is a page of its own to whoever wrote it: what they gave
   // `body` or `html` is the section's box (the server rewrites the same for
@@ -126,12 +130,18 @@
    *  drawn on a canvas, read back as a PNG. The section is drawn as it is
    *  here, less what it loads from the network (a picture, a web font):
    *  an image holds none of that. An engine that will not read such a
-   *  canvas back answers "", and the page says so. */
-  async function shot(id, n) {
-    let png = "";
+   *  canvas back answers "", and the page says so.
+   *
+   *  With `levels` (2.3, the board's kept pictures): the PNG's bytes at one
+   *  picture pixel a CSS pixel over each level -- [1, 2, 4, 8] is full, half,
+   *  quarter and eighth -- and `h`, the section's height here. One draw of the
+   *  markup, a canvas a size. */
+  async function shot(id, n, levels) {
+    let png = "", pics = null, h = 0;
     try {
       const sh = shells.get(id);
-      const w = sh.el.offsetWidth, h = sh.el.offsetHeight;
+      const w = sh.el.offsetWidth;
+      h = sh.el.offsetHeight;
       const rs = document.documentElement.style;
       let vars = "";
       for (let i = 0; i < rs.length; i++) if (rs[i].startsWith("--")) vars += `${rs[i]}:${rs.getPropertyValue(rs[i])};`;
@@ -143,15 +153,38 @@
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`;
       const img = new Image();
       await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); });
-      // Twice the size where that stays small: text in a picture read by an
-      // agent, or pasted into a document, is read at more than one zoom.
-      const k = Math.min(2, 2400 / Math.max(w, 1), 6000 / Math.max(h, 1));
-      const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      png = c.toDataURL("image/png");
-    } catch { png = ""; }
-    tell({ t: "shot", n, id, png });
+      const draw = k => {
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        return c;
+      };
+      if (Array.isArray(levels)) {
+        // The markup is drawn once, at full size; each smaller size is the
+        // one before it halved, on two canvases kept and used in turn, and
+        // emptied after. A canvas a size a section was most of what a
+        // window held while a board's pictures were first made.
+        const out = [];
+        let from = img;
+        for (const l of [1, 2, 4, 8]) {
+          const c = (cv[l === 1 || l === 4 ? 0 : 1] ||= document.createElement("canvas"));
+          c.width = Math.max(1, Math.round(w / l)); c.height = Math.max(1, Math.round(h / l));
+          c.getContext("2d").drawImage(from, 0, 0, c.width, c.height);
+          from = c;
+          if (!levels.includes(l)) continue;
+          const blob = await new Promise(r => c.toBlob(r, "image/png"));
+          out.push({ level: l, buf: await blob.arrayBuffer() });
+        }
+        for (const c of cv) if (c) { c.width = 0; c.height = 0; }
+        pics = out;
+      } else {
+        // Twice the size where that stays small: text in a picture read by
+        // an agent, or pasted into a document, is read at more than one zoom.
+        png = draw(Math.min(2, 2400 / Math.max(w, 1), 6000 / Math.max(h, 1))).toDataURL("image/png");
+      }
+    } catch { png = ""; pics = null; }
+    const m = { snyvi: "board", t: "shot", n, id, png, pics, h };
+    parent.postMessage(m, "*", pics ? pics.map(x => x.buf) : []);
   }
 
   /** `a.b` in `data`, or undefined. */
@@ -189,7 +222,7 @@
       const css = typeof m.css === "string" ? m.css : "";
       if (css !== shared) { shared = css; for (const sh of shells.values()) fill(sh); }
     } else if (m.t === "shot") {
-      shot(m.id, m.n);
+      shot(m.id, m.n, m.levels);
     }
   });
 

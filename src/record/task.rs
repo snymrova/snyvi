@@ -104,7 +104,7 @@ fn mark_line(body: &str, n: usize, met: bool, proof: &str) -> Option<String> {
     hit.then(|| format!("{}\n", out.join("\n")))
 }
 
-pub(super) fn fact<'a>(facts: &'a [(String, String)], name: &str) -> &'a str {
+pub(crate) fn fact<'a>(facts: &'a [(String, String)], name: &str) -> &'a str {
     facts
         .iter()
         .find(|(n, _)| n.eq_ignore_ascii_case(name))

@@ -29,6 +29,18 @@ const ZOOM_MIN = 0.05, ZOOM_MAX = 4;
 /** The margin `fit` leaves round what it fits, in screen pixels. */
 const FIT_PAD = 48;
 let o = null;            // what `open` was handed
+let wired = null;        // what ends this open's listeners on the host
+/** The host's size, kept: measured when the board opens and when the host
+ *  is resized, not each time it is needed. Measuring it with a board's
+ *  boxes just added laid every one of them out there and then, twice in
+ *  one open of a board (2.3). */
+let hostBox = { w: 0, h: 0 };
+let hostRO = null;
+function hostMeasure() {
+  if (!host) return;
+  const r = host.getBoundingClientRect();
+  hostBox = { w: r.width, h: r.height };
+}
 let host = null, world = null, bar = null, list = null;
 let board = null;        // the last read: {id, name, hash, frames, tokens, focus}
 let view = { x: 0, y: 0, k: 1 };
@@ -55,6 +67,7 @@ function applyView() {
   if (world) world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   if (host) host.style.setProperty("--bd-k", String(view.k));
   viewKept();
+  lodMoved();
 }
 
 /** Zoom by `by` about the point (cx, cy) on screen, so what is under the
@@ -75,7 +88,7 @@ function fit(frames) {
   if (!fs.length || !host) return;
   const x0 = Math.min(...fs.map(f => f.x)), y0 = Math.min(...fs.map(f => f.y));
   const x1 = Math.max(...fs.map(f => f.x + f.w)), y1 = Math.max(...fs.map(f => f.y + heightOf(f) + 28));
-  const r = host.getBoundingClientRect();
+  const r = { width: hostBox.w, height: hostBox.h };
   const k = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN,
     Math.min((r.width - 2 * FIT_PAD) / Math.max(1, x1 - x0), (r.height - 2 * FIT_PAD) / Math.max(1, y1 - y0))));
   view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: (r.height - (y1 - y0 + 28) * k) / 2 - (y0 - 28) * k };
@@ -87,12 +100,18 @@ function fit(frames) {
  *  moved is a pan, not a click: it does not clear the selection. */
 function wire() {
   let drag = null;
-  host.addEventListener("pointerdown", e => {
+  // The host is the views part's and outlives a board: opened again, it
+  // would be listened to twice, and a wheel would pan and zoom twice over
+  // (2.3; each board opened in a window made the next one faster to fly
+  // past). What this open listens to ends when it closes.
+  wired = new AbortController();
+  const on = (type, fn, opts) => host.addEventListener(type, fn, { ...opts, signal: wired.signal });
+  on("pointerdown", e => {
     if (e.button !== 0 || e.target.closest(".bd-bar, .bd-list")) return;
     drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, on: e.target.closest(".bd-frame") };
     host.setPointerCapture(e.pointerId);
   });
-  host.addEventListener("pointermove", e => {
+  on("pointermove", e => {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
@@ -108,15 +127,15 @@ function wire() {
     host.classList.remove("bd-panning");
     if (!d.moved) pick(d.on && d.on.dataset.id, e.shiftKey || e.metaKey || e.ctrlKey);
   };
-  host.addEventListener("pointerup", end);
-  host.addEventListener("pointercancel", () => { drag = null; host.classList.remove("bd-panning"); });
-  host.addEventListener("wheel", e => {
+  on("pointerup", end);
+  on("pointercancel", () => { drag = null; host.classList.remove("bd-panning"); });
+  on("wheel", e => {
     e.preventDefault();
     touched = true;
     if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY / 300), e.clientX, e.clientY);
     else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
   }, { passive: false });
-  host.addEventListener("keydown", e => {
+  on("keydown", e => {
     if (e.target.closest("input, textarea")) {
       // Esc in the bar's field puts the bar back.
       if (e.key === "Escape" && barMode) { barMode = ""; paintBar(); e.preventDefault(); e.stopPropagation(); }

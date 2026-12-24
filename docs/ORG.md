@@ -248,13 +248,35 @@ the file's words, and its `When` is one of `every N min` (5 to 720),
 HH:MM`, `on message`, or nothing for by hand. Its state is `off`, `on` or
 `paused`.
 
-snyvi starts no agent. A routine that is due is named in every panel's
-brief (DUE NOW); the first agent to call `org_routine start` is handed
-the steps and holds the run until `org_routine done` with one line, which
-the reader sees on Today under Watched and on the routine's sheet. A time
-missed runs once, late, and nothing queues. Paused agents start nothing.
-An agent cannot start one that is not due; the reader's "Run now" makes
-it due. An agent may pause a routine with why.
+From 2.5 snyvi starts what is due, on the one clock a desk's own routines
+run on (`src/routine/org.rs`, `src/server/script_run.rs`,
+`src/server/routine_run.rs`). Every half minute each routine record is
+mirrored onto a row of `routines` (`org_id`, `kind` `record` or `script`,
+`cmd` the record's key): the desk it runs on (its `Desk` fact, else the
+organization's first open desk), whether it is on, and since when it is
+due, which is still the record's own answer (`record::routine::standing`).
+The row is written from the record and never the other way. When it rings,
+a record with steps gets a session in a panel of that desk, started with
+snyvi's own sentence around the record's key and nothing else of the
+record; the run is written for that panel (`record::routine::begin`), so
+its `org_routine start` is handed the steps and `org_routine done` is its
+report, which the reader sees on Today under Watched, on the routine's
+page and on the desk's rail. A record that names a `Script` is run by
+snyvi with no session. One routine runs at a time on a desk, the account's
+limit holds a start until the window opens, and a time that could not
+start runs once, late, and says so: nothing queues. Paused agents start
+nothing. An agent starts none itself; the reader's "Run now" makes one
+due. An agent may pause a routine with why.
+
+Until 2.5 snyvi started no agent: a routine that was due was named in
+every panel's brief (DUE NOW) and the first agent to ask took it, and
+scripts had a clock of their own.
+
+Two things are still the organization's own and not the desk engine's:
+the forms of `When` (`every N min` and `on message` have no desk
+equivalent, so the record stays the reader of its own time), and
+`org_runs`, which the agent's start and done, the first-run rule and
+Today read; a script's run is kept on its row too.
 
 Only the reader switches one on. An agent's proposal of a routine or a
 skill waits for a yes at any level, Do included; a new one is written
@@ -280,7 +302,57 @@ names the review in `read`.
 `ui/org-run.js`: Routines and Skills (39, 45), a correction becomes a rule
 (47), the weekly review (18), Settings (31) with "Remove from view" (the
 folder stays, opening Organization on the desk brings it back), Features
-(14, the five later ones drawn as later), and All organizations (15).
+(14, the five later ones drawn as later). All organizations (15) left in
+2.2: the Nav's switcher is the list.
+
+## Kinds of the business's own, and a sheet brought in (2.4)
+
+Until 2.4 every kind was in `record::KINDS`. A kind the business names
+itself is one file, `collections/<name>.md` (`src/record/kind.rs`): the name
+is the file's, its records are in the folder of that name
+(`orders/christmas-box.md`), its fields are the lines `fields::parse` reads
+(which now stop at the first `## `), and under `## Stages` its stages, a
+line each; `- Confirmed: you` is a stage only the reader moves a record
+into. A record's stage is its `state`. All of these kinds are under one row
+of the access table, `records`.
+
+The crate takes a kind as `&'static Kind`, so a name first seen is kept for
+the life of the daemon (`kind::intern`, at most 256). The names are
+process-wide; whether an organization has a kind is its file's to say
+(`kind::has`), asked at every `write`. `reindex` reads the folder's
+`collections/` first, so a file dropped in by hand is a kind at the next
+look. The tool's own process (`snyvi mcp`) knows none of this: `org_propose`
+sends a `key` as it is and the daemon reads it.
+
+`propose` holds an agent to the stages (`kind::gate`): a state that is no
+stage is refused with the ones there are, a new record starts at the first,
+and a move into a stage of the reader's waits whatever the table says. A
+change to a kind's own file always waits. `org_set` with the field Stage
+moves a record (`kind::move_to`): a stage of the agent's is written and
+logged as `set`; one of the reader's becomes a proposal.
+
+A **batch** (`src/record/batch.rs`, tables `org_batches` and
+`org_batch_rows`, migration 52) is many records under one yes: `org_propose`
+with `rows`. It always waits. The reader's first yes writes what it defines
+(kinds, routines, a dashboard) and ten records; their second writes the
+rest. Each field a row sets is noted in `org_fields` as from
+`<file> row N`. A row sent as `unreadable` becomes a gap at the end, twenty
+at most and one more for the remainder. The batch is one `batch` line of
+the Log; its Undo (`batch::undo`) puts back or puts away every record that
+still says what the batch wrote, and counts the ones changed since. snyvi
+opens no file: the agent read the sheet.
+
+A routine's steps may end `(lookup)`, `(rule)` or `(your yes)`
+(`routine::MARKS`); the start text says what each means. Its fact `Needs`
+names the kinds and fields the steps read (`routine::missing`), and it
+cannot be switched on while one is missing or while a line of it is still
+a `[guess]`. What a panel proposes while it holds a routine's first run
+(no run of it ever ended `done`) waits for the reader (`routine::first_run`).
+
+The page: `ui/org-kind.js` (lazy): the Records tab (table, board), Settings
+› Kinds, the stage row above a record, and a batch's card on Today.
+`GET …/org` carries `kinds` and `batches`; `POST …/org/batches/{id}` takes
+`say`: `sample`, `rest` or `no`.
 
 ## Fields (1.78)
 
@@ -346,10 +418,45 @@ is pinned; a new value counts up once and its line draws its last point,
 both still under `prefers-reduced-motion`. `GET /api/desks/{id}/org/numbers`
 (capability) serves it.
 
+## The tabs put right (2.2)
+
+One shape for every tab (`ui/app/02a-nav.js`, `ui/app/11-orgs.js`,
+`ui/org.js draw`):
+
+- **Width.** Today keeps its reading column. Every other tab uses the
+  Stage, to 1,088 px (`.td-org.wide`), so a table and a two-pane view fit.
+- **The Head.** The organization's name opens About (`?v=about`, no tab
+  lit). A tab counts what waits on its own page (`counts()` in `org.js`,
+  handed to the Nav as `state.orgN`): Today has no count, the Nav's On you
+  is that. After the tabs stand Find (`/`) and the agent's view of the
+  screen that is open. The tabs scroll inside the Head where they do not fit.
+- **Addresses.** A record's is `?v=<tab>&k=<key>`, a proposal's `k=p:<id>`,
+  a gap's `k=g:<id>`. A reload lands on it, and Back is the list it was
+  opened from.
+- **What waits opens over the page.** A proposal, a gap and a paste draw
+  into Peep (`kind: "node"`), over the tab they were pressed on (`S.under`),
+  and closing is that tab again. The weekly review is a page of its own.
+- **Settings is one row**: Routines, Integrations, Keys, Access, Log, Folder
+  and review, Features, Setup. Documents is a part of Work.
+- **A body is drawn by the daemon** as a document is (`org_record` returns
+  `html`, from `render.rs` and its sanitizer; `api_org::linked` makes
+  `[[key]]` a link the page turns into a button, `dress` in `org.js`). The
+  page's own five-mark reader stays for text that is not a record's body.
+- **A proposed dashboard is checked and drawn.** `dashboard::unfit` refuses
+  one with a panel kind there is not, or a figure that is neither there nor
+  waiting, and says the six kinds. The proposal's screen draws it under
+  "As it would be drawn" (`/numbers?proposal=<id>`).
+- **The brief** names what can be built (BUILD, where Numbers, Knowledge or
+  Routines is at propose), counts in words that agree, and lists four skills
+  and how to find the rest.
+- **About** keeps its body's headings. The fields What we do, Customers and
+  Tone, which said the same thing twice, are no longer defaults, and a list
+  seeded with one loses the line unless a value was set (`fields::retire`).
+
 ## An agent's twelve tools
 
 `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`,
-`org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is about 300 words: About, the handbook's
+`org_task`, `org_reply`, `org_send`, `org_routine`, `org_review` (`src/mcp/org.rs`). The brief is a few hundred words: About, the handbook's
 first lines, the levels, counts, what the reader answered since the agent
 last asked (told once), what waits on them, and what it was not shown.
 `org_find` with a `kind` and no words is that kind's index.

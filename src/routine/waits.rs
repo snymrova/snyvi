@@ -299,6 +299,25 @@ pub fn catches(pattern: &str, text: &str) -> Vec<u32> {
         .collect()
 }
 
+/// What waits for the reader in a run (2.5): what the file's head names
+/// (`places::Head::ask_before`), then what the routine kept from before the
+/// file could say it. A pattern is there once.
+pub fn of(head: &[String], kept: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for w in head.iter().chain(kept) {
+        if !v.contains(w) {
+            v.push(w.clone());
+        }
+    }
+    v
+}
+
+/// The kept patterns the file does not name yet: the brief asks the agent
+/// to move each into the file's head, and each drops once it is there.
+pub fn left(head: &[String], kept: &[String]) -> Vec<String> {
+    kept.iter().filter(|w| !head.contains(w)).cloned().collect()
+}
+
 /// Whether a command is on a Waits list: a run card's Run takes one click.
 pub fn on_list(waits: &[String], cmd: &str) -> bool {
     waits.iter().any(|w| matches(w, cmd))

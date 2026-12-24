@@ -17,10 +17,12 @@
   ICONS.today = '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>';
   ICONS.lib = '<path d="M4.5 4.5v15M9 4.5v15M13.5 6l5 13.5"/>';
   const n2Top = $("#nav-top"), n2Lib = $("#nav-lib"), n2Org = $("#nav-org"), hdEl = $("#hd");
-  const ORG_VIEWS = [["today", "Today"], ["work", "Work"], ["conversations", "Conversations"], ["numbers", "Numbers"], ["people", "People"], ["knowledge", "Knowledge"], ["routines", "Settings"]];
+  const ORG_VIEWS = [["today", "Today"], ["work", "Work"], ["conversations", "Conversations"], ["records", "Records"], ["numbers", "Numbers"], ["people", "People"], ["knowledge", "Knowledge"], ["routines", "Settings"]];
   /** Which tab an organization's view belongs under: a view with no tab of
-   *  its own (Access, the Log, a routine) is part of its Settings. */
-  const orgTab = v => (ORG_VIEWS.find(([k]) => k !== "routines" && String(v || "").startsWith(k.slice(0, 4))) || ORG_VIEWS[6])[0];
+   *  its own (Access, the Log, a routine) is part of its Settings. About is
+   *  under none: the organization's name in the Head is its way in (2.2),
+   *  and Documents are a part of Work. */
+  const orgTab = v => v === "about" ? v : v === "documents" ? "work" : v === "review" ? "today" : (ORG_VIEWS.find(([k]) => k !== "routines" && String(v || "").startsWith(k.slice(0, 4))) || ORG_VIEWS[7])[0];
   let n2Was = "", libWas = "", hdWas = "";
   // The Library's chunk and whether it is on the Stage (04a-library.js): here, since renderNav reads them and runs first.
   let libMod = null, libOn = "", tdMod = null, tdOn = false, frMod = null;
@@ -48,12 +50,21 @@
     const la = n2Lib.querySelector('[data-nav="library"]'), lon = v === "library";
     if (la && la.classList.contains("active") !== lon) { la.classList.toggle("active", lon); if (lon) la.setAttribute("aria-current", "page"); else la.removeAttribute("aria-current"); }
     const title = v === "home" ? "Today" : v === "library" ? "Library" : v === "inbox" ? "Inbox" : v === "org" && o ? (biz ? o.name : "Today") : "";
-    const tabs = v === "org" && biz ? ORG_VIEWS.map(([k, nm]) => `<a href="/org/${o.id}?v=${k}" data-org="${k}"${orgTab(state.orgView) === k ? ' aria-current="page"' : ""}>${nm}</a>`).join("") : "";
+    // 2.2: a tab says how much waits under it (org.js counts, `orgN`), the
+    // name opens About, and what is the whole organization's -- Find, and
+    // the screen as an agent is handed it -- stands after the tabs.
+    const on = v === "org" && biz, c = state.orgN || {};
+    const tabs = on ? "<nav>" + ORG_VIEWS.map(([k, nm]) => `<a href="/org/${o.id}?v=${k}" data-org="${k}"${orgTab(state.orgView) === k ? ' aria-current="page"' : ""}>${nm}${n(c[k], 1)}</a>`).join("") +
+      `</nav><button data-od="box" data-key="/">Find</button><button data-od="agent" aria-pressed="${!!state.orgAgent}" data-tip="As an agent sees it" data-tip-sub="what a panel is handed for this screen">Agent<u>'s view</u></button>` : "";
     const hd = title + "\n" + tabs;
     if (hd !== hdWas) {
       hdWas = hd; hdEl.hidden = !title;
-      hdEl.firstElementChild.textContent = title;
+      if (on) hdEl.firstElementChild.innerHTML = `<a href="/org/${o.id}?v=about" data-org="about">${esc(title)}</a>`;
+      else hdEl.firstElementChild.textContent = title;
       hdEl.lastElementChild.innerHTML = tabs;
+      // The tabs scroll where they do not fit (the right side open, a
+      // narrow window): the one that is open is brought into sight.
+      hdEl.querySelector("nav [aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
   // The organization's name (1.77) is its list, under it (menu.js). In 2.0 it
@@ -62,6 +73,7 @@
     const r = n2Org.getBoundingClientRect();
     menuFor(n2Org, r.left, r.bottom + 4, e.detail === 0);
   });
+  hdEl.addEventListener("click", e => { const b = e.target.closest("[data-od]"); if (b) chunk("org").then(m => m.act(b.dataset.od)); });
   n2Top.addEventListener("click", e => {
     if (!e.target.closest("[data-onyou]")) return;
     // On a desk, On you is the desk's own (ui/desk/10-onyou.js), and it

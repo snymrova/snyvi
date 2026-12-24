@@ -176,13 +176,24 @@ const OLD_1_47: &str =
      ALTER TABLE threads DROP COLUMN told_how; ALTER TABLE threads DROP COLUMN ask_told_at;
      DROP TABLE home_state; ALTER TABLE desks DROP COLUMN rule_asked_at;";
 
+/// 2.5's columns (migration 53), taken off a new database to make an older
+/// one: first in every chain, since each older step drops what they sit on.
+const OLD_2_4: &str = "DROP INDEX routines_org; ALTER TABLE routine_times DROP COLUMN once_at;
+  ALTER TABLE routine_runs DROP COLUMN outcome; ALTER TABLE routines DROP COLUMN org_id;
+  ALTER TABLE routines DROP COLUMN kind; ALTER TABLE routines DROP COLUMN ended_at;
+  ALTER TABLE routines DROP COLUMN copy; ALTER TABLE routines DROP COLUMN declined;
+  ALTER TABLE routines DROP COLUMN retry_at; ALTER TABLE routines DROP COLUMN idle;
+  ALTER TABLE routines DROP COLUMN outcome;";
+
 /// 1.71's step, taken back (step 43, `record::SCHEMA_1_71`): an
 /// organization's records, links, search, access table, log and proposals.
 /// With it 1.77's (step 48, `org::SCHEMA_1_77`): the organizations and each
 /// desk's place in one; the renamed columns go with their tables. And
 /// 1.78's (step 49): the fields table; its columns go with theirs. And
-/// 1.80's (step 51, `vault::SCHEMA_1_80`): the vault and its grants.
+/// 1.80's (step 51, `vault::SCHEMA_1_80`): the vault and its grants. And
+/// 2.4's (step 52, `batch::SCHEMA_2_4`): the batches and their rows.
 const OLD_1_71: &str = "DROP TABLE vault_keys; DROP TABLE vault_grants; DROP TABLE vault_desks;
+  DROP TABLE org_batches; DROP TABLE org_batch_rows;
   DROP TABLE org_records; DROP TABLE org_links; DROP TABLE org_fts;
   DROP TABLE org_access; DROP TABLE org_log; DROP TABLE org_proposals;
   DROP TABLE org_state; DROP TABLE org_gaps; DROP TABLE org_reads; DROP TABLE org_out;
@@ -1145,7 +1156,7 @@ fn a_studio_desk_from_1_15_opens_as_a_desk_on_its_folder() {
          DROP INDEX docs_head; DROP VIEW head_docs; ALTER TABLE docs DROP COLUMN is_head;
          {OLD_1_25}
          {OLD_1_26}
-         {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} {OLD_1_43} {OLD_1_42} {OLD_1_37} {OLD_1_36} {OLD_1_35}
+         {OLD_2_4} {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} {OLD_1_43} {OLD_1_42} {OLD_1_37} {OLD_1_36} {OLD_1_35}
          {OLD_1_33}
          {OLD_1_32}
          {OLD_1_30}
@@ -1434,7 +1445,7 @@ fn a_1_16_database_comes_forward_once() {
              UPDATE docs SET workflow_id = (SELECT id FROM workflows WHERE key = 'W') WHERE id = '{loose}';
              {OLD_1_25}
              {OLD_1_26}
-         {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} {OLD_1_43} {OLD_1_42} {OLD_1_37} {OLD_1_36} {OLD_1_35}
+         {OLD_2_4} {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} {OLD_1_43} {OLD_1_42} {OLD_1_37} {OLD_1_36} {OLD_1_35}
          {OLD_1_33}
          {OLD_1_32}
          {OLD_1_30}
@@ -1969,7 +1980,7 @@ fn a_1_32_database_gains_the_session_column() {
     };
     let conn = Connection::open(&paths.db_path).unwrap();
     conn.execute_batch(&format!(
-        "{OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} {OLD_1_45} {OLD_1_43} {OLD_1_42} {OLD_1_37} {OLD_1_36} {OLD_1_35} {OLD_1_33} PRAGMA user_version = 18;"
+        "{OLD_2_4} {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} {OLD_1_45} {OLD_1_43} {OLD_1_42} {OLD_1_37} {OLD_1_36} {OLD_1_35} {OLD_1_33} PRAGMA user_version = 18;"
     ))
     .unwrap();
     drop(conn);
@@ -2012,7 +2023,7 @@ fn a_1_46_1_database_keeps_its_panel_names() {
     };
     let conn = Connection::open(&paths.db_path).unwrap();
     conn.execute_batch(&format!(
-        "{OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} UPDATE panes SET name = 'auth refactor'; PRAGMA user_version = 26;"
+        "{OLD_2_4} {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} {OLD_1_54} {OLD_1_53} {OLD_1_49_BACK} {OLD_1_48} {OLD_1_47} {OLD_1_46_2} {OLD_1_46_1} UPDATE panes SET name = 'auth refactor'; PRAGMA user_version = 26;"
     ))
     .unwrap();
     drop(conn);
@@ -2073,7 +2084,7 @@ fn a_1_56_database_opens_with_no_tabs_and_its_first_tab_moves_nothing() {
     };
     let conn = Connection::open(&paths.db_path).unwrap();
     conn.execute_batch(&format!(
-        "{OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} PRAGMA user_version = 34;"
+        "{OLD_2_4} {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} {OLD_1_62} {OLD_1_58} {OLD_1_57} PRAGMA user_version = 34;"
     ))
     .unwrap();
     drop(conn);
@@ -2228,7 +2239,7 @@ fn a_1_62_routine_opens_with_its_one_hour_as_its_one_time() {
     };
     let conn = Connection::open(&paths.db_path).unwrap();
     conn.execute_batch(&format!(
-        "{OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} PRAGMA user_version = 37;"
+        "{OLD_2_4} {OLD_1_71} {OLD_1_67} {OLD_1_66} {OLD_1_64} {OLD_1_63} PRAGMA user_version = 37;"
     ))
     .unwrap();
     conn.execute(
@@ -2245,7 +2256,9 @@ fn a_1_62_routine_opens_with_its_one_hour_as_its_one_time() {
         (r.every.as_str(), r.due_at),
         ("every day 07:30", 1_800_000_000)
     );
-    assert_eq!((r.gate.as_str(), r.slim), ("", false));
+    assert_eq!(r.gate.as_str(), "");
+    // 2.5: an older routine is a command that never ended.
+    assert_eq!((r.kind.as_str(), r.ended_at, r.retry_at), ("command", 0, 0));
     let t = crate::routine::times::times_of(&conn, r.id).unwrap();
     assert_eq!(t.len(), 1);
     assert_eq!(
@@ -2281,7 +2294,7 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
     };
     let conn = Connection::open(&paths.db_path).unwrap();
     conn.execute_batch(&format!(
-        "{OLD_1_71} {OLD_1_67} {OLD_1_66} PRAGMA user_version = 39;"
+        "{OLD_2_4} {OLD_1_71} {OLD_1_67} {OLD_1_66} PRAGMA user_version = 39;"
     ))
     .unwrap();
     let mut ids = Vec::new();
@@ -2376,6 +2389,7 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
 /// What step 49 (1.78, `record::fields`) added, taken away again, and
 /// step 51's vault (1.80).
 const OLD_1_77: &str = "DROP TABLE vault_keys; DROP TABLE vault_grants; DROP TABLE vault_desks;
+  DROP TABLE org_batches; DROP TABLE org_batch_rows;
   DROP TABLE org_fields;
   DROP TABLE org_values; DROP TABLE org_value_files; DROP TABLE org_crossings; DROP TABLE org_scripts;
   ALTER TABLE org_proposals DROP COLUMN field; ALTER TABLE org_proposals DROP COLUMN source;
@@ -2415,8 +2429,10 @@ fn a_1_76_database_opens_with_its_organization_and_the_rest_in_personal() {
         )
     };
     let conn = Connection::open(&paths.db_path).unwrap();
-    conn.execute_batch(&format!("{OLD_1_77} {OLD_1_76} PRAGMA user_version = 47;"))
-        .unwrap();
+    conn.execute_batch(&format!(
+        "{OLD_2_4} {OLD_1_77} {OLD_1_76} PRAGMA user_version = 47;"
+    ))
+    .unwrap();
     conn.execute_batch(&format!(
         "INSERT INTO org_state (desk_id, opened_at) VALUES ({omd}, 50);
          INSERT INTO org_records (desk_id, key, kind, title, updated_at) VALUES ({omd}, 'about', 'about', 'About', 60);

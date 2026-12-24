@@ -163,6 +163,83 @@ fn front(text: &str) -> (HashMap<String, String>, &str) {
     (m, body.split_once('\n').map_or("", |(_, b)| b))
 }
 
+/// What a routine's file says it runs with (2.5), in its head: the model
+/// and effort Claude Code reads there itself, and `ask-before`, snyvi's own
+/// key, the commands that wait for the reader. Claude Code passes over a
+/// key it does not know, so one file says all of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Head {
+    pub model: String,
+    pub effort: String,
+    pub ask_before: Vec<String>,
+}
+
+/// A file's head read. `ask-before` is a list either way YAML writes one:
+///
+/// ```text
+/// ask-before: git push *, npm publish *
+/// ask-before:
+///   - git push *
+///   - "python3 news/publish.py *"
+/// ```
+pub fn head(text: &str) -> Head {
+    let mut h = Head::default();
+    let Some(rest) = text.strip_prefix("---") else {
+        return h;
+    };
+    let Some((block, _)) = rest.split_once("\n---") else {
+        return h;
+    };
+    // An unquoted value ends at ` #`, as YAML reads it: a note beside a
+    // pattern would otherwise make a pattern that matches nothing.
+    let clean = |v: &str| {
+        let v = v.trim();
+        // Quoted: what the quotes hold, and nothing after them.
+        for q in ['"', '\''] {
+            if let Some((held, _)) = v.strip_prefix(q).and_then(|r| r.split_once(q)) {
+                return held.trim().to_string();
+            }
+        }
+        v.split_once(" #").map_or(v, |(v, _)| v).trim().to_string()
+    };
+    let mut listing = false;
+    for l in block.lines() {
+        if listing {
+            if let Some(item) = l.trim_start().strip_prefix("- ") {
+                let item = clean(item);
+                if !item.is_empty() {
+                    h.ask_before.push(item);
+                }
+                continue;
+            }
+            if l.trim().is_empty() {
+                continue;
+            }
+            listing = false;
+        }
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
+        match k.trim().to_ascii_lowercase().as_str() {
+            "model" => h.model = clean(v),
+            "effort" => h.effort = clean(v),
+            "ask-before" => {
+                let v = v.trim().trim_start_matches('[').trim_end_matches(']');
+                if v.is_empty() {
+                    listing = true;
+                } else {
+                    h.ask_before
+                        .extend(v.split(',').map(clean).filter(|i| !i.is_empty()));
+                }
+            }
+            _ => {}
+        }
+    }
+    // Every pattern is kept, however many or long: one dropped here is a
+    // command that runs without asking.
+    h
+}
+
 /// What a file says first: its first heading or line, unmarked.
 pub fn first_line(text: &str) -> String {
     let (_, body) = front(text);
@@ -439,6 +516,12 @@ fn files_but(dir: &Path, skip: Option<&str>) -> Option<Vec<PathBuf>> {
     }
     out.sort();
     Some(out)
+}
+
+/// A skill's files, sorted, for its allowed copy (`routine::copy`); `None`
+/// for a command, and for a folder past the bounds.
+pub fn skill_files(p: &Place) -> Option<Vec<PathBuf>> {
+    folder_files(p.folder()?)
 }
 
 /// Whether a skill's folder is past the bounds, so only `SKILL.md` counts.

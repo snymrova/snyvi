@@ -10,9 +10,16 @@
  * skill, or the reader's own words. `/` lists the project's and the
  * reader's commands and skills (src/routine/places.rs). Enter, or a pick
  * from the list, makes a draft and opens its sheet (21-routine-sheet.js),
- * where When and Only if are asked for, with room for them
- * (28-routine-when.js): Try once now, then Start it. Nothing runs on its
- * own before Start.
+ * where its When is one line (28-routine-when.js): Try once now, then
+ * Start it. Nothing runs on its own before Start.
+ *
+ * 2.5 (plan 607bac8090): a row says its last run in one of four words --
+ * did, nothing to do, needs you, failed -- with the line it left and when
+ * it is next. One whose file has a new version runs on as allowed and says
+ * so. One whose job is over has ended: it leaves the rail for the list a
+ * quiet line under it opens, where Again brings it back. An organization's
+ * routine that runs on this desk is a row here too, mirrored from its
+ * record: Run now and History here, its switch and its when on its page.
  *
  * A row is drawn like a note's with a clock ring in the circle's place, the
  * ⋯ menu every row has, and arrives at the list's foot, so nothing above it
@@ -20,6 +27,8 @@
 
 /** This desk's routines, as the daemon last said them, and which desk. */
 let rts = [], rtsAt = null;
+/** The ones that ended, newest first (`ended` in the same reply). */
+let rtsEnded = [];
 /** The commands and skills `/` lists: `{ at, list, project, yours }`. */
 let rtCmds = { at: null, list: [], project: 0, yours: 0 };
 /** The routine whose menu is open, or 0. */
@@ -40,10 +49,10 @@ async function routinesGet(id) {
   if (id !== deskId) return;
   // Every notes event asks; the rail is drawn again only when what it shows
   // moved, or a redraw would race a click on a card the event came for.
-  const next = j.routines || [];
-  const moved = rtsAt !== id || JSON.stringify(next) !== JSON.stringify(rts);
-  rts = next; rtsAt = id;
-  if (rtOpen) rtSheetGet(rtOpen.id, rtOpen.at);
+  const next = j.routines || [], ended = j.ended || [];
+  const moved = rtsAt !== id || JSON.stringify(next) !== JSON.stringify(rts) || ended.length !== rtsEnded.length;
+  rts = next; rtsEnded = ended; rtsAt = id;
+  if (rtOpen && !rtOpen.ended) rtSheetGet(rtOpen.id, rtOpen.at);
   if (moved && current()) rail();
 }
 
@@ -69,18 +78,22 @@ function routineSec(d) {
   const rows = mine.map(r => rtRow(r, esc)).join("") +
     (gone ? `<li class="dk-note gone" role="status"><span class="nm">${esc(rtGone.name)} · removed from view</span><button type="button" class="dk-undo" data-a="rt-back" data-r="${rtGone.id}">Undo</button></li>` + errLine(`r${rtGone.id}`, esc) : "");
   const running = mine.filter(r => r.running_since).length;
+  // The ones that ended, in one quiet line under the list: it opens them.
+  const ended = rtsAt === d.id && rtsEnded.length
+    ? `<button type="button" class="rt-ended" data-a="rt-ended" data-tip="Ended" data-tip-sub="their job is over; Again brings one back · nothing is deleted">${rtsEnded.length} ended</button>` : "";
   const acts = `<button type="button" data-a="rt-new" data-tip="New routine" aria-label="New routine">${ico("plus")}</button>`;
   return sec("routines", "rail.routines", "Routines", {
     cls: "dk-notes dk-rts", part: "rail.routines.head", empty: !mine.length, acts,
-    tip: "Routines", sub: "Lines that come back: a /command or your own words, at its hours. Try one once, then Start it, and snyvi runs it in a panel in the back.",
+    tip: "Routines", sub: "What runs on its own: a /command or your own words, at its times or once. Try one, then Start it, and snyvi runs it in a panel in the back.",
     count: running ? `● ${mine.length}` : mine.length || "", tone: running ? "accent" : "", countTip: running ? `${running} running` : "",
-  }, (rows ? `<ul class="dk-list">${rows}</ul>` : "") + rtFieldHtml(esc, !!rows));
+  }, (rows ? `<ul class="dk-list">${rows}</ul>` : "") + ended + rtFieldHtml(esc, !!rows));
 }
 
 /* Short enough for the rail's width. It was `/command · every day 9`,
  * which read as a syntax to copy (audit 566d17f746, R3): the list that
  * opens on focus now shows the `/` and the when. */
 const RT_HOLD = "What should happen, and when?";
+
 
 /* One door (1.67, plan f586a9fe09). The field took a /command or words that
  * became the routine's prompt as typed, and the reader then filled a sheet
@@ -171,7 +184,7 @@ function rtCompDraw() {
   const none = !rtCmds.list.length ? "No commands or skills in this project or yours yet: write your own words instead."
     : "No command or skill by that name: words without a / are your own.";
   el.innerHTML = (rows || `<p class="rt-o-none">${none}</p>`) +
-    `<p class="rt-o-foot">or your own words instead of a /command · its sheet asks when</p>`;
+    `<p class="rt-o-foot">a /command and its when: <b>/news every day 9</b> · or say it in your own words</p>`;
   inp.setAttribute("aria-activedescendant", ms.length && rtField.moved ? `rt-o${rtField.pick}` : "");
   // Up, the list's foot is nearest the field: start it scrolled there.
   if (up && !rtField.moved) el.scrollTop = 0;
@@ -314,35 +327,40 @@ function rtMetaTone(r) {
   // A run's minutes are the ones it ran: a laptop asleep mid-run is said
   // apart, and does not use them up (#198, `server::routine_run::over`).
   if (r.running_since) return [`running ${Math.max(1, (now - r.running_since - (r.slept_s || 0)) / 60 | 0)} min${r.slept_s ? ` · slept ${rtLong(r.slept_s)}` : ""}${r.running !== "session" ? ` · ${r.running}` : ""}${wait}`, mine ? "accent" : ""];
-  if (r.file === "gone") return ["command gone", "warn"];
+  // 2.5: a new version of its file runs on as allowed, and asks once.
+  if (r.health === "new") return [`a new version waits · runs on as you allowed it${r.due_at ? ` · next ${rtNext(r.next_at || r.due_at)}` : ""}`, ""];
+  if (r.file === "gone" && !r.org_id) return ["command gone", "warn"];
   if (r.file === "two") return ["two files hold it: rename one", "warn"];
-  if (r.file === "changed") return ["changed since you allowed it", "warn"];
-  if (r.paused_at) return [`paused · ${rtWhen(r)}`, ""];
-  // A run that could not reach its Claude and a gate that fails are the
-  // reader's to look at (U4).
+  if (r.file === "changed" && r.health === "stopped") return ["changed since you allowed it", "warn"];
+  if (r.paused_at) return [`off · ${rtWhen(r)}`, ""];
+  // A run that could not reach its Claude is the reader's to look at (U4).
   if (/^didn't start/.test(r.last_state)) return ["didn't start: look at its panel", "warn"];
-  // A clock's catch-up says how late it ran: only a clock start is late,
-  // and an hour that never ran leaves the last run's word (#198). A quiet
-  // run is its gate's no: said by its hour, as the grey line it is.
-  // 1.67, a result per run: the last run leads, by its hour, with what it
-  // said in its last line. "Found nothing" and "did nothing" no longer
-  // read the same, and a stop at Claude's limit is amber and says when it
-  // tries again. The line opens its runs (`rt-history`).
-  const quiet = r.last_state === "quiet" && r.last_at;
+  // The last run leads, by its hour: its outcome in one word (2.5,
+  // `routine::outcome`) and the line it left; a clock's catch-up says how
+  // late it ran (#198); then when it is next. A stop at Claude's limit is
+  // amber and says when it runs again. The line opens its runs.
   const at = r.last_at ? (now - r.last_at < 72000 ? rtHour(r.last_at) : rtAgo(now - r.last_at)) : "";
   const late = r.late_s ? ` · ${rtLong(r.late_s)} late` : "";
-  const next = r.due_at ? ` · next ${rtNext(r.due_at)}` : "";
-  const limit = /^ended: .*(limit|quota|overloaded|billing)/i.test(r.last_state);
-  if (limit) return [`stopped at Claude's limit ${at}, nothing was made${r.due_at ? ` · runs again ${rtNext(r.due_at)}` : ""}${wait}`, mine ? "accent" : "warn"];
-  const st = r.last_state && !["done", "running", "quiet"].includes(r.last_state) ? r.last_state : "";
-  const said = quiet ? "looked, nothing to do · a quiet run" : st || r.last_line || (r.last_at ? "ran, and said nothing" : "");
-  const last = at ? `${at} · ${said}${late}` : "";
-  const head = last || rtWhen(r);
-  return [`${head}${next}${last && rtWhen(r) ? ` · ${rtWhen(r)}` : ""}${wait}`, mine ? "accent" : /^(gate failed|ended)/.test(r.last_state) ? "warn" : ""];
+  const nextAt = r.next_at || r.due_at;
+  const next = nextAt ? ` · next ${rtNext(nextAt)}` : r.org_id ? "" : " · no time left: set its when";
+  const limit = /limit|quota|overloaded|billing/i.test(r.last_state) && r.outcome !== "did";
+  if (limit) return [`stopped at Claude's limit ${at}${nextAt ? ` · runs again ${rtNext(nextAt)}` : ""}${wait}`, mine ? "accent" : "warn"];
+  const line = (r.last_line || "").replace(/^(nothing|finished):\s*/i, "");
+  const said = {
+    did: line || "ran, and said nothing",
+    nothing: `nothing to do${line ? ` · ${line}` : ""}`,
+    "needs you": `needs you${line ? ` · ${line}` : ""}`,
+    failed: `failed · ${r.last_state && !["done", "failed"].includes(r.last_state) ? r.last_state : line || "it said nothing"}`,
+  }[r.outcome] || (r.last_at ? line || r.last_state || "ran" : "");
+  const last = at ? `${at} · ${said}${late}` : said;
+  // A once that has not run yet says its date a single time, as its next.
+  if (!last && nextAt && rtWhen(r) && !/every/.test(rtWhen(r))) return [`once · ${rtNext(nextAt)}${wait}`, mine ? "accent" : ""];
+  const head = last || rtWhen(r) || "not run yet";
+  return [`${head}${next}${wait}`, mine || r.outcome === "needs you" ? "accent" : r.outcome === "failed" ? "warn" : ""];
 }
 
 /** What a row is called in a tip: `/newsroom`, or the words themselves. */
-const rtSaid = r => r.cmd ? `/${r.name}` : r.name;
+const rtSaid = r => r.cmd && !r.org_id ? `/${r.name}` : r.name;
 
 function rtRow(r, esc) {
   const offer = r.state === "offer", [meta, tone] = rtMetaTone(r);
@@ -350,7 +368,8 @@ function rtRow(r, esc) {
     ? `<span class="dk-sug-tools"><button type="button" class="dk-keep" data-a="rt-sheet" data-r="${r.id}" aria-label="Look at ${esc(r.name)} and accept it">Accept…</button>` +
       `<button type="button" data-a="rt-x" data-r="${r.id}" data-tip="Not this one" data-tip-sub="nothing is deleted" aria-label="Do not keep ${esc(r.name)}">${ico("x")}</button></span>`
     : `<span class="dk-tail"><span class="dk-tools"><button type="button" data-a="rt-menu" data-r="${r.id}" aria-haspopup="menu" aria-expanded="${rtMenu === r.id}" data-tip="More" aria-label="More for ${esc(r.name)}">⋯</button></span></span>`;
-  const allow = r.file === "changed" && r.state !== "draft" && !offer ? `<button type="button" class="dk-keep rt-allow" data-a="rt-sheet" data-r="${r.id}" data-tip="See what changed, and allow it" data-tip-sub="${esc(r.path)} changed; it does not run until you allow it">Allow…</button>` : "";
+  const fresh = (r.health === "new" || (r.health === "stopped" && r.file === "changed")) && r.state !== "draft" && !offer;
+  const allow = fresh ? `<button type="button" class="dk-keep rt-allow" data-a="rt-sheet" data-r="${r.id}" data-tip="See what changed" data-tip-sub="${esc(r.path || r.name)} has a new version: allow it, or keep the old one">Allow…</button>` : "";
   return `<li class="dk-note dk-rt${offer ? " dk-sug" : ""}${r.state === "draft" ? " draft" : ""}${r.running_since ? " on" : ""}${r.paused_at ? " paused" : ""}">` +
     `<span class="dk-lead"><span class="dk-tick dk-ring" aria-hidden="true">${RT_HANDS}</span></span>` +
     `<button type="button" class="nm" data-a="rt-sheet" data-r="${r.id}" data-tip="${esc(rtSaid(r))}" data-tip-sub="${esc(meta)} · click for its sheet"><span class="nm-t" data-tip-cut>${esc(r.name)}</span></button>` +
@@ -364,9 +383,9 @@ function rtRow(r, esc) {
 const RT_HANDS = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 3.2V6l2 1.3"/></svg>';
 
 /** The ⋯ menu. A draft's: Open · Try once now (or Stop) · Start it ·
- *  Remove. A live one's: Run now or Stop · Pause or Resume · Change… ·
- *  History · Remove. Stop ends the run under way, as its minutes would
- *  (1.63, U6). */
+ *  Remove. A live one's: Run now or Stop · Pause or Resume · Open… ·
+ *  History · Remove. An organization's: Run now or Stop · History. Stop
+ *  ends the run under way, as its minutes would (1.63, U6). */
 function rtPop(r, esc) {
   const item = (a, l, tip = "") => `<button type="button" role="menuitem" data-a="${a}" data-r="${r.id}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${l}</button>`;
   const x = item("rt-x", "Remove from view", "nothing is deleted");
@@ -375,10 +394,11 @@ function rtPop(r, esc) {
       (r.running_since ? item("rt-stop", "Stop", "ends the try under way") : item("rt-try", "Try once now", "one run in its panel in the back, while you watch")) +
       item("rt-start", "Start it", "allows the file as it is now; it runs on its own from its next hour") + x + `</span>`;
   }
-  return `<span class="dk-due-pop rt-pop" role="menu" aria-label="${esc(r.name)}">` +
-    (r.running_since ? item("rt-stop", "Stop", "ends the run under way, as its minutes would") : item("rt-run", "Run now", `${rtSaid(r)} in its panel in the back`)) +
+  const run = r.running_since ? item("rt-stop", "Stop", "ends the run under way, as its minutes would") : item("rt-run", "Run now", r.org_id ? "the organization's routine, on this desk" : `${rtSaid(r)} in its panel in the back`);
+  if (r.org_id) return `<span class="dk-due-pop rt-pop" role="menu" aria-label="${esc(r.name)}">` + run + item("rt-history", "History", "its switch and its when are on its page, under the organization's Routines") + `</span>`;
+  return `<span class="dk-due-pop rt-pop" role="menu" aria-label="${esc(r.name)}">` + run +
     item(r.paused_at ? "rt-resume" : "rt-pause", r.paused_at ? "Resume" : "Pause") +
-    item("rt-sheet", "Change…") + item("rt-history", "History") + x + `</span>`;
+    item("rt-sheet", "Open…") + item("rt-history", "History") + x + `</span>`;
 }
 
 /** Started: the row says so where it is, for eight seconds. */
@@ -402,6 +422,7 @@ async function routineAct(a, b, d) {
   }
   if (a === "rt-menu") { rtMenu = rtMenu === id ? 0 : id; rail(); if (rtMenu) ctx.tocEl.querySelector(".rt-pop button")?.focus(); return true; }
   rtMenu = 0;
+  if (a === "rt-ended") { rtOpen = { ended: true, err: "" }; rtSheet(); rail(); return true; }
   if (a === "rt-sheet" || a === "rt-history") { rtSheetGet(id, a === "rt-history" ? "runs" : ""); rail(); return true; }
   if (a === "rt-onyou") { openTray(); return true; }
   if (a === "rt-back") { rtGone = null; rail(); if (await call("restore", "Could not bring it back")) routinesGet(d.id); return true; }
@@ -452,6 +473,8 @@ button.rt-meta { background: none; border: 0; padding: 0; font: inherit; font-si
 .rt-meta.accent { color: var(--accent-d); }
 button.rt-meta:hover { text-decoration: underline; }
 .dk-rt .rt-allow { margin-left: 6px; }
+.rt-ended { display: block; margin: 2px 0 2px 27px; padding: 0; background: none; border: 0; font: inherit; font-size: var(--fs-micro); color: var(--fg-3); cursor: pointer; }
+.rt-ended:hover { color: var(--fg-2); text-decoration: underline; }
 .dk-rt > .rt-pop { left: 27px; }
 .rt-in { flex: 1; min-width: 0; margin: 2px 8px 2px 0; padding: 2px 6px; font: inherit; font-size: 12px; line-height: 1.5; color: var(--fg); background: var(--bg); border: 1px solid var(--accent); border-radius: var(--r-xs); }
 .rt-in::placeholder { color: var(--fg-3); }

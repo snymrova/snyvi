@@ -8,11 +8,12 @@
  * org.js's `runCtx`.
  *
  * A routine and a skill are records: their steps are a file the reader and
- * an agent read alike. snyvi starts no agent. When a routine is due, the
- * brief of each panel on the desk says so, and the first agent to ask is
- * handed the steps. So a routine's page says since when it has been due,
- * and a run says who took it and what came of it. Only the reader's press
- * here switches one on.
+ * an agent read alike. 2.5: when a routine is due, snyvi starts a session
+ * for it in a panel of its desk, on the clock every routine runs on, and
+ * that session is handed the steps; one that names a script is run with no
+ * session. Each is a row on that desk's rail too. So a routine's page says
+ * since when it has been due, and a run says what came of it. Only the
+ * reader's press here switches one on.
  */
 
 const STYLE = `
@@ -90,7 +91,7 @@ export function today(c) {
     if (sc && last && ["failed", "held"].includes(last.state) && last.ended_at > day && !sc.back) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} ${last.state === "held" ? "is held" : "could not run"}<small>${esc(last.line)}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
     else if (last && last.state === "failed" && last.ended_at > day) rows.push(["back", `<div class="org-li"><b class="k">Routine</b><div>${esc(r.title)} could not run<small>${esc(last.by || "An agent")}: ${esc(last.line)}</small></div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
     else if (last && last.state === "done" && last.ended_at > day) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} ran ${at(c, last.started_at)}${last.late ? ", late" : ""}: ${esc(last.line)}</div><span class="org-u"><button class="l" data-go="${r.key}">Open</button></span></div>`]);
-    if (x.due && !x.running && Date.now() / 1000 - x.due > 3600 && !c.S.data.paused) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} has been due since ${at(c, x.due)}<small>No agent has read its brief on this desk since. It runs once, late, when one does.</small></div><span class="org-u"><button class="l" data-view="agents">Open Agents</button></span></div>`]);
+    if (x.due && !x.running && Date.now() / 1000 - x.due > 3600 && !c.S.data.paused) rows.push(["watched", `<div class="org-li"><div>${esc(r.title)} has been due since ${at(c, x.due)}<small>No agent on its desks has read its brief since. It runs once, late, when one does.</small></div><span class="org-u"><button class="l" data-view="agents">Open Agents</button></span></div>`]);
   });
   const rv = reviews(c)[0];
   if (rv && rv.updated_at > week) rows.push(["watched", `<div class="org-li"><div>The week's review is written: ${esc(rv.title)}</div><span class="org-u"><button class="l" data-go="${rv.key}">Read it</button></span></div>`]);
@@ -108,7 +109,7 @@ function said(c, r) {
   if (st === "paused") return `paused by ${fact(r, "Paused by") || "you"}`;
   if (c.S.data.paused && x.due) return "held · agents are paused";
   if (x.running) return "running now";
-  if (x.due) return `due since ${at(c, x.due)} · ${fact(r, "Script") ? "snyvi runs it" : "waits for an agent"}`;
+  if (x.due) return `due since ${at(c, x.due)} · ${fact(r, "Script") ? "snyvi runs it" : "snyvi starts it on its desk"}`;
   const bits = [];
   if (last) bits.push(last.state === "done" ? `ran ${at(c, last.started_at)}` : last.state === "failed" ? "could not run" : last.state === "no report" ? "no report" : "");
   if (x.next_at) bits.push(`next ${at(c, x.next_at)}`);
@@ -127,6 +128,9 @@ function split(body) {
   return i < 0 ? [body, []] : [ls.slice(0, i).join("\n"), ls.slice(i + 1).map(l => l.replace(/^[-*]\s+(\[.\]\s*)?/, "").trim()).filter(Boolean)];
 }
 
+/* 2.4: a step's mark, drawn as a tag where the step ends. */
+const marks = html => html.replace(/\s*\((lookup|rule|your yes)\)(\s*<\/(?:li|p)>)/gi, (_, m, end) => ` <span class="org-tag${m.toLowerCase() === "your yes" ? " org-wn" : ""}">${m.toLowerCase()}</span>${end}`);
+
 function routineSheet(c, w) {
   const { esc } = c.S.ctx, r = w.record, x = rowOf(c, r.key), st = stateOf(r), [steps, means] = split(w.body);
   const wn = fact(r, "When"), ten = x.runs, kept = ten.filter(t => t.state === "done").length, late = ten.filter(t => t.late).length;
@@ -141,15 +145,17 @@ function routineSheet(c, w) {
       ${sc.head ? `<div class="org-pre">${esc(sc.head)}</div>` : ""}</div>` : "";
   return `<div class="org-top"><h3>${esc(r.title)}</h3><span class="org-tag${st === "on" ? " org-ok" : ""}">${esc(st)}</span><span class="org-u">${acts}</span></div>
     ${c.proposed(r.key, w.body)}${script}
-    ${x.due && st === "on" && !sc ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> The next agent on this desk that reads its brief runs it. To have it now, open Agents and say: <b>run what is due</b>. <button class="l" data-view="agents">Open Agents</button>`}</div>` : ""}
+    ${x.due && st === "on" && !sc ? `<div class="org-sg">${c.S.data.paused ? "<b>Held.</b> Agents are paused, so it waits." : x.running ? "<b>Running now.</b>" : `<b>Due since ${at(c, x.due)}.</b> snyvi starts it in a panel of its desk within the minute; one routine runs at a time on a desk, so it may wait its turn.`}</div>` : ""}
     <div class="org-card pad"><div class="org-kv">
       <div>When</div><div><div class="org-fl" style="margin:0">${WHENS.map(([v, n]) => `<button class="org-tag" data-wset="${v}" aria-pressed="${wn.trim().toLowerCase() === v}">${n}</button>`).join("")}</div>
         <div class="org-fl" style="margin:6px 0 0"><input name="when" value="${esc(wn)}" aria-label="When it is due" placeholder="by hand" style="margin:0;width:200px"><button class="b" data-wsave>Set</button><span class="org-mu">${x.valid ? (x.next_at && st === "on" ? `next ${c.when(x.next_at)}` : "") : `<span class="org-wn">not a time it knows</span>`}</span></div>
         ${x.valid ? "" : `<small class="org-mu" style="display:block">every 30 min · daily 08:00 · weekdays 08:00 · weekly fri 07:00 · monthly 1 08:00 · on message</small>`}</div>
-      <div>If you are away</div><div>No agent on the desk at its time: it runs once when one next reads its brief, and says it ran late. Nothing queues. Agents paused: it waits and shows as held.</div>
+      <div>If you are away</div><div>snyvi starts it at its time, whether or not you are there. A time that could not start (snyvi was not running, the desk was busy, your limit was reached) runs once, late, and says so. Nothing queues. Agents paused: it waits and shows as held.</div>
       <div>Starts</div><div>${c.forDesk(r) ? `${c.forDesk(r)} ` : ""}The first agent ${fact(r, "Desk") ? "on that desk" : "on a desk of this organization"} to read its brief once it is due. snyvi starts no agent itself.</div>
-      <div>Steps</div><div>${c.md(steps, "")}<small class="org-mu" style="display:block">org/${esc(r.key)}.md · the agent reads this file, the same words you see · <button class="l" data-edit>Edit</button></small></div>
-      <div>How far</div><div>${esc(fact(r, "How far") || "As far as the access table lets any agent go.")} <button class="l" data-view="access">Access</button></div>
+      <div>Steps</div><div>${marks(c.md(steps, r.key))}${/\((lookup|rule|your yes)\)/i.test(steps) ? `<small class="org-mu" style="display:block;margin-bottom:4px">lookup: read from the records, never guessed · rule: your own line, applied as written · your yes: proposed, never done</small>` : ""}<small class="org-mu" style="display:block">org/${esc(r.key)}.md · the agent reads this file, the same words you see · <button class="l" data-edit>Edit</button></small></div>
+      ${fact(r, "Needs") ? `<div>It needs</div><div>${esc(fact(r, "Needs"))}${x.missing?.length ? `<small class="org-wn" style="display:block">Not here yet: ${esc(x.missing.join(", "))}. It cannot be switched on until they are. Ask an agent to propose them.</small>` : ""}</div>` : ""}
+      ${r.guesses && st !== "on" ? `<div>To confirm</div><div><span class="org-wn">${c.plural(r.guesses, "line is", "lines are")} still a guess.</span> An agent took ${r.guesses === 1 ? "it" : "them"} from your words: say “This is right” on each below, or change it, before switching on.</div>` : ""}
+      <div>How far</div><div>${ten.some(t => t.state === "done") ? "" : "Its first run only proposes: every change waits for your yes. "}${esc(fact(r, "How far") || "As far as the access table lets any agent go.")} <button class="l" data-view="access">Access</button></div>
       <div>Done means</div><div>${means.length ? means.map(m => esc(m)).join("<br>") : `<span class="org-mu">Not said yet. Add a “## Done means” list to the steps.</span>`}</div>
       <div>Tells you</div><div>${esc(fact(r, "Tells") || "One line on Today under Watched, each run.")}</div>
     </div></div>
@@ -195,7 +201,7 @@ function runs(c) {
       ${s.form === kind ? c.newForm(kind, sk ? "What the job is" : "What it does", "") : `<p class="org-mu" style="margin-top:10px"><button class="l" data-new="${kind}">+ New ${kind}</button>, or ask an agent to write one. ${sk ? "" : "A routine never runs before you switch it on."}${list.length && list.length < (sk ? 6 : 4) ? ` <button class="l" data-starters="${kind}">Add the starting ones</button>` : ""}</p>`}
     </div>`;
   const right = w ? (sk ? skillSheet(c, w) : routineSheet(c, w))
-    : `<div class="org-em" style="margin-top:34px">${sk ? "Pick a skill. An agent loads one only when its job comes up, so it costs nothing until then." : "Pick a routine. At its time, the next agent on this desk that reads its brief runs it and says here what came of it."}</div>`;
+    : `<div class="org-em" style="margin-top:34px">${sk ? "Pick a skill. An agent loads one only when its job comes up, so it costs nothing until then." : "Pick a routine. At its time snyvi starts it in a panel of its desk, and what came of it is said here."}</div>`;
   return `<div class="org-cv">${left}<div>${right}</div></div>`;
 }
 
@@ -206,7 +212,7 @@ function review(c) {
   const tiles = f => `<div class="org-fg"><div><b>${f.came}</b>messages came in</div><div><b>${f.unchanged} of ${f.sent}</b>replies sent as drafted</div><div><b>${f.gaps}</b>gaps raised, ${f.answered} answered</div><div><b>${f.back}</b>handed back to you</div><div><b>${f.wrote}</b>written by agents, ${f.undone} undone</div></div>`;
   if (!w) {
     const k = s.rd?.week;
-    return `<div class="org-top"><h3>Weekly review</h3></div>
+    return `<div class="org-mu"><button class="l" data-view="today">‹ Today</button></div><div class="org-top"><h3>Weekly review</h3></div>
       <div class="org-em" style="margin-top:12px">No review yet. An agent writes one page from the Log, Work and Conversations: what was done, what went wrong, and what should change, as proposals you answer. The routine “Weekly review” does it on Fridays. <button class="l" data-view="routines">Open Routines</button></div>
       ${k ? `<div class="org-h">This week so far, counted by snyvi</div>${tiles(k)}` : ""}`;
   }
@@ -261,7 +267,7 @@ function settings(c) {
     <div class="org-mu">Few settings, because most of what an organization is lives in About and Access. An agent may read all of this and change none of it.</div>
     <div class="org-fx2">
       <div class="org-card pad"><b>The organization</b><div class="org-kv">
-        ${row("Name", esc(d.name || ""), `<span class="org-mu">the desk's name</span>`)}
+        ${row("Name", esc(d.name || ""), `<span class="org-mu">changed from its name's menu, top left</span>`)}
         ${row("About", d.records.some(r => r.key === "about") ? "written" : "not written yet", `<button class="l" data-view="about">Open</button>`)}
         ${row("Handbook", d.handbook ? c.plural(c.lines(d.handbook.body).length, "line", "lines") : "no lines yet", `<button class="l" data-view="knowledge">Open</button>`)}
       </div></div>
@@ -269,7 +275,7 @@ function settings(c) {
         ${row("Folder", `${esc(rd.folder || "")}/org`)}
         ${row("Holds", `${(rd.files || 0) >= 5000 ? "more than " : ""}${c.plural(rd.files || 0, "file", "files")} · ${size(rd.bytes || 0)} · plain Markdown`)}
         ${row("Copy", "It is a folder. Copy it, or keep it in git.")}
-        ${row("Keys", s.keys ? `${c.plural(s.keys.length, "name", "names")} kept · no value is in a record` : "kept with this desk", `<button class="l" data-view="integrations">Integrations</button>`)}
+        ${row("Keys", s.keys ? `${c.plural(s.keys.length, "name", "names")} kept · no value is in a record` : "kept once on this machine, granted to this organization", `<button class="l" data-view="keys">Keys</button>`)}
       </div></div>
       <div class="org-card pad"><b>Standing jobs</b><div class="org-kv">
         ${on.length ? on.map(r => row(esc(r.title), esc(fact(r, "When") || "by hand"), `<button class="l" data-go="${r.key}">Change</button>`)).join("") : row("None on", "A routine is a job with a time.", `<button class="l" data-view="routines">Routines</button>`)}
@@ -280,7 +286,7 @@ function settings(c) {
         ${row("Pause", d.paused ? `paused since ${c.when(d.paused)}` : "not paused", d.paused ? `<button class="l" data-pause="0">Resume</button>` : `<button class="l" data-pause="1">Pause agents</button>`)}
       </div></div>
     </div>
-    <div class="org-card pad"><div class="org-li" style="border:0;padding:0"><div><b>Take this organization out of view</b><small class="org-mu">It leaves the list of organizations and every agent on this desk loses its tools and its brief. The folder stays where it is, and opening Organization on this desk brings it back. Nothing is deleted.</small></div>
+    <div class="org-card pad"><div class="org-li" style="border:0;padding:0"><div><b>Take this organization out of view</b><small class="org-mu">It leaves the list of organizations and every agent on its desks loses its tools and its brief. The folder stays where it is, and it can be brought back. Nothing is deleted.</small></div>
       <span class="org-u">${s.leave ? `<button class="b" data-leave="yes">Yes, remove from view</button><button class="l" data-leave="no">Keep it</button>` : `<button class="b" data-leave="ask">Remove from view</button>`}</span></div></div>`;
 }
 
@@ -294,7 +300,7 @@ const LATER = [
 ];
 
 function features(c) {
-  const on = c.S.data.access.length + 3;
+  const on = c.S.data.access.length;
   return `<div class="org-top"><h3>Features</h3><span class="org-mu">${on} on · ${LATER.length} not in this version</span></div>
     <div class="org-mu">The organization grows when there is something to put in it. These four are planned and not here yet: each card says what it would hold, what an agent would do there, and what it needs first.</div>
     <div class="org-fx2">${LATER.map(([n, g, holds, agent, needs]) => `<div class="org-card pad"><div class="org-top" style="margin:0"><b>${n}</b><span class="org-tag">${g}</span><span class="org-u org-mu">later</span></div>
@@ -305,31 +311,15 @@ function features(c) {
     <p class="org-mu">Until one of these is built, what it would hold can live in Knowledge as a page. Nothing is deleted when a feature arrives.</p>`;
 }
 
-// ---------- A second organization (15) ----------
-
-function all(c) {
-  const s = c.S, { esc } = s.ctx, orgs = s.orgs || [], here = orgs.filter(o => !o.left), gone = orgs.filter(o => o.left);
-  const need = o => o.waiting + o.back + o.gaps, sum = here.reduce((n, o) => n + need(o), 0);
-  const card = o => `<div class="org-card pad"><div class="org-top" style="margin:0"><b>${esc(o.name)}</b><span class="org-mu">${esc(o.folder)}</span><span class="org-u">${o.desk === s.ctx.desk ? `<button class="b" data-view="today">Open</button>` : `<button class="b" data-other="${o.desk}">Open</button>`}</span></div>
-      <div class="org-fl" style="margin:6px 0"><span class="org-tag">${o.waiting} waiting</span><span class="org-tag">${o.back} handed back</span><span class="org-tag">${c.plural(o.gaps, "gap", "gaps")}</span>${o.paused ? `<span class="org-tag org-wn">paused</span>` : ""}</div>
-      ${o.lines.map(l => `<div class="org-li"><div>${esc(l)}</div></div>`).join("") || `<div class="org-mu">Nothing needs you here.</div>`}
-      <div class="org-mu" style="margin-top:6px">${o.agent_at ? `An agent last did something ${c.ago(o.agent_at)}.` : "No agent has worked here yet."}</div></div>`;
-  return `<div class="org-top"><h3>All organizations</h3><span class="org-mu">${new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })} · ${c.plural(sum, "thing needs", "things need")} you</span></div>
-    <div class="org-fx2">${here.map(card).join("")}${here.length < 2 ? `<div class="org-em">One desk, one organization. To start a second, make a desk for the other business from Home and open Organization there: it gets its own folder, records, keys, access table and log.</div>` : ""}</div>
-    ${gone.length ? `<div class="org-h">Out of view · ${gone.length}</div><div class="org-card">${gone.map(o => `<div class="org-li"><div>${esc(o.name)}<small>${esc(o.folder)} · nothing was deleted</small></div><span class="org-u"><button class="l" data-other="${o.desk}">Bring back</button></span></div>`).join("")}</div>` : ""}
-    <div class="org-n3"><div><b>Nothing crosses by itself.</b> A person, a page or a key belongs to one organization.</div><div><b>An agent is told where it is.</b> Its tools reach its own desk's folder and no other.</div><div><b>A desk is one organization.</b> A panel never sees two sets of books.</div></div>`;
-}
-
 // ---------- reading, drawing and the presses ----------
 
-const VIEWS = { routines: runs, review, rule, settings, features, all };
+const VIEWS = { routines: runs, review, rule, settings, features };
 
 export const draw = (c, what) => VIEWS[what](c);
 
 /** What a view needs before it is drawn. */
 export async function open(c, view) {
   const s = c.S;
-  if (view === "all") s.orgs = (await raw(c, "/api/org/all")).orgs;
   if (view === "settings") { s.leave = false; s.keys = await raw(c, `/api/desks/${s.ctx.desk}/keys`).then(j => (j.keys || []).map(k => k.name || k)).catch(() => null); if (s.keys && s.ctx.org) s.keys = [...new Set([...s.keys, ...s.ctx.org().keys])]; }
   if (view === "rule") s.redit = false;
 }
@@ -349,7 +339,7 @@ export async function click(c, b) {
   else if (ds.rallow !== undefined) { await act({ act: "allow", key }); s.ctx.toast("Allowed as it is now", { sub: "It runs at its time while it is switched on" }); }
   else if (ds.ract) {
     await act({ act: ds.ract, key });
-    if (ds.ract === "now") s.ctx.toast("It is due now", { sub: "The next agent on this desk that reads its brief runs it" });
+    if (ds.ract === "now") s.ctx.toast("It is due now", { sub: "snyvi starts it in a panel of its desk within the minute" });
   } else if (ds.wset !== undefined) { const i = el.querySelector('[name="when"]'); i.value = ds.wset; i.focus(); }
   else if (ds.wsave !== undefined) await act({ act: "when", key, when: el.querySelector('[name="when"]').value });
   else if (ds.rule) { s.rid = Number(ds.rule); await c.go("rule"); }
@@ -366,7 +356,7 @@ export async function click(c, b) {
   else if (ds.leave) {
     if (ds.leave !== "yes") { s.leave = ds.leave === "ask"; return c.draw(), true; }
     await c.api("/leave", {});
-    s.ctx.toast("Out of view", { sub: "Open Organization on this desk to bring it back" });
+    s.ctx.toast("Out of view", { sub: "Nothing was deleted" });
     c.close();
   } else if (ds.other) {
     if (!s.ctx.other) return s.ctx.toast("Open that desk, then Organization", { sub: "This window cannot switch desks from here" }), true;

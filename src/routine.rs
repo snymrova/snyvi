@@ -36,12 +36,26 @@
 //! a command whose lines woke it, and its events went in 1.79: their
 //! columns and table stay, unread.
 //!
+//! 2.5 (plan 607bac8090): **a file with a time**, and one engine. A when
+//! may be once or a window of whole hours (`times`); a run ends in one of
+//! four outcomes, read from its last line (`outcome`), and a routine whose
+//! job is over **ends** (`ended_at`): it leaves the rail for History and
+//! can be started again. An hour refused for a reason that passes is held
+//! and run once, late (`retry_at`). What it runs with is the file's to
+//! say: its minutes, its window share and a slim start are no longer a
+//! routine's settings, and `model`, `effort` and `waits` are read only
+//! until the file's head names them.
+//!
 //! The store's side only, as `crate::desk` is for notes: no HTTP, no panes.
 
+pub mod copy;
+pub mod org;
+pub mod outcome;
 pub mod places;
 pub mod times;
 pub mod waits;
 
+pub use outcome::Outcome;
 pub use times::TRIGGER_COLUMNS_1_63;
 
 use crate::due::every::{every_tail, Times};
@@ -163,20 +177,73 @@ UPDATE routines SET merged_into = (SELECT keep FROM routine_folds WHERE old = ro
   WHERE id IN (SELECT old FROM routine_folds);
 DROP TABLE routine_folds;";
 
-/// How many routines a desk keeps: a handful is the point.
-pub const PER_DESK: i64 = 6;
+/// 2.5 (plan 607bac8090, part 1). Version 53 of `store::MIGRATIONS`, after
+/// `times::ONCE_COLUMN_2_5`.
+///
+/// - `org_id`, `kind`: the organization a routine is kept by, 0 for a
+///   desk's own, and what it runs: a `command`, a `skill`, a `script` (no
+///   session) or a `record` (an organization's routine written as steps).
+/// - `ended_at`: its job is over. Not removed and not paused: in History,
+///   and started again from there.
+/// - `copy`: the hash naming the allowed copy of its file (`routine::copy`).
+/// - `declined`: the hash of a new version the reader said "keep the old
+///   one" to, so its card is not raised again until the file moves again.
+/// - `retry_at`: an hour held until then, run once, late.
+/// - `idle`: sessions in a row that found nothing to do.
+/// - `outcome`, on a routine its last run's and on a run its own: `did`,
+///   `nothing`, `needs you`, `failed`. Old runs are read from their state
+///   (`Outcome::of_state`), which stays beside it as the reason.
+///
+/// A skill is told from a command by where its file is. `minutes`,
+/// `five_hour`, `slim`, `fast`, `dropped`, `watch` and `shape` stay, as
+/// every column does, unread.
+pub const SCHEMA_2_5: &str = "
+ALTER TABLE routines ADD COLUMN org_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE routines ADD COLUMN kind TEXT NOT NULL DEFAULT 'command';
+ALTER TABLE routines ADD COLUMN ended_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE routines ADD COLUMN copy TEXT NOT NULL DEFAULT '';
+ALTER TABLE routines ADD COLUMN declined TEXT NOT NULL DEFAULT '';
+ALTER TABLE routines ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE routines ADD COLUMN idle INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE routines ADD COLUMN outcome TEXT NOT NULL DEFAULT '';
+ALTER TABLE routine_runs ADD COLUMN outcome TEXT NOT NULL DEFAULT '';
+UPDATE routines SET kind = 'skill' WHERE file LIKE '%/skills/%' OR file LIKE '%SKILL.md';
+UPDATE routine_runs SET outcome = CASE
+    WHEN ended_at = 0 THEN ''
+    WHEN state = 'done' THEN 'did'
+    WHEN state = 'quiet' THEN 'nothing'
+    ELSE 'failed' END;
+UPDATE routines SET outcome = CASE
+    WHEN last_state IN ('', 'running') THEN ''
+    WHEN last_state = 'done' THEN 'did'
+    WHEN last_state = 'quiet' THEN 'nothing'
+    ELSE 'failed' END;
+CREATE INDEX IF NOT EXISTS routines_org ON routines(org_id, removed_at);";
+
+/// How many routines a desk keeps on its rail: a handful is the point.
+/// 2.5: eight. It was the back's four (2.1.1) while each held a panel of the
+/// desk's back; now one runs at a time on a desk, and the next takes the
+/// panel an idle one left.
+/// One that ended is in History and is not counted.
+pub const PER_DESK: i64 = 8;
+/// A session's minutes at most, and the share of the five-hour window past
+/// which a clock run waits for the window to open (2.5): one rule for every
+/// routine. They were a setting on each, and none of forty ever changed one.
+pub const MINUTES: i64 = 25;
+pub const FIVE_HOUR: i64 = 80;
+/// Sessions in a row that found nothing before the brief asks for a check
+/// (`gate.sh`), so the next look costs no session.
+pub const IDLE_RUNS: i64 = 3;
 /// The longest line a routine is: the reader's words are its prompt.
 pub const WORDS_CHARS: usize = 200;
 /// The longest line kept from a run's last message.
 pub const LINE_CHARS: usize = 120;
-/// What waits for the reader: this many patterns, this long, at most.
-const WAITS_MAX: usize = 12;
-const WAIT_CHARS: usize = 200;
 
-/// The models a routine may run with (S1), `""` the reader's default.
-pub const MODELS: &[&str] = &["", "haiku", "sonnet", "opus", "fable"];
-/// Its effort, `""` the default.
-pub const EFFORTS: &[&str] = &["", "low", "medium", "high"];
+/// What a routine runs (2.5, `kind`).
+pub const COMMAND: &str = "command";
+pub const SKILL: &str = "skill";
+pub const SCRIPT: &str = "script";
+pub const RECORD: &str = "record";
 
 /// `running`: a Claude session is under way in the routine's panel. Any
 /// other non-empty value is the command a run card started there.
@@ -196,9 +263,9 @@ pub struct Routine {
     pub every: String,
     /// The next hour it runs at.
     pub due_at: i64,
+    /// What waits for the reader, as kept from before 2.5: read with the
+    /// file's own `ask-before` until the file names each (`waits::of`).
     pub waits: Vec<String>,
-    pub minutes: i64,
-    pub five_hour: i64,
     /// Its panel in the back, once it has run; empty before.
     pub pane: String,
     #[serde(skip)]
@@ -234,11 +301,11 @@ pub struct Routine {
     /// 1.63: the command that says whether a clock run is worth a session
     /// (exit 0 yes, 1 no), asked only for a time with "Only if" ticked.
     pub gate: String,
-    /// 1.63: `--model` and `--effort` for its sessions; empty for the default.
+    /// 1.63: `--model` and `--effort` for its sessions; empty for the
+    /// default. 2.5: the file's head says them; these are read only while
+    /// it does not.
     pub model: String,
     pub effort: String,
-    /// 1.63: its sessions start without the reader's global CLAUDE.md.
-    pub slim: bool,
     /// 1.63: what woke the run under way, or the last (its hour and a
     /// time's words): written before its start, so the brief its session
     /// reads at once can say it.
@@ -256,14 +323,34 @@ pub struct Routine {
     /// own try of it did: the Start row says both.
     pub asked: String,
     pub tried: String,
-    /// 1.66: an agent's change to what a live routine may run, waiting for
-    /// the reader's Allow (`Pending`, as JSON); empty with none.
-    pub pending: String,
     /// 1.66: why it cannot run, in the row's words (`changed · Allow`), and
     /// since when: one row in Waiting, loud, until the
     /// reader allows, saves, resumes or starts it. Empty while it can run.
     pub stuck: String,
     pub stuck_at: i64,
+    /// 2.5: the organization that keeps it; 0 for a desk's own.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub org_id: i64,
+    /// 2.5: `command`, `skill`, `script` or `record`.
+    pub kind: String,
+    /// 2.5: its job is over, and when: in History, not on the rail.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub ended_at: i64,
+    /// 2.5: the hash naming its allowed copy; empty before one is made.
+    #[serde(skip)]
+    pub copy: String,
+    /// 2.5: the new version the reader keeps the old one over; empty with none.
+    #[serde(skip)]
+    pub declined: String,
+    /// 2.5: an hour is held until then; 0 with none.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub retry_at: i64,
+    /// 2.5: sessions in a row that found nothing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub idle: i64,
+    /// 2.5: its last run's outcome, `did`, `nothing`, `needs you`, `failed`;
+    /// empty before a first run and while one is under way.
+    pub outcome: String,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -281,12 +368,14 @@ impl Routine {
         }
     }
 
-    /// `offer`, `draft`, `paused` or `live`: the four stamps read as one.
+    /// `offer`, `draft`, `ended`, `paused` or `live`: the stamps read as one.
     pub fn state(&self) -> &'static str {
         if !self.suggested_by.is_empty() {
             "offer"
         } else if self.started_at == 0 {
             "draft"
+        } else if self.ended_at != 0 {
+            "ended"
         } else if self.paused_at != 0 {
             "paused"
         } else {
@@ -297,6 +386,11 @@ impl Routine {
     /// Whether it is the reader's words rather than a command's.
     pub fn words(&self) -> bool {
         self.cmd.is_empty()
+    }
+
+    /// Whether a run of it is a session: a script's and a collector's is not.
+    pub fn session(&self) -> bool {
+        self.kind != SCRIPT
     }
 
     /// The prompt with what woke it (1.63): a time's words, the reader's
@@ -334,6 +428,8 @@ pub struct Run {
     /// fresh; -1 when not kept.
     pub five_before: f64,
     pub five_after: f64,
+    /// 2.5: `did`, `nothing`, `needs you` or `failed`; empty while it runs.
+    pub outcome: String,
     /// Quiet runs of the same day folded into this line (1.63, R10).
     #[serde(skip_serializing_if = "is_zero")]
     pub more: i64,
@@ -383,6 +479,37 @@ pub fn from_line(text: &str) -> Option<Line> {
         slash,
         every,
     })
+}
+
+/// A line as the reader types it in the field (2.5): `from_line`, and after
+/// a `/command` a once is read too, `/sale tomorrow 9`. Only after a
+/// command: in the reader's own words a date is part of what they ask. A
+/// bare hour or number is the command's own word, so a day or a colon must
+/// be in it (`/tag 5304`, `/bench 9`).
+pub fn typed(text: &str, now: i64, off: time::UtcOffset) -> Option<Line> {
+    let line = from_line(text)?;
+    if !line.slash || line.every.is_some() {
+        return Some(line);
+    }
+    let words: Vec<&str> = line.name.split_whitespace().collect();
+    for i in 1..words.len() {
+        let tail = words[i..].join(" ");
+        let dated = tail.contains(':') || tail.chars().any(char::is_alphabetic);
+        let Some(t) = dated
+            .then(|| crate::due::every::once(&tail, now, off))
+            .flatten()
+        else {
+            continue;
+        };
+        let name = words[..i].join(" ");
+        let name = name.trim_end_matches(['·', ',', ';', '-']).trim();
+        return Some(Line {
+            name: name.to_string(),
+            every: Some(t),
+            ..line
+        });
+    }
+    Some(line)
 }
 
 /// What a line's name comes to in a desk's folder.
@@ -442,6 +569,10 @@ pub fn now_of(root: &Path, r: &Routine) -> Made {
 /// routine allowed before 1.66 has no split yet: its whole hash decides,
 /// and `split_now` gives it one once its file is as it was allowed.
 pub fn file_state(root: &Path, r: &Routine) -> &'static str {
+    // 2.5: an organization's routine is its record, not a file of the desk.
+    if r.org_id != 0 {
+        return "ok";
+    }
     match now_of(root, r) {
         Made::Words => "words",
         Made::NoFile(_) => "gone",
@@ -536,21 +667,6 @@ pub fn continues(text: &str) -> bool {
         })
 }
 
-/// The reader's Waits list, one pattern a line, or `None` when a line is
-/// not one: control characters, too long, too many.
-pub fn waits_ok(text: &str) -> Option<Vec<String>> {
-    let v: Vec<String> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect();
-    let bad = v.len() > WAITS_MAX
-        || v.iter()
-            .any(|l| l.chars().count() > WAIT_CHARS || l.chars().any(char::is_control));
-    (!bad).then_some(v)
-}
-
 /// A pattern as a deny rule: `python3 newsroom/publish.py *` becomes
 /// `Bash(python3 newsroom/publish.py *)`; a rule written whole is kept.
 pub fn rule(pattern: &str) -> String {
@@ -563,29 +679,23 @@ pub fn rule(pattern: &str) -> String {
 
 /// The run's settings: the deny rules every run has, and what waits for the
 /// reader. Nothing else: the session's other settings are the reader's own.
-///
-/// 1.63 (S2): a slim run leaves out the reader's global `CLAUDE.md` with
-/// Claude Code's own `claudeMdExcludes`; their commands and skills stay, so
-/// `/pro-forum` is still there.
-pub fn settings(deny: &[&str], waits: &[String], slim_home: Option<&Path>) -> serde_json::Value {
+pub fn settings(deny: &[&str], waits: &[String]) -> serde_json::Value {
     let mut rules: Vec<String> = deny.iter().map(|s| s.to_string()).collect();
     rules.extend(waits.iter().map(|w| rule(w)));
-    let mut v = serde_json::json!({ "permissions": { "deny": rules } });
-    if let Some(home) = slim_home {
-        let f = home.join(".claude").join("CLAUDE.md");
-        v["claudeMdExcludes"] = serde_json::json!([f.to_string_lossy()]);
-    }
-    v
+    serde_json::json!({ "permissions": { "deny": rules } })
 }
 
 /// `watch`, `shape`, `dropped` and `fast` (28, 29, 33, 41) are read past:
-/// the watch went in 1.79 and its columns stay.
+/// the watch went in 1.79 and its columns stay. So are `minutes`,
+/// `five_hour`, `slim` and `pending` (7, 8, 32, 40) since 2.5: what a
+/// routine may run is its files' to say, so no change to it waits in a row.
 const COLS: &str =
     "id, desk_id, name, cmd, every, due_at, waits, minutes, five_hour, pane, cmd_hash,
     allowed_at, last_at, last_state, last_line, runs, running_since, running, late_s,
     suggested_by, suggested_pane, paused_at, created_at, removed_at, started_at, file, slept_s,
     gate, watch, shape, model, effort, slim, dropped, woke,
-    may_hash, words_hash, words_text, asked, tried, pending, fast, stuck, stuck_at";
+    may_hash, words_hash, words_text, asked, tried, pending, fast, stuck, stuck_at,
+    org_id, kind, ended_at, copy, retry_at, idle, outcome, declined";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Routine> {
     let waits: String = r.get(6)?;
@@ -597,8 +707,6 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Routine> {
         every: r.get(4)?,
         due_at: r.get(5)?,
         waits: waits.lines().map(String::from).collect(),
-        minutes: r.get(7)?,
-        five_hour: r.get(8)?,
         pane: r.get(9)?,
         cmd_hash: r.get(10)?,
         allowed_at: r.get(11)?,
@@ -620,26 +728,47 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Routine> {
         gate: r.get(27)?,
         model: r.get(30)?,
         effort: r.get(31)?,
-        slim: r.get::<_, i64>(32)? != 0,
         woke: r.get(34)?,
         may_hash: r.get(35)?,
         words_hash: r.get(36)?,
         words_text: r.get(37)?,
         asked: r.get(38)?,
         tried: r.get(39)?,
-        pending: live_pending(r.get(40)?),
         stuck: r.get(42)?,
         stuck_at: r.get(43)?,
+        org_id: r.get(44)?,
+        kind: r.get(45)?,
+        ended_at: r.get(46)?,
+        copy: r.get(47)?,
+        retry_at: r.get(48)?,
+        idle: r.get(49)?,
+        outcome: r.get(50)?,
+        declined: r.get(51)?,
     })
 }
 
-/// A desk's routines on view, oldest first.
+/// A desk's routines on its rail, oldest first: on view, and not ended.
 pub fn for_desk(conn: &Connection, desk_id: i64) -> Result<Vec<Routine>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLS} FROM routines WHERE desk_id = ?1 AND removed_at = 0 ORDER BY id"
+        "SELECT {COLS} FROM routines
+         WHERE desk_id = ?1 AND removed_at = 0 AND ended_at = 0 ORDER BY id"
     ))?;
     let v = st
         .query_map(params![desk_id], row)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(v)
+}
+
+/// A desk's routines whose job is over (2.5), the latest first: History's
+/// Ended, each of which can be started again.
+pub fn ended_of(conn: &Connection, desk_id: i64, limit: i64) -> Result<Vec<Routine>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLS} FROM routines
+         WHERE desk_id = ?1 AND removed_at = 0 AND ended_at != 0
+         ORDER BY ended_at DESC, id DESC LIMIT ?2"
+    ))?;
+    let v = st
+        .query_map(params![desk_id, limit], row)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(v)
 }
@@ -663,7 +792,8 @@ pub fn of_pane(conn: &Connection, pane: &str) -> Result<Option<Routine>> {
     Ok(conn
         .query_row(
             &format!(
-                "SELECT {COLS} FROM routines WHERE pane = ?1 AND removed_at = 0 ORDER BY id DESC LIMIT 1"
+                "SELECT {COLS} FROM routines WHERE pane = ?1 AND removed_at = 0
+                 ORDER BY ended_at = 0 DESC, id DESC LIMIT 1"
             ),
             params![pane],
             row,
@@ -675,7 +805,7 @@ pub fn of_pane(conn: &Connection, pane: &str) -> Result<Option<Routine>> {
 /// (`thread::take_untold` is handed these as live, always).
 pub fn panes(conn: &Connection, desk_id: i64) -> Result<Vec<String>> {
     let mut st = conn.prepare_cached(
-        "SELECT pane FROM routines WHERE desk_id = ?1 AND removed_at = 0 AND pane != ''",
+        "SELECT DISTINCT pane FROM routines WHERE desk_id = ?1 AND removed_at = 0 AND pane != ''",
     )?;
     let v = st
         .query_map(params![desk_id], |r| r.get(0))?
@@ -723,7 +853,8 @@ pub fn add(
         return Ok(Added::NoSuchDesk);
     }
     let held: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM routines WHERE desk_id = ?1 AND removed_at = 0",
+        "SELECT COUNT(*) FROM routines WHERE desk_id = ?1 AND removed_at = 0 AND ended_at = 0
+           AND org_id = 0",
         params![desk_id],
         |r| r.get(0),
     )?;
@@ -732,8 +863,8 @@ pub fn add(
     }
     tx.execute(
         "INSERT INTO routines(desk_id, name, cmd, every, due_at, waits, file,
-           suggested_by, suggested_pane, created_at)
-         VALUES(?1, ?2, ?3, '', 0, ?4, ?5, ?6, ?7, ?8)",
+           suggested_by, suggested_pane, created_at, kind)
+         VALUES(?1, ?2, ?3, '', 0, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             desk_id,
             line.name,
@@ -742,7 +873,8 @@ pub fn add(
             file,
             crate::thread::line(from.by, 60),
             from.pane,
-            now
+            now,
+            kind_of(file)
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -759,61 +891,37 @@ pub fn add(
     Ok(Added::Routine(Box::new(r)))
 }
 
-/// What lets a routine's clock run through, and what it runs with (1.63).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Triggers {
-    pub gate: String,
-    pub model: String,
-    pub effort: String,
+/// What a file is, by where it is: a skill's `SKILL.md`, or a command.
+pub fn kind_of(file: &str) -> &'static str {
+    if file.ends_with("SKILL.md") || file.contains("/skills/") {
+        SKILL
+    } else {
+        COMMAND
+    }
 }
 
-/// The sheet's Save.
+/// The sheet's Save. 2.5: its line and its When are all a sheet changes;
+/// what it runs with is the file's to say.
 #[derive(Clone, Default)]
 pub struct Save {
     pub name: String,
     /// Its When, whole: empty for a draft with no time yet, `None` to keep
     /// the times it has.
     pub times: Option<Vec<times::Line>>,
-    pub triggers: Triggers,
-    pub slim: bool,
-    pub waits: Vec<String>,
-    pub minutes: i64,
-    pub five_hour: i64,
-    /// The file's hash as the reader saw it, and where: saving a live
-    /// routine allows it. A draft's waits for Start.
-    pub hash: String,
-    pub file: String,
 }
 
-/// Save the sheet: its times written whole and armed from now, its gate,
-/// a live routine's file allowed as it is, and an offer
-/// made the reader's draft. One transaction: what the reader saved is
+/// Save the sheet: its line, its times written whole and armed from now, and
+/// an offer made the reader's draft; never what it may run, which is
+/// `allow`'s. One transaction: what the reader saved is
 /// what runs, all of it or none (R5). `false` when it is not on view or
 /// names more than `times::MAX` hours.
 pub fn save(conn: &mut Connection, id: i64, s: &Save, now: i64) -> Result<bool> {
     let tx = conn.transaction()?;
     let n = tx.execute(
-        "UPDATE routines SET name = ?2, waits = ?3, minutes = ?4, five_hour = ?5,
-           cmd_hash = CASE WHEN started_at = 0 OR ?6 = '' THEN cmd_hash ELSE ?6 END,
-           file = CASE WHEN started_at = 0 OR ?6 = '' THEN file ELSE ?8 END,
-           allowed_at = CASE WHEN started_at = 0 OR ?6 = '' THEN allowed_at ELSE ?7 END,
-           suggested_by = '', suggested_pane = '', stuck = '', stuck_at = 0, pending = '',
-           gate = ?9, model = ?10, effort = ?11, slim = ?12
+        "UPDATE routines SET name = ?2, suggested_by = '', suggested_pane = '', pending = '',
+           retry_at = 0
          WHERE id = ?1 AND removed_at = 0",
-        params![
-            id,
-            s.name,
-            s.waits.join("\n"),
-            s.minutes.clamp(1, 240),
-            s.five_hour.clamp(10, 100),
-            s.hash,
-            now,
-            s.file,
-            s.triggers.gate,
-            s.triggers.model,
-            s.triggers.effort,
-            s.slim as i64,
-        ],
+        params![id, s.name],
     )?;
     if n == 0 {
         return Ok(false);
@@ -827,27 +935,13 @@ pub fn save(conn: &mut Connection, id: i64, s: &Save, now: i64) -> Result<bool> 
     Ok(true)
 }
 
-/// An agent's offer, given what it would run with (1.63): its times, gate,
-/// model. Only on an offer row, which never runs; the
-/// reader's Save is what makes any of it theirs.
-pub fn offered(
-    conn: &mut Connection,
-    id: i64,
-    when: &[times::Line],
-    t: &Triggers,
-    now: i64,
-) -> Result<bool> {
-    let tx = conn.transaction()?;
-    let n = tx.execute(
-        "UPDATE routines SET gate = ?2, model = ?3, effort = ?4
-         WHERE id = ?1 AND suggested_by != '' AND started_at = 0",
-        params![id, t.gate, t.model, t.effort],
-    )?;
-    if n == 0 || times::set(&tx, id, when, now)?.is_none() {
-        return Ok(false);
-    }
-    tx.commit()?;
-    Ok(true)
+/// Whether a routine has a check, as the line that runs it (`gate.sh`, by
+/// where it is): written with an offer, and again when its copy is made.
+pub fn set_gate(conn: &Connection, id: i64, gate: &str) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE routines SET gate = ?2 WHERE id = ?1 AND gate != ?2",
+        params![id, gate],
+    )? > 0)
 }
 
 /// Whether a routine has a when: a time (C3).
@@ -860,7 +954,8 @@ pub fn has_when(conn: &Connection, r: &Routine) -> Result<bool> {
 pub fn start(conn: &Connection, id: i64, hash: &str, file: &str, now: i64) -> Result<bool> {
     let n = conn.execute(
         "UPDATE routines SET started_at = ?2, cmd_hash = ?3, file = ?4,
-           allowed_at = ?2, suggested_by = '', suggested_pane = '', late_s = 0, stuck = '', stuck_at = 0
+           allowed_at = ?2, suggested_by = '', suggested_pane = '', late_s = 0, stuck = '', stuck_at = 0,
+           retry_at = 0
          WHERE id = ?1 AND removed_at = 0 AND started_at = 0",
         params![id, now, hash, file],
     )?;
@@ -892,68 +987,6 @@ fn line(s: &str, n: usize) -> String {
     crate::thread::line(s, n)
 }
 
-/// An agent's change to what a live routine may run (1.66), kept until the
-/// reader's Allow: what waits for them and what lets a clock run through.
-/// The routine runs as it was allowed until then. A 1.66-1.78 change to its
-/// watch or shape, kept as JSON, is read past.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
-pub struct Pending {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub waits: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gate: Option<String>,
-    #[serde(default)]
-    pub by: String,
-}
-
-impl Pending {
-    pub fn is_empty(&self) -> bool {
-        self.waits.is_none() && self.gate.is_none()
-    }
-}
-
-/// The stored change as the reader sees it: none when it holds nothing
-/// still read. A 1.66-1.78 change to only a watch or a shape is kept JSON
-/// that reads as an empty `Pending`; shown as it was, it was an "Allow it?"
-/// row with nothing to allow, and an Allow that changed nothing.
-fn live_pending(stored: String) -> String {
-    match serde_json::from_str::<Pending>(&stored) {
-        Ok(p) if !p.is_empty() => stored,
-        _ => String::new(),
-    }
-}
-
-/// Keep an agent's change for the reader's Allow; an empty one clears it.
-pub fn set_pending(conn: &Connection, id: i64, p: &Pending) -> Result<bool> {
-    let v = if p.is_empty() {
-        String::new()
-    } else {
-        serde_json::to_string(p)?
-    };
-    Ok(conn.execute(
-        "UPDATE routines SET pending = ?2 WHERE id = ?1 AND removed_at = 0",
-        params![id, v],
-    )? > 0)
-}
-
-/// The reader's Allow takes the change in: written, and cleared.
-pub fn take_pending(conn: &Connection, id: i64) -> Result<Option<Pending>> {
-    let Some(r) = get(conn, id)? else {
-        return Ok(None);
-    };
-    if r.pending.is_empty() {
-        return Ok(None);
-    }
-    let p: Pending = serde_json::from_str(&r.pending).unwrap_or_default();
-    conn.execute(
-        "UPDATE routines SET pending = '',
-           waits = COALESCE(?2, waits), gate = COALESCE(?3, gate)
-         WHERE id = ?1",
-        params![id, p.waits.as_ref().map(|w| w.join("\n")), p.gate],
-    )?;
-    Ok(Some(p))
-}
-
 /// The routine on a desk that runs `cmd`, newest on view (1.66): an offer
 /// of the same command updates it, never adds a second. `pro-forum` was
 /// made thirteen times, and two of them were live at once on one state
@@ -966,6 +999,7 @@ pub fn by_cmd(conn: &Connection, desk_id: i64, cmd: &str) -> Result<Option<Routi
         .query_row(
             &format!(
                 "SELECT {COLS} FROM routines WHERE desk_id = ?1 AND cmd = ?2 AND removed_at = 0
+                   AND ended_at = 0
                  ORDER BY started_at != 0 DESC, id DESC LIMIT 1"
             ),
             params![desk_id, cmd],
@@ -975,14 +1009,13 @@ pub fn by_cmd(conn: &Connection, desk_id: i64, cmd: &str) -> Result<Option<Routi
 }
 
 /// What an agent changes on a routine that is not what it may run (1.66):
-/// its line, its times, its model and effort. On a live routine it is
-/// written at once and said in News with Undo; on an offer it is the offer.
+/// its line and its times. On a live routine it is written at once and said
+/// in News with Undo; on an offer it is the offer. 2.5: its model and
+/// effort are the file's head's to say, and no change's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Change {
     pub name: String,
     pub lines: Vec<times::Line>,
-    pub model: String,
-    pub effort: String,
     pub asked: String,
     pub tried: String,
 }
@@ -992,18 +1025,11 @@ pub struct Change {
 pub fn change(conn: &mut Connection, id: i64, c: &Change, now: i64) -> Result<bool> {
     let tx = conn.transaction()?;
     let n = tx.execute(
-        "UPDATE routines SET name = ?2, model = ?3, effort = ?4,
-           asked = CASE WHEN ?5 = '' THEN asked ELSE ?5 END,
-           tried = CASE WHEN ?6 = '' THEN tried ELSE ?6 END
+        "UPDATE routines SET name = ?2, retry_at = 0,
+           asked = CASE WHEN ?3 = '' THEN asked ELSE ?3 END,
+           tried = CASE WHEN ?4 = '' THEN tried ELSE ?4 END
          WHERE id = ?1 AND removed_at = 0",
-        params![
-            id,
-            c.name,
-            c.model,
-            c.effort,
-            line(&c.asked, 300),
-            line(&c.tried, 300)
-        ],
+        params![id, c.name, line(&c.asked, 300), line(&c.tried, 300)],
     )?;
     if n == 0 || times::set(&tx, id, &c.lines, now)?.is_none() {
         return Ok(false);
@@ -1012,7 +1038,7 @@ pub fn change(conn: &mut Connection, id: i64, c: &Change, now: i64) -> Result<bo
     Ok(true)
 }
 
-/// A change as News says it: `added 21:30, model sonnet`. Empty when
+/// A change as News says it: `runs every day 21:30`. Empty when
 /// nothing a reader would see moved.
 pub fn change_said(was: &Routine, was_times: &[times::Time], c: &Change) -> String {
     let mut out: Vec<String> = Vec::new();
@@ -1055,26 +1081,6 @@ pub fn change_said(was: &Routine, was_times: &[times::Time], c: &Change) -> Stri
     if was.name != c.name {
         out.push(format!("its line is now /{}", c.name));
     }
-    if was.model != c.model {
-        out.push(format!(
-            "model {}",
-            if c.model.is_empty() {
-                "the default"
-            } else {
-                &c.model
-            }
-        ));
-    }
-    if was.effort != c.effort {
-        out.push(format!(
-            "effort {}",
-            if c.effort.is_empty() {
-                "the default"
-            } else {
-                &c.effort
-            }
-        ));
-    }
     out.join(", ")
 }
 
@@ -1087,6 +1093,8 @@ pub enum Act {
     Restore,
     /// 1.63: the run under way ends, said so (`server::routine_run::stop`).
     Stop,
+    /// 2.5: one that ended runs again, from History or from News's Undo.
+    Again,
 }
 
 impl Act {
@@ -1097,13 +1105,39 @@ impl Act {
             "remove" => Act::Remove,
             "restore" => Act::Restore,
             "stop" => Act::Stop,
+            "again" => Act::Again,
             _ => return None,
         })
     }
 }
 
-/// Pause, Resume, Remove from view, Restore. Resume reads the next hour
-/// from now: a routine paused a week does not ring for the days it missed.
+/// The panels in a desk's back (every desk's, for `None`) that only removed
+/// routines ran in (2.1.1). A routine keeps its panel from run to run, and
+/// removing one marked its row and left the panel holding a slot of the
+/// back's four: Studio's four new routines were skipped, "the desk's back is
+/// full", behind four panels nothing would use again. A panel a routine on
+/// view still runs in is not one, nor a panel no routine ever had (a dev
+/// server, a log), nor one the reader moved into the grid: that is theirs.
+pub fn left_panels(conn: &Connection, desk_id: Option<i64>) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT p.id FROM panes p
+         WHERE p.slot > ?2 AND (?1 IS NULL OR p.desk_id = ?1)
+           AND EXISTS (SELECT 1 FROM routines r WHERE r.pane = p.id
+                       AND (r.removed_at != 0 OR r.ended_at != 0))
+           AND NOT EXISTS (SELECT 1 FROM routines r WHERE r.pane = p.id
+                           AND r.removed_at = 0 AND r.ended_at = 0)
+         ORDER BY p.desk_id, p.slot",
+    )?;
+    let ids = stmt
+        .query_map(params![desk_id, crate::desk::GRID], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
+/// Pause, Resume, Remove from view, Restore, and Again for one that ended.
+/// Resume reads the next hour from now: a routine paused a week does not
+/// ring for the days it missed. Remove is the same stamp for one on the
+/// rail and one in History; Restore brings either back as it was.
 pub fn act(conn: &Connection, id: i64, act: Act, now: i64) -> Result<bool> {
     let n = match act {
         Act::Pause => conn.execute(
@@ -1111,8 +1145,16 @@ pub fn act(conn: &Connection, id: i64, act: Act, now: i64) -> Result<bool> {
             params![id, now],
         )?,
         Act::Resume => conn.execute(
-            "UPDATE routines SET paused_at = 0, stuck = '', stuck_at = 0 WHERE id = ?1 AND removed_at = 0",
+            "UPDATE routines SET paused_at = 0, stuck = '', stuck_at = 0, retry_at = 0
+             WHERE id = ?1 AND removed_at = 0",
             params![id],
+        )?,
+        Act::Again => conn.execute(
+            "UPDATE routines SET ended_at = 0, idle = 0, retry_at = 0, stuck = '', stuck_at = 0
+             WHERE id = ?1 AND removed_at = 0 AND ended_at != 0
+             AND (SELECT COUNT(*) FROM routines o WHERE o.desk_id = routines.desk_id
+                  AND o.removed_at = 0 AND o.ended_at = 0) < ?2",
+            params![id, PER_DESK],
         )?,
         Act::Remove => conn.execute(
             "UPDATE routines SET removed_at = ?2 WHERE id = ?1 AND removed_at = 0",
@@ -1120,35 +1162,151 @@ pub fn act(conn: &Connection, id: i64, act: Act, now: i64) -> Result<bool> {
         )?,
         Act::Restore => conn.execute(
             "UPDATE routines SET removed_at = 0 WHERE id = ?1 AND removed_at != 0
-             AND (SELECT COUNT(*) FROM routines o WHERE o.desk_id = routines.desk_id AND o.removed_at = 0) < ?2",
+             AND (ended_at != 0 OR (SELECT COUNT(*) FROM routines o WHERE o.desk_id = routines.desk_id
+                  AND o.removed_at = 0 AND o.ended_at = 0) < ?2)",
             params![id, PER_DESK],
         )?,
         Act::Stop => {
             return ended(conn, id, "stopped by you", "", now);
         }
     };
-    if n > 0 && matches!(act, Act::Resume | Act::Restore) {
+    if n > 0 && matches!(act, Act::Resume | Act::Restore | Act::Again) {
         times::rearm_all(conn, id, now)?;
     }
     Ok(n > 0)
+}
+
+/// Its job is over (2.5): a run said `finished:`, or its one moment came
+/// and the run did it. A stamp: it leaves the rail for History with its
+/// runs, and `Act::Again` starts it again. `true` when this ended it.
+pub fn finish(conn: &Connection, id: i64, now: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE routines SET ended_at = ?2, retry_at = 0, stuck = '', stuck_at = 0
+         WHERE id = ?1 AND removed_at = 0 AND ended_at = 0 AND started_at != 0",
+        params![id, now],
+    )? > 0)
+}
+
+/// Hold its hours until `until` (2.5): what rang could not start for a
+/// reason that passes, and runs once, late, at the first look after it.
+/// The caller makes the times that rang due again (`times::unring`).
+pub fn hold(conn: &Connection, id: i64, until: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE routines SET retry_at = ?2 WHERE id = ?1",
+        params![id, until],
+    )?;
+    Ok(())
 }
 
 /// Allow the command file as it is now (the row's Allow), and the file its
 /// name now comes to. A draft is allowed by its Start, not here.
 pub fn allow(conn: &Connection, id: i64, hash: &str, file: &str, now: i64) -> Result<bool> {
     Ok(conn.execute(
-        "UPDATE routines SET cmd_hash = ?2, allowed_at = ?3, file = ?4, stuck = '', stuck_at = 0
+        "UPDATE routines SET cmd_hash = ?2, allowed_at = ?3, file = ?4, stuck = '', stuck_at = 0,
+           declined = '', retry_at = 0
          WHERE id = ?1 AND removed_at = 0 AND suggested_by = '' AND started_at != 0",
         params![id, hash, now, file],
     )? > 0)
 }
 
+/// What a routine kept from before its file could say it (2.5), after the
+/// file's head was read: the waits the head does not name yet, and its
+/// model and effort, each cleared once the head says its own. So what the
+/// reader set is never lost, and is the file's as soon as it is written
+/// there.
+pub fn kept(
+    conn: &Connection,
+    id: i64,
+    waits: &[String],
+    model: &str,
+    effort: &str,
+) -> Result<bool> {
+    let w = waits.join("\n");
+    Ok(conn.execute(
+        "UPDATE routines SET waits = ?2, model = ?3, effort = ?4
+         WHERE id = ?1 AND (waits != ?2 OR model != ?3 OR effort != ?4)",
+        params![id, w, model, effort],
+    )? > 0)
+}
+
+/// The copy a routine holds now (2.5): `hash` names the one made from its
+/// file as allowed (`copy::make`), written only while that is still what is
+/// allowed.
+pub fn set_copy(conn: &Connection, id: i64, hash: &str) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE routines SET copy = ?2 WHERE id = ?1 AND cmd_hash = ?2 AND copy != ?2",
+        params![id, hash],
+    )? > 0)
+}
+
+/// "Keep the old one" (2.5): the new version, by its hash, is not asked
+/// about again; the routine runs on from its copy, and out of Waiting.
+pub fn decline(conn: &Connection, id: i64, hash: &str) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE routines SET declined = ?2, stuck = '', stuck_at = 0
+         WHERE id = ?1 AND removed_at = 0 AND started_at != 0",
+        params![id, hash],
+    )? > 0)
+}
+
+/// Whether a run asks the reader something still open (2.5): a card raised
+/// from its panel since it began, not answered and not put away. Such a
+/// run's outcome is `needs you`.
+pub fn asks(conn: &Connection, pane: &str, since: i64) -> Result<bool> {
+    if pane.is_empty() {
+        return Ok(false);
+    }
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM turns WHERE pane = ?1 AND created_at >= ?2
+         AND answered_at = 0 AND removed_at = 0",
+        params![pane, since],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+/// Whether another routine on the desk has a session under way (2.5): one
+/// runs at a time on a desk, so two never write one folder at once and a
+/// desk's eight never want eight panels.
+pub fn desk_busy(conn: &Connection, desk_id: i64, but: i64) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM routines WHERE desk_id = ?1 AND id != ?2
+         AND running_since != 0 AND running = 'session'",
+        params![desk_id, but],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+/// A panel in the desk's back that a routine not running holds and can
+/// give up (2.5), the one idle longest: its routine is on view, has no run
+/// under way and no question open in it. A desk keeps eight routines and
+/// its back holds four panels, and one routine runs at a time, so the one
+/// that runs next takes the panel of one that is done.
+pub fn idle_panel(conn: &Connection, desk_id: i64, but: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT r.pane FROM routines r JOIN panes p ON p.id = r.pane
+             WHERE r.desk_id = ?1 AND r.id != ?2 AND r.removed_at = 0 AND r.running_since = 0
+               AND p.slot > ?3
+               AND NOT EXISTS (SELECT 1 FROM routines o WHERE o.pane = r.pane
+                               AND o.running_since != 0)
+               AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.pane = r.pane
+                               AND t.answered_at = 0 AND t.removed_at = 0)
+             ORDER BY r.last_at, r.id LIMIT 1",
+            params![desk_id, but, crate::desk::GRID],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// The clock's question: the routines whose hour has come, on view, not
-/// paused, not an offer, not running (R3: passed over, not re-armed, so the
-/// hour runs after the run under way), on an open desk; a routine with no
-/// time (`due_at = 0`) never. A parked desk's are found too,
-/// so the hour is passed by and said (`skipped: desk parked`) rather than
-/// kept for the day the desk is unparked.
+/// paused, not ended, not an offer, not running (R3: passed over, not
+/// re-armed, so the hour runs after the run under way), not held
+/// (`retry_at`), on an open desk; a routine with no time (`due_at = 0`)
+/// never. A parked desk's are found too, so the hour is passed by and said
+/// (`skipped: desk parked`) rather than kept for the day the desk is
+/// unparked.
 pub fn due(conn: &Connection, now: i64) -> Result<Vec<Routine>> {
     let cols = COLS
         .split(',')
@@ -1158,6 +1316,7 @@ pub fn due(conn: &Connection, now: i64) -> Result<Vec<Routine>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {cols} FROM routines r JOIN desks d ON d.id = r.desk_id
          WHERE r.due_at > 0 AND r.due_at <= ?1 AND r.removed_at = 0 AND r.paused_at = 0
+           AND r.ended_at = 0 AND r.retry_at <= ?1
            AND r.suggested_by = '' AND r.started_at != 0 AND r.running_since = 0 AND d.closed_at = 0
          ORDER BY r.due_at, r.id LIMIT 12"
     ))?;
@@ -1180,8 +1339,11 @@ pub fn pass_closed(conn: &Connection, now: i64) -> Result<usize> {
         .query_map(params![now], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in &v {
-        times::rearm_all(conn, *id, now)?;
-        conn.execute("UPDATE routines SET late_s = 0 WHERE id = ?1", params![id])?;
+        times::pass_all(conn, *id, now)?;
+        conn.execute(
+            "UPDATE routines SET late_s = 0, retry_at = 0 WHERE id = ?1",
+            params![id],
+        )?;
     }
     Ok(v.len())
 }
@@ -1226,6 +1388,7 @@ pub fn began(
 ) -> Result<i64> {
     conn.execute(
         "UPDATE routines SET running_since = ?2, running = ?3, last_state = 'running', slept_s = 0,
+           outcome = '', retry_at = CASE WHEN ?4 = 'clock' THEN 0 ELSE retry_at END,
            late_s = CASE WHEN ?4 = 'clock' THEN late_s ELSE 0 END
          WHERE id = ?1",
         params![id, now, running, why],
@@ -1287,21 +1450,41 @@ pub fn slept(conn: &Connection, secs: i64) -> Result<usize> {
 
 /// The run under way is over: `done`, `stopped at 25 min`, `taken over`,
 /// `ended`, with the last line it said. A session's end counts as a run.
+/// Its outcome is what the state alone says (`Outcome::of_state`); a run
+/// whose last line was read ends with `ended_as`.
 pub fn ended(conn: &Connection, id: i64, state: &str, line: &str, now: i64) -> Result<bool> {
+    ended_as(conn, id, state, line, Outcome::of_state(state), now)
+}
+
+/// The run under way is over, with its outcome (2.5). A session that found
+/// nothing is counted (`idle`), one that did something or asks the reader
+/// starts the count again, and a failure leaves it as it was.
+pub fn ended_as(
+    conn: &Connection,
+    id: i64,
+    state: &str,
+    line: &str,
+    outcome: Outcome,
+    now: i64,
+) -> Result<bool> {
     let line = crate::thread::line(line, LINE_CHARS);
     let n = conn.execute(
-        "UPDATE routines SET running_since = 0, running = '', last_at = ?2, last_state = ?3,
+        "UPDATE routines SET running_since = 0, last_at = ?2, last_state = ?3,
            last_line = CASE WHEN ?4 = '' THEN last_line ELSE ?4 END,
-           runs = runs + CASE WHEN running = 'session' THEN 1 ELSE 0 END
+           outcome = ?5,
+           idle = CASE WHEN running != 'session' OR ?5 = 'failed' THEN idle
+                       WHEN ?5 = 'nothing' THEN idle + 1 ELSE 0 END,
+           runs = runs + CASE WHEN running IN ('session', 'script') THEN 1 ELSE 0 END,
+           running = ''
          WHERE id = ?1 AND running_since != 0",
-        params![id, now, state, line],
+        params![id, now, state, line, outcome.word()],
     )?;
     if n > 0 {
         conn.execute(
-            "UPDATE routine_runs SET ended_at = ?2, state = ?3, line = ?4,
+            "UPDATE routine_runs SET ended_at = ?2, state = ?3, line = ?4, outcome = ?5,
                slept_s = (SELECT slept_s FROM routines WHERE id = ?1)
              WHERE routine_id = ?1 AND ended_at = 0",
-            params![id, now, state, line],
+            params![id, now, state, line, outcome.word()],
         )?;
     }
     Ok(n > 0)
@@ -1326,14 +1509,15 @@ fn passed(
     now: i64,
 ) -> Result<()> {
     late_as_last(conn, id)?;
+    let outcome = Outcome::of_state(state).word();
     conn.execute(
-        "UPDATE routines SET last_state = ?2 WHERE id = ?1",
-        params![id, state],
+        "UPDATE routines SET last_state = ?2, outcome = ?3 WHERE id = ?1",
+        params![id, state, outcome],
     )?;
     conn.execute(
-        "INSERT INTO routine_runs(routine_id, why, what, started_at, ended_at, state, woke)
-         VALUES(?1, ?2, '', ?3, ?3, ?4, ?5)",
-        params![id, run_why, now, state, woke],
+        "INSERT INTO routine_runs(routine_id, why, what, started_at, ended_at, state, woke, outcome)
+         VALUES(?1, ?2, '', ?3, ?3, ?4, ?5, ?6)",
+        params![id, run_why, now, state, woke, outcome],
     )?;
     Ok(())
 }
@@ -1409,7 +1593,7 @@ pub fn end_all(conn: &Connection, now: i64) -> Result<usize> {
 pub fn runs_of(conn: &Connection, id: i64, limit: i64) -> Result<Vec<Run>> {
     let mut st = conn.prepare_cached(
         "SELECT id, why, what, started_at, ended_at, state, line, late_s, slept_s, woke,
-           five_before, five_after FROM routine_runs
+           five_before, five_after, outcome FROM routine_runs
          WHERE routine_id = ?1 ORDER BY started_at DESC, id DESC LIMIT ?2",
     )?;
     let all: Vec<Run> = st
@@ -1427,6 +1611,7 @@ pub fn runs_of(conn: &Connection, id: i64, limit: i64) -> Result<Vec<Run>> {
                 woke: r.get(9)?,
                 five_before: r.get(10)?,
                 five_after: r.get(11)?,
+                outcome: r.get(12)?,
                 more: 0,
             })
         })?

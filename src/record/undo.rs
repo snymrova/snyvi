@@ -14,7 +14,7 @@
 use super::*;
 
 /// A record's file made to say `text` again, as the log kept it.
-fn restore(
+pub(super) fn restore(
     conn: &Connection,
     root: &str,
     desk: i64,
@@ -40,7 +40,13 @@ fn restore(
 
 /// A record taken out of the list and kept: its file moves under
 /// `org/.away/`, named by when, and its row is marked removed.
-fn put_away(conn: &Connection, root: &str, desk: i64, key: &str, now: i64) -> Result<()> {
+pub(super) fn put_away(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    key: &str,
+    now: i64,
+) -> Result<()> {
     if parse_key(key).is_none() {
         return refuse(format!("\"{key}\" is not a record's key"));
     }
@@ -132,6 +138,10 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
         }
         // 1.78: what a `measured` line added is taken back by a line of
         // its own; the values file only grows.
+        // 1.78: what a `measured` line added is taken back by a line of
+        // its own; the values file only grows.
+        // 2.4: a batch is one line, and its Undo is every record it wrote.
+        ("batch", _) => batched(conn, root, desk, (id, &title), now)?,
         ("measured", Some(after)) => measured(conn, root, desk, (&key, &title, &why), &after, now)?,
         ("level", _) => {
             // A level line's why is "propose to do": what it was, what it became.
@@ -165,6 +175,31 @@ pub fn undo(conn: &Connection, root: &str, desk: i64, id: i64, now: i64) -> Resu
         params![id, now],
     )?;
     Ok(Some(done))
+}
+
+/// A batch's line taken back (`batch::undo`), and the undo logged. What the
+/// reader is told.
+fn batched(
+    conn: &Connection,
+    root: &str,
+    desk: i64,
+    (id, title): (i64, &str),
+    now: i64,
+) -> Result<String> {
+    let said = batch::undo(conn, root, desk, id, now)?;
+    log::add(
+        conn,
+        &log::Entry {
+            desk,
+            who: "you",
+            act: "undid",
+            title,
+            why: &said,
+            ..Default::default()
+        },
+        now,
+    )?;
+    Ok(said)
 }
 
 /// What a `measured` line added, taken back by a line of the values file's

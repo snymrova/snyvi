@@ -36,6 +36,19 @@
 //!   run at a ticked time only (C2): an answer never meets it. (A watch's
 //!   lines woke a run too, 1.63-1.78.) A run
 //!   no hook has spoken from in 90 s did not start, and says so (R9).
+//! - **2.5 (plan 607bac8090): a change never stops it.** A routine whose
+//!   file is no longer as allowed runs on from its allowed copy
+//!   (`routine::copy`), and one card asks about the new version. Its check
+//!   always runs from the copy.
+//! - **2.5: an hour refused for a reason that passes is kept**: a limit, or
+//!   another routine running on the desk. It runs once, late, when the
+//!   reason is over (`keep_hour`), and a once keeps its moment through any
+//!   refusal, since it has no next.
+//! - **2.5: one at a time on a desk**, so a desk's eight routines never
+//!   want eight panels: the next to run takes the panel of one that is done.
+//! - **2.5: a run's end is read** (`routine::outcome`): did, nothing, needs
+//!   you, failed. `finished:` ends the routine, and so does the run of its
+//!   one moment.
 
 use super::*;
 use crate::routine::{self, times, Routine};
@@ -79,7 +92,21 @@ static HEARD: LazyLock<Mutex<(bool, HashMap<String, i64>)>> =
 static STARTING: LazyLock<Mutex<std::collections::HashSet<i64>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
 
-/// A routine claimed for one start, let go when the start is over.
+/// What woke the clock's run under way, by routine (2.5): a run the
+/// account's limit ends is given its hour back (`heard`). In memory: after
+/// a restart such a run is not tried again.
+static WOKE: LazyLock<Mutex<HashMap<i64, Wake>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Why a run waits when another routine has the desk: no line in History,
+/// the hour is kept.
+/// How long an organization's routine is held after a start: the shortest
+/// `every N min` its record can say.
+const ORG_HOLD_S: i64 = 300;
+const BUSY: &str = "waiting: another routine is running on this desk";
+
+/// A routine claimed for one start, let go when the start is over. A desk
+/// is claimed the same way under its id below zero, so two routines of one
+/// desk never start in the same moment.
 struct Starting(i64);
 
 impl Starting {
@@ -130,6 +157,7 @@ fn unheard(pane: &str, since: i64) -> bool {
 /// those minutes back; set back, it reads as nothing.
 pub(crate) fn spawn(app: Arc<App>) {
     let _ = app.store.clocked(|c, now| routine::end_all(c, now));
+    free_left(&app, None);
     tokio::spawn(async move {
         let mut last = crate::store::now();
         loop {
@@ -184,7 +212,12 @@ pub(crate) fn stuck(app: &App, r: &Routine, why: &str) {
         .clocked(|c, now| routine::stuck(c, r.id, why, now))
         .unwrap_or(false);
     if news {
-        log(&format!("routine {} ({}) cannot run: {why}", r.id, r.name));
+        let how = if copied(app, r) {
+            "runs on from its allowed copy"
+        } else {
+            "cannot run"
+        };
+        log(&format!("routine {} ({}) {how}: {why}", r.id, r.name));
         changed(app, r.desk_id);
         super::api_thread::threads_moved(app, r.desk_id);
     }
@@ -203,6 +236,7 @@ pub(crate) fn stuck_kind(no: &str) -> bool {
 /// `two`, `new` -- blocks; `ok` and `words` do not. A file that is back as
 /// allowed takes the routine out of Waiting.
 pub(crate) async fn file_now(app: &App, r: &Routine, root: &std::path::Path) -> &'static str {
+    let at = root.to_path_buf();
     let (root, rr) = (root.to_path_buf(), r.clone());
     let (state, split) = tokio::task::spawn_blocking(move || {
         let st = routine::file_state(&root, &rr);
@@ -269,7 +303,109 @@ pub(crate) async fn file_now(app: &App, r: &Routine, root: &std::path::Path) -> 
         changed(app, r.desk_id);
         super::api_thread::threads_moved(app, r.desk_id);
     }
+    if state == "ok" {
+        keep_copy(app, r.id, &at).await;
+    }
     state
+}
+
+/// A routine's allowed copy, made when it has none of its file as allowed
+/// (2.5, `routine::copy`): at Start and Allow, after a rewording, and once
+/// for a routine from before 2.5 at the first look that finds its file as
+/// it was allowed. A file that has moved on makes no copy.
+pub(crate) async fn keep_copy(app: &App, id: i64, root: &std::path::Path) {
+    let Ok(Some(r)) = app.store.clocked(|c, _| routine::get(c, id)) else {
+        return;
+    };
+    if r.words() || r.cmd_hash.is_empty() {
+        return;
+    }
+    let data = app.paths.data_dir.clone();
+    if r.copy == r.cmd_hash && routine::copy::has(&data, r.id, &r.copy) {
+        return;
+    }
+    let (root, rr) = (root.to_path_buf(), r.clone());
+    let made = tokio::task::spawn_blocking(move || {
+        let p = routine::places::from_file(&root, &rr.file)?;
+        if !routine::copy::make(&data, rr.id, &p, &rr.cmd, &rr.cmd_hash).ok()? {
+            return None;
+        }
+        // What the file says for itself now, read with the copy: its head,
+        // and whether it has a check.
+        let head = routine::places::head(&std::fs::read_to_string(&p.path).ok()?);
+        let check = routine::copy::scripts(&data, rr.id, &rr.cmd_hash)
+            .is_some_and(|d| d.join(CHECK).is_file());
+        Some((head, check))
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some((head, check)) = made else {
+        return;
+    };
+    let waits = routine::waits::left(&head.ask_before, &r.waits);
+    let model = if head.model.is_empty() {
+        r.model.as_str()
+    } else {
+        ""
+    };
+    let effort = if head.effort.is_empty() {
+        r.effort.as_str()
+    } else {
+        ""
+    };
+    // A check there is the check; one gone takes its line with it. A line
+    // of the reader's own from before 1.66 that names no `gate.sh` stays.
+    let gate = if check {
+        CHECK
+    } else if r.gate.ends_with(CHECK) {
+        ""
+    } else {
+        r.gate.as_str()
+    };
+    let _ = app.store.clocked(|c, _| {
+        routine::set_copy(c, r.id, &r.cmd_hash)?;
+        routine::kept(c, r.id, &waits, model, effort)?;
+        routine::set_gate(c, r.id, gate)
+    });
+}
+
+/// A routine's check, by its name in its scripts folder: asked before a
+/// clock run, exit 0 to run and 1 when there is nothing to do.
+pub(crate) const CHECK: &str = "gate.sh";
+
+/// Whether a routine has its allowed copy to run a session from.
+fn copied(app: &App, r: &Routine) -> bool {
+    routine::copy::SESSIONS
+        && !r.copy.is_empty()
+        && routine::copy::has(&app.paths.data_dir, r.id, &r.copy)
+}
+
+/// What names the version a card asks about (2.5): the file's hash as it is
+/// now, or for a file that is gone or two, the reason itself. "Keep the old
+/// one" keeps it (`routine::decline`), and the card is not raised for it
+/// again.
+pub(crate) async fn version_key(r: &Routine, root: &std::path::Path, why: &str) -> String {
+    if !why.starts_with("changed") {
+        return why.to_string();
+    }
+    let (root, rr) = (root.to_path_buf(), r.clone());
+    tokio::task::spawn_blocking(move || match routine::now_of(&root, &rr) {
+        routine::Made::File(_, h) => h,
+        _ => String::new(),
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// A routine running on from its copy says so once, in Waiting: Allow the
+/// new version, or keep the old one. Not again for a version kept.
+async fn new_version(app: &App, r: &Routine, root: &std::path::Path, why: &str) {
+    let key = version_key(r, root, why).await;
+    if !key.is_empty() && key == r.declined {
+        return;
+    }
+    stuck(app, r, why);
 }
 
 /// Raise one card on the reader's On you list about a routine: failed
@@ -298,16 +434,30 @@ pub(crate) struct Wake {
     pub words: String,
     pub gated: bool,
     pub at: String,
+    /// 2.5: the times that rang and when they were due, so an hour that
+    /// cannot start now is made due again (`keep_hour`), and whether it is
+    /// a once.
+    pub ids: Vec<i64>,
+    pub due_at: i64,
+    pub once: bool,
 }
 
 /// The clock's half-minute look (`lifecycle::ring_due`): each routine whose
 /// hour has come has its earliest set of words taken (R3), those times set
 /// to their next first, then started.
 pub(crate) fn ring(app: &Arc<App>) {
+    let mut orgs: Vec<i64> = Vec::new();
     let due = match app.store.clocked(|c, now| {
         routine::pass_closed(c, now)?;
         let mut out = Vec::new();
         for r in routine::due(c, now)? {
+            // 2.5: an organization's routine has no times of its own: its
+            // row is due when its record is (`script_run`'s mirror), and
+            // starting it arms its next.
+            if r.org_id != 0 {
+                orgs.push(r.id);
+                continue;
+            }
             match times::fired(c, r.id, now)? {
                 Some(f) => {
                     routine::rearm(c, &r, &f, now)?;
@@ -331,9 +481,18 @@ pub(crate) fn ring(app: &Arc<App>) {
             words: f.words,
             gated: f.gated,
             at: f.at,
+            ids: f.ids,
+            due_at: f.due_at,
+            once: f.once,
         };
         tokio::spawn(async move {
             let _ = start_with(&app, id, "clock", None, wake).await;
+        });
+    }
+    for id in orgs {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let _ = start_with(&app, id, "clock", None, Wake::default()).await;
         });
     }
 }
@@ -355,51 +514,122 @@ impl Begin {
     }
 }
 
-/// Why a run cannot start now, in the row's words, or `None`.
-async fn blocked(app: &App, r: &Routine, desk: &crate::desk::Desk, why: &str) -> Option<String> {
+/// Why a run cannot start now, in the row's words; or that it can, and
+/// whether from its allowed copy (2.5): `Ok(true)` when the file is no
+/// longer as allowed and the copy is what runs.
+async fn blocked(
+    app: &App,
+    r: &Routine,
+    desk: &crate::desk::Desk,
+    why: &str,
+) -> Result<bool, String> {
     if !r.suggested_by.is_empty() {
-        return Some("an offer: Accept… first".into());
+        return Err("an offer: Accept… first".into());
+    }
+    if r.ended_at != 0 {
+        return Err("ended: start it again first".into());
     }
     let draft = r.started_at == 0;
     if draft && why != "try" && why != "answer" {
-        return Some("a draft: Start it first".into());
+        return Err("a draft: Start it first".into());
     }
     if desk.parked.is_some() && why == "clock" {
-        return Some("desk parked".into());
+        return Err("desk parked".into());
     }
-    if !r.words() {
+    let mut from_copy = false;
+    // An organization's routine is a record, not a file of the desk.
+    if !r.words() && r.org_id == 0 {
         let root = std::path::PathBuf::from(&desk.root);
-        let state = file_now(app, r, &root).await;
-        match state {
-            "gone" => {
-                return Some(format!(
-                    "/{} is gone: no command or skill by that name",
-                    r.cmd
-                ))
+        let no = match file_now(app, r, &root).await {
+            "gone" => Some(format!(
+                "/{} is gone: no command or skill by that name",
+                r.cmd
+            )),
+            "two" => Some(format!("two /{}: rename one", r.cmd)),
+            "changed" | "new" if !draft => Some("changed · Allow".to_string()),
+            _ => None,
+        };
+        if let Some(no) = no {
+            // 2.5: it runs on as allowed, from its copy, and one card asks.
+            if draft || !copied(app, r) {
+                return Err(no);
             }
-            "two" => return Some(format!("two /{}: rename one", r.cmd)),
-            "changed" | "new" if !draft => return Some("changed · Allow".into()),
-            _ => {}
+            from_copy = true;
+            new_version(app, r, &root, &no).await;
         }
     }
     if r.running_since != 0 {
-        return Some("running".into());
+        return Err("running".into());
+    }
+    if app
+        .store
+        .clocked(|c, _| routine::desk_busy(c, r.desk_id, r.id))
+        .unwrap_or(false)
+    {
+        return Err(BUSY.into());
     }
     let account = crate::accounts::effective(desk.account, None);
     if app.usage.is_broken(account) {
-        return Some("sign in".into());
+        return Err("sign in".into());
     }
     if let Some(l) = app.usage.five_hour(account) {
         let now = crate::store::now();
-        if l.resets_at > now && l.used >= r.five_hour as f64 {
-            return Some(format!(
+        if l.resets_at > now && l.used >= routine::FIVE_HOUR as f64 {
+            return Err(format!(
                 "limit: the five-hour window is {}% used, until {}",
                 l.used.round(),
                 hm(l.resets_at)
             ));
         }
     }
-    None
+    Ok(from_copy)
+}
+
+/// An hour that could not start is kept when the reason passes (2.5): the
+/// times that rang are due again as they were, and the routine is held
+/// until the reason is over, so the hour runs once, late, and says how
+/// late. A limit holds it to the window's opening; another routine on the
+/// desk, a minute. Any other reason passes an hour by as before, for the
+/// next one -- but a once has no next, so it is tried again: in ten
+/// minutes, or after six hours when only the reader can mend it, and their
+/// Allow, Save or Resume lets it through at once.
+fn keep_hour(app: &App, r: &Routine, desk: &crate::desk::Desk, wake: &Wake, no: &str) {
+    // An organization's routine rang by its record, with no times of its
+    // own: it stays due there, and is only held.
+    let org = r.org_id != 0;
+    if wake.ids.is_empty() && !org {
+        return;
+    }
+    let now = crate::store::now();
+    let until = if no.starts_with("limit") {
+        window_opens(app, desk, now)
+    } else if no == BUSY || no == "running" {
+        now + 60
+    } else if wake.once {
+        now + if stuck_kind(no) { 6 * 3600 } else { 600 }
+    } else if org {
+        now + ORG_HOLD_S
+    } else {
+        return;
+    };
+    let _ = app.store.clocked(|c, _| {
+        if !wake.ids.is_empty() {
+            times::unring(c, r.id, &wake.ids, wake.due_at)?;
+        }
+        routine::hold(c, r.id, until)
+    });
+}
+
+/// When the account's five-hour window opens again, and a minute: a
+/// quarter of an hour from now when the reading does not say.
+fn window_opens(app: &App, desk: &crate::desk::Desk, now: i64) -> i64 {
+    let account = crate::accounts::effective(desk.account, None);
+    app.usage
+        .five_hour(account)
+        .map(|l| l.resets_at)
+        .filter(|t| *t > now)
+        .unwrap_or(now + 900)
+        + 60
 }
 
 /// `07:30`, in the reader's time.
@@ -550,32 +780,57 @@ async fn start_with(
     if r.removed_at != 0 {
         return Err("removed".into());
     }
-    // Another start of it under way reads as a run: it is one, a moment
-    // early.
-    let claim = Starting::claim(id);
-    let no = match claim {
-        None => Some("running".to_string()),
-        Some(_) => blocked(app, &r, &desk, why).await,
-    };
-    if let Some(no) = no {
-        // 1.66: what only the reader can fix is said once, in Waiting.
-        if why == "clock" && stuck_kind(&no) {
-            stuck(app, &r, &no);
-        }
-        // Run now refused is said where it was clicked; an hour passed by
-        // is kept on the row and in the history.
-        if no != "running" && why != "you" && why != "try" {
-            let _ = app
-                .store
-                .clocked(|c, now| routine::skipped(c, id, why, &no, now));
-            changed(app, r.desk_id);
-        } else if why == "clock" {
-            // An hour that came while its last run was still under way:
-            // the row keeps that run's lateness, not the hour's.
-            let _ = app.store.clocked(|c, _| routine::late_as_last(c, id));
-        }
-        return Err(no);
+    // 2.5: an organization's script is run by snyvi itself, with no
+    // session, no panel and no turn on the desk to wait for.
+    if r.org_id != 0 && !r.session() {
+        let _claim = Starting::claim(id).ok_or("running")?;
+        return super::script_run::run_row(app, &r, why).await;
     }
+    // An organization's routine starts with snyvi's own words around its
+    // key; its steps are handed by `org_routine start`.
+    let begin = match begin {
+        None if r.org_id != 0 => Some(Begin::Prompt(
+            routine::org::prompt(&r.cmd).ok_or("its key is not a record's")?,
+        )),
+        b => b,
+    };
+    // Another start of it under way reads as a run: it is one, a moment
+    // early. Its desk is claimed with it: one routine at a time there.
+    let claim = Starting::claim(id);
+    let desk_claim = Starting::claim(-desk.id);
+    let can = match (&claim, &desk_claim) {
+        (None, _) => Err("running".to_string()),
+        (_, None) => Err(BUSY.to_string()),
+        _ => blocked(app, &r, &desk, why).await,
+    };
+    let from_copy = match can {
+        Ok(c) => c,
+        Err(no) => {
+            // 1.66: what only the reader can fix is said once, in Waiting.
+            if why == "clock" && stuck_kind(&no) {
+                stuck(app, &r, &no);
+            }
+            if why == "clock" {
+                keep_hour(app, &r, &desk, &wake, &no);
+            }
+            // Run now refused is said where it was clicked; an hour passed
+            // by is kept on the row and in the history, said once: an hour
+            // tried again for the same reason adds no second line.
+            let waits = no == "running" || no == BUSY;
+            let said = r.last_state == format!("skipped: {no}");
+            if !waits && !said && why != "you" && why != "try" {
+                let _ = app
+                    .store
+                    .clocked(|c, now| routine::skipped(c, id, why, &no, now));
+                changed(app, r.desk_id);
+            } else if why == "clock" {
+                // An hour that came while a run was still under way: the
+                // row keeps that run's lateness, not the hour's.
+                let _ = app.store.clocked(|c, _| routine::late_as_last(c, id));
+            }
+            return Err(no);
+        }
+    };
     if why == "clock" && wake.gated && !r.gate.trim().is_empty() {
         let woke = woke_words(why, &wake);
         if let Some(no) = gated(app, &r, &desk, &woke).await {
@@ -589,13 +844,29 @@ async fn start_with(
     let _ = app.store.clocked(|c, _| routine::waking(c, id, &woke));
     let begin = begin.unwrap_or_else(|| Begin::Prompt(r.prompt_with(&wake.words)));
     let five = five_now(app, &desk);
-    match start_now(app, &r, &desk, &begin).await {
+    match start_now(app, &r, &desk, &begin, from_copy).await {
         Ok(()) => {
             let what = begin.what();
             let _ = app.store.clocked(|c, now| {
                 let run = routine::began(c, id, why, &what, routine::SESSION, now)?;
-                routine::woke(c, run, &woke, five)
+                routine::woke(c, run, &woke, five)?;
+                // 2.5: an organization's run is written for the panel it
+                // is in, so that panel is handed its steps; and it is held
+                // a while, so one that stays due (a message nobody could
+                // draft for) starts no session on the heels of the last.
+                if r.org_id != 0 && !matches!(why, "answer") {
+                    let pane = routine::get(c, id)?.map(|r| r.pane).unwrap_or_default();
+                    crate::record::routine::begin(c, r.org_id, &r.cmd, &pane, now)?;
+                    routine::hold(c, id, now + ORG_HOLD_S)?;
+                }
+                Ok(())
             });
+            if let Ok(mut w) = WOKE.lock() {
+                match why {
+                    "clock" => w.insert(id, wake),
+                    _ => w.remove(&id),
+                };
+            }
             changed(app, r.desk_id);
             Ok(())
         }
@@ -610,16 +881,59 @@ async fn start_with(
     }
 }
 
+/// Close the panels removed routines left in the back (`routine::left_panels`),
+/// as the reader's ✕ does: stopped, and kept in `panes_closed` with their
+/// text for Undo. On a routine's Remove, once at start for what earlier
+/// versions left, and when a due run finds the back full. How many closed.
+pub(crate) fn free_left(app: &App, desk: Option<i64>) -> usize {
+    let ids = app
+        .store
+        .clocked(|c, _| routine::left_panels(c, desk))
+        .unwrap_or_default();
+    let mut n = 0;
+    for id in &ids {
+        if matches!(app.store.close_pane(id), Ok(true)) {
+            app.panes.forget(id);
+            n += 1;
+        }
+    }
+    if n > 0 {
+        super::api_desk::desks_moved(app);
+    }
+    n
+}
+
 /// The routine's panel in the back, made at its first run and named by its
 /// line; made again when the reader closed it.
 async fn panel(app: &App, r: &Routine, desk: &crate::desk::Desk) -> anyhow::Result<String> {
     if !r.pane.is_empty() && app.store.pane(&r.pane)?.is_some() {
         return Ok(r.pane.clone());
     }
-    let pane = match app
-        .store
-        .open_pane_on(desk.id, &desk.root, "", false, (0, true))?
-    {
+    let open = || {
+        app.store
+            .open_pane_on(desk.id, &desk.root, "", false, (0, true))
+    };
+    let mut opened = open()?;
+    // Full, and a removed routine's panel holds a slot: that one goes first.
+    if matches!(opened, crate::desk::Opened::DeskFull) && free_left(app, Some(desk.id)) > 0 {
+        opened = open()?;
+    }
+    // 2.5: still full, and a routine that is done holds a panel there: this
+    // run takes its place. One runs at a time on a desk, so its eight never
+    // want more of the back than one panel at once; the panel given up
+    // keeps its text in `panes_closed`, as any closed panel does.
+    if matches!(opened, crate::desk::Opened::DeskFull) {
+        let idle = app
+            .store
+            .clocked(|c, _| routine::idle_panel(c, desk.id, r.id))?;
+        if let Some(idle) = idle {
+            if app.store.close_pane(&idle)? {
+                app.panes.forget(&idle);
+                opened = open()?;
+            }
+        }
+    }
+    let pane = match opened {
         crate::desk::Opened::Pane(p) => p,
         crate::desk::Opened::DeskFull => {
             anyhow::bail!("the desk's back is full: close a panel there")
@@ -652,27 +966,51 @@ pub(crate) async fn stop_then(app: &App, pane: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The run's settings, written by snyvi beside its store at each start.
-/// A slim routine's leave out the reader's global CLAUDE.md (S2).
+/// The run's settings, written by snyvi beside its store at each start:
+/// the deny rules every run has, what waits for the reader (`waits`), and
+/// for a run from the copy, the scripts where they lie (`extra`).
 fn settings_file(
     data_dir: &std::path::Path,
     r: &Routine,
-    home: Option<&std::path::Path>,
+    waits: &[String],
+    extra: Option<String>,
 ) -> anyhow::Result<std::path::PathBuf> {
     let dir = data_dir.join("routines").join(r.id.to_string());
     std::fs::create_dir_all(&dir)?;
     let f = dir.join("settings.json");
-    let deny: Vec<&str> = super::turn_end::DENY.to_vec();
-    let slim = home.filter(|_| r.slim);
-    std::fs::write(&f, routine::settings(&deny, &r.waits, slim).to_string())?;
+    let extra = extra.unwrap_or_default();
+    let mut deny: Vec<&str> = super::turn_end::DENY.to_vec();
+    if !extra.is_empty() {
+        deny.push(&extra);
+    }
+    std::fs::write(&f, routine::settings(&deny, waits).to_string())?;
     Ok(f)
 }
 
-/// The arguments a session starts with: its settings, its model and effort
-/// when it has them -- on a resume too, so a run does not change model
-/// halfway (S1) -- then the prompt or the answers as one argument after
-/// `--`, never typed.
-fn args_of(settings: &std::path::Path, begin: &Begin, r: &Routine) -> Vec<String> {
+/// A model's or an effort's name as an argument: a short word.
+fn word_ok(w: &str) -> bool {
+    !w.is_empty()
+        && w.len() <= 60
+        && w.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '[' | ']'))
+}
+
+/// What a session is started with, beside its prompt (2.5).
+struct With {
+    settings: std::path::PathBuf,
+    /// `--model` and `--effort` kept from before 2.5, each only while the
+    /// file's head does not say its own: Claude Code reads the head itself.
+    model: String,
+    effort: String,
+    /// The allowed copy, when the run is from it.
+    copy: Option<std::path::PathBuf>,
+}
+
+/// The arguments a session starts with: its settings, the model and effort
+/// it kept -- on a resume too, so a run does not change model halfway (S1)
+/// -- its copy as a plugin when it runs from it, then the prompt or the
+/// answers as one argument after `--`, never typed.
+fn args_of(with: &With, begin: &Begin) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     if let Begin::Resume(session, _) = begin {
         args.extend(["--resume".into(), session.clone()]);
@@ -681,20 +1019,80 @@ fn args_of(settings: &std::path::Path, begin: &Begin, r: &Routine) -> Vec<String
         "--permission-mode".into(),
         "auto".into(),
         "--settings".into(),
-        settings.to_string_lossy().into_owned(),
+        with.settings.to_string_lossy().into_owned(),
     ]);
-    if routine::MODELS.contains(&r.model.as_str()) && !r.model.is_empty() {
-        args.extend(["--model".into(), r.model.clone()]);
+    if word_ok(&with.model) {
+        args.extend(["--model".into(), with.model.clone()]);
     }
-    if routine::EFFORTS.contains(&r.effort.as_str()) && !r.effort.is_empty() {
-        args.extend(["--effort".into(), r.effort.clone()]);
+    if word_ok(&with.effort) {
+        args.extend(["--effort".into(), with.effort.clone()]);
+    }
+    if let Some(copy) = &with.copy {
+        args.extend(["--plugin-dir".into(), copy.to_string_lossy().into_owned()]);
     }
     args.push("--".into());
     args.push(match begin {
-        Begin::Prompt(p) => p.clone(),
+        // From the copy, the routine's line is the plugin's command.
+        Begin::Prompt(p) => match (&with.copy, p.strip_prefix('/')) {
+            (Some(_), Some(line)) => routine::copy::prompt(line),
+            _ => p.clone(),
+        },
         Begin::Resume(_, said) => said.clone(),
     });
     args
+}
+
+/// What a routine's file says and where its scripts are, read once for a
+/// start: from the copy when the run is from it, else where the file lies.
+struct Read {
+    head: routine::places::Head,
+    /// The scripts the run calls by name, first on its `PATH`.
+    scripts: Option<std::path::PathBuf>,
+    /// The scripts where they lie, for what `state/` held before 1.66.
+    live: Option<std::path::PathBuf>,
+}
+
+fn read_for(data: &std::path::Path, root: &std::path::Path, r: &Routine, from_copy: bool) -> Read {
+    let place = routine::places::from_file(root, &r.file);
+    let live = place
+        .as_ref()
+        .and_then(|p| routine::places::scripts(p, &r.cmd));
+    let copy = routine::copy::dir(data, r.id, &r.copy).filter(|_| from_copy);
+    let text = match &copy {
+        Some(c) => std::fs::read_to_string(c.join("commands").join(format!("{}.md", r.cmd)))
+            .or_else(|_| std::fs::read_to_string(c.join("skills").join(&r.cmd).join("SKILL.md"))),
+        None => match &place {
+            Some(p) => std::fs::read_to_string(&p.path),
+            None => Ok(String::new()),
+        },
+    }
+    .unwrap_or_default();
+    let scripts = match &copy {
+        Some(_) => routine::copy::scripts(data, r.id, &r.copy),
+        None => live.clone(),
+    };
+    Read {
+        head: routine::places::head(&text),
+        scripts,
+        live,
+    }
+}
+
+/// What waits for the reader in a routine's runs: what its file names and
+/// what it kept from before 2.5 (`routine::waits::of`). The file as it was
+/// allowed, from the copy, so an edit waiting for Allow changes neither
+/// what a run is told nor which card's Run is one click; a draft has no
+/// copy, and its file is read where it lies.
+pub(crate) fn waits_of(app: &App, r: &Routine) -> Vec<String> {
+    if r.words() || r.org_id != 0 {
+        return r.waits.clone();
+    }
+    let Ok(Some(d)) = app.store.desk(r.desk_id) else {
+        return r.waits.clone();
+    };
+    let root = std::path::Path::new(&d.root);
+    let read = read_for(&app.paths.data_dir, root, r, copied(app, r));
+    routine::waits::of(&read.head.ask_before, &r.waits)
 }
 
 async fn start_now(
@@ -702,26 +1100,54 @@ async fn start_now(
     r: &Routine,
     desk: &crate::desk::Desk,
     begin: &Begin,
+    from_copy: bool,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     let pane = panel(app, r, desk).await?;
     let placed = app.store.pane(&pane)?.context("its panel is gone")?;
-    let settings = settings_file(&app.paths.data_dir, r, dirs::home_dir().as_deref())?;
+    let (data, root, rr) = (
+        app.paths.data_dir.clone(),
+        std::path::PathBuf::from(&desk.root),
+        r.clone(),
+    );
+    let read = tokio::task::spawn_blocking(move || read_for(&data, &root, &rr, from_copy))
+        .await
+        .context("reading its file")?;
+    let waits = routine::waits::of(&read.head.ask_before, &r.waits);
+    let copy = routine::copy::dir(&app.paths.data_dir, r.id, &r.copy).filter(|_| from_copy);
+    let deny_live = copy.as_ref().map(|_| routine::copy::deny_live(&r.cmd));
+    let with = With {
+        settings: settings_file(&app.paths.data_dir, r, &waits, deny_live)?,
+        model: if read.head.model.is_empty() {
+            r.model.clone()
+        } else {
+            String::new()
+        },
+        effort: if read.head.effort.is_empty() {
+            r.effort.clone()
+        } else {
+            String::new()
+        },
+        copy,
+    };
     let mut env = super::api_desk::pane_env(app, &placed).await.env;
     env.push(("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE".into(), "85".into()));
-    // 1.66: its own state folder, as its gate has it.
-    let root = std::path::PathBuf::from(&desk.root);
-    let rr = r.clone();
-    let scripts = tokio::task::spawn_blocking(move || {
-        routine::places::from_file(&root, &rr.file)
-            .and_then(|p| routine::places::scripts(&p, &rr.cmd))
-    })
-    .await
-    .ok()
-    .flatten();
-    let state = super::routine_gate::state_dir(&app.paths.data_dir, r, scripts.as_deref());
+    // 1.66: its own state folder, as its check has it.
+    let state = super::routine_gate::state_dir(&app.paths.data_dir, r, read.live.as_deref());
     env.push(("SNYVI_STATE".into(), state.to_string_lossy().into_owned()));
-    process(app, &placed, "claude", &args_of(&settings, begin, r), &env).await
+    // 2.5: its scripts by name. The folder is first on the session's PATH
+    // and in `SNYVI_ROUTINE_DIR`, as its check has had them since 1.63, so
+    // a command says `gate.sh` and runs the one that was allowed.
+    if let Some(dir) = &read.scripts {
+        let dir = dir.to_string_lossy().into_owned();
+        let login = super::shell_path::path_now();
+        if !login.is_empty() {
+            let sep = if cfg!(windows) { ";" } else { ":" };
+            env.push(("PATH".into(), format!("{dir}{sep}{login}")));
+        }
+        env.push(("SNYVI_ROUTINE_DIR".into(), dir));
+    }
+    process(app, &placed, "claude", &args_of(&with, begin), &env).await
 }
 
 /// Start `cmd` as the panel's process, its last one stopped first.
@@ -774,23 +1200,68 @@ pub(crate) fn heard(
     if r.running != routine::SESSION {
         return;
     }
-    let (state, line) = match failed {
+    let (state, said) = match failed {
         Some(why) => (format!("ended: {why}"), String::new()),
         None => (
             "done".to_string(),
-            last_line(&stop.map(|s| s.reply.clone()).unwrap_or_default()),
+            stop.map(|s| s.reply.clone()).unwrap_or_default(),
         ),
     };
-    let five = app
-        .store
-        .desk(r.desk_id)
-        .ok()
-        .flatten()
-        .and_then(|d| five_now(app, &d));
-    let _ = app.store.clocked(|c, now| {
-        routine::ended(c, r.id, &state, &line, now)?;
-        routine::five_after(c, r.id, five)
+    let desk = app.store.desk(r.desk_id).ok().flatten();
+    let five = desk.as_ref().and_then(|d| five_now(app, d));
+    let woke = WOKE.lock().ok().and_then(|mut w| w.remove(&r.id));
+    // 2.5: the run's end read (`routine::outcome`), and what follows from
+    // it: a routine whose job is over ends.
+    let over = app.store.clocked(|c, now| {
+        let asked = routine::asks(c, &r.pane, r.running_since)?;
+        let read = routine::outcome::read(&state, &said, asked);
+        routine::ended_as(c, r.id, &state, &read.line, read.outcome, now)?;
+        routine::five_after(c, r.id, five)?;
+        let did = matches!(
+            read.outcome,
+            routine::Outcome::Did | routine::Outcome::Nothing
+        );
+        // An organization's routine ends when its record is switched off,
+        // which is the reader's; no line of a run does that.
+        if r.org_id != 0
+            || !(read.finished || (did && times::spent(c, r.id)?))
+            || !routine::finish(c, r.id, now)?
+        {
+            return Ok(false);
+        }
+        let text = if read.finished {
+            format!("{} said it is finished, and ended: {}", r.name, read.line)
+        } else {
+            format!("{} ran at its one time, and ended.", r.name)
+        };
+        crate::news::add(
+            c,
+            r.desk_id,
+            &crate::news::New {
+                kind: "ended",
+                text: &crate::thread::line(&text, 300),
+                undo: r#"{"again":true}"#,
+                routine_id: r.id,
+                ..Default::default()
+            },
+            now,
+        )?;
+        Ok(true)
     });
+    if matches!(over, Ok(true)) {
+        log(&format!(
+            "routine {} ({}) ended: its job is over",
+            r.id, r.name
+        ));
+        super::api_thread::threads_moved(app, r.desk_id);
+    }
+    // 2.5: a run the account's limit ended is given its hour back, for
+    // when the window opens.
+    if let (Some(wake), Some(desk)) = (woke, desk.as_ref()) {
+        if failed.is_some_and(|w| w.contains("limit")) {
+            keep_hour(app, &r, desk, &wake, "limit");
+        }
+    }
     changed(app, r.desk_id);
     end_soon(app, &r, app.panes.status(pane).pid);
 }
@@ -818,19 +1289,6 @@ fn end_soon(app: &Arc<App>, r: &Routine, pid: Option<u32>) {
 /// it ran as, and nobody has typed a line into it since the run began.
 fn ends_now(status: &crate::pane::Status, pid: u32, since: i64) -> bool {
     status.running && status.pid == Some(pid) && status.entered_at <= since
-}
-
-/// The last line a reply said, without its Markdown marks.
-fn last_line(reply: &str) -> String {
-    reply
-        .lines()
-        .map(|l| {
-            l.trim()
-                .trim_start_matches(['#', '>', '-', '*', ' '])
-                .replace("**", "")
-        })
-        .rfind(|l| !l.trim().is_empty())
-        .unwrap_or_default()
 }
 
 /// The reader answered a card from a routine's panel. A run card's Run
@@ -894,8 +1352,8 @@ pub(crate) fn run_refused(app: &App, desk: i64, t: i64, answer: &str) -> Option<
         .store
         .clocked(|c, _| routine::of_pane(c, &turn.pane))
         .ok()??;
-    (!routine::waits::on_list(&r.waits, &turn.cmd))
-        .then(|| "not on your Waits list: Run anyway starts it".to_string())
+    (!routine::waits::on_list(&waits_of(app, &r), &turn.cmd))
+        .then(|| "not on its ask-before list: Run anyway starts it".to_string())
 }
 
 /// A desk's turns, as the rail reads them: each run card from a routine's
@@ -913,7 +1371,8 @@ pub(crate) fn mark_waits(app: &App, desk: i64, turns: &mut serde_json::Value) {
         }
         let pane = t["pane"].as_str().unwrap_or_default();
         if let Some(r) = rs.iter().find(|r| !pane.is_empty() && r.pane == pane) {
-            let ok = routine::waits::on_list(&r.waits, t["cmd"].as_str().unwrap_or_default());
+            let ok =
+                routine::waits::on_list(&waits_of(app, r), t["cmd"].as_str().unwrap_or_default());
             t["waits_ok"] = json!(ok);
         }
     }
@@ -976,8 +1435,18 @@ async fn tick(app: &Arc<App>) {
             continue;
         }
         // Paused, nothing starts; a draft goes on only from its try (T4).
-        // A removed one is not in `all`: its cards wait, and start nothing.
+        // A removed one is not in `all`, nor one that ended: their cards
+        // wait, and start nothing.
         if r.paused_at != 0 || !r.suggested_by.is_empty() {
+            continue;
+        }
+        // 2.5: one at a time on a desk. Answers wait, untold, while
+        // another routine runs there, and start their session after it.
+        if app
+            .store
+            .clocked(|c, _| routine::desk_busy(c, r.desk_id, r.id))
+            .unwrap_or(false)
+        {
             continue;
         }
         // The reader's answers, all in, start the next session.
@@ -1055,29 +1524,19 @@ fn watch(app: &App, r: &Routine, now: i64) {
     }
     if over(r, now) {
         app.panes.get(&r.pane).stop();
-        end(format!("stopped at {} min", r.minutes));
+        end(format!("stopped at {} min", routine::MINUTES));
     }
 }
 
 /// Whether a run under way is past its minutes: the time it ran, without
 /// the time the machine slept through it.
 fn over(r: &Routine, now: i64) -> bool {
-    now - r.running_since - r.slept_s > r.minutes * 60
+    now - r.running_since - r.slept_s > routine::MINUTES * 60
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_runs_last_line_is_what_it_said_last() {
-        assert_eq!(
-            last_line("Fetched 6.\n\n**Done:** 2 drafts wait for you.\n\n"),
-            "Done: 2 drafts wait for you."
-        );
-        assert_eq!(last_line("- one\n- two"), "two");
-        assert_eq!(last_line(""), "");
-    }
 
     #[test]
     fn a_tick_half_a_minute_late_is_a_machine_that_slept() {
@@ -1092,7 +1551,6 @@ mod tests {
     #[test]
     fn a_runs_minutes_are_the_ones_it_ran_not_the_ones_it_slept() {
         let r = Routine {
-            minutes: 25,
             running_since: 1_000,
             ..Routine::default()
         };
@@ -1114,10 +1572,10 @@ mod tests {
         let dir = crate::store::tempdir::Dir::new("snyvi-routine-settings");
         let r = Routine {
             id: 4,
-            waits: vec!["python3 -I newsroom/publish.py *".into()],
             ..Routine::default()
         };
-        let f = settings_file(&dir.path, &r, Some(&dir.path)).unwrap();
+        let waits = vec!["python3 -I newsroom/publish.py *".to_string()];
+        let f = settings_file(&dir.path, &r, &waits, None).unwrap();
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
         let deny = v["permissions"]["deny"].as_array().unwrap();
@@ -1126,24 +1584,32 @@ mod tests {
             .iter()
             .any(|x| x == "Bash(python3 -I newsroom/publish.py *)"));
         assert!(f.ends_with("routines/4/settings.json"));
-        assert!(v.get("claudeMdExcludes").is_none(), "everything, as before");
-        // Slim: the reader's global CLAUDE.md is left out, nothing else.
-        let slim = Routine { slim: true, ..r };
-        let f = settings_file(&dir.path, &slim, Some(&dir.path)).unwrap();
+        assert!(!deny.iter().any(|x| x == "Bash(*.claude/routines/drip/*)"));
+        // A run from the copy is kept off the scripts where they lie.
+        let live = Some(routine::copy::deny_live("drip"));
+        let f = settings_file(&dir.path, &r, &waits, live).unwrap();
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
-        let home_md = dir.path.join(".claude").join("CLAUDE.md");
-        assert_eq!(v["claudeMdExcludes"], json!([home_md.to_string_lossy()]));
+        let deny = v["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.iter().any(|x| x == "Bash(*.claude/routines/drip/*)"));
+        assert!(deny.iter().any(|x| x == "Bash(git push *)"));
+    }
+
+    fn with(model: &str, effort: &str, copy: Option<&str>) -> With {
+        With {
+            settings: "/d/routines/4/settings.json".into(),
+            model: model.into(),
+            effort: effort.into(),
+            copy: copy.map(Into::into),
+        }
     }
 
     #[test]
     fn answers_resume_the_runs_session_as_one_argument() {
-        let f = std::path::Path::new("/d/routines/4/settings.json");
-        let plain = Routine::default();
+        let plain = with("", "", None);
         let a = args_of(
-            f,
-            &Begin::Resume("abc".into(), "1. approve; 2. skip".into()),
             &plain,
+            &Begin::Resume("abc".into(), "1. approve; 2. skip".into()),
         );
         assert_eq!(
             a,
@@ -1158,11 +1624,7 @@ mod tests {
                 "1. approve; 2. skip"
             ]
         );
-        let a = args_of(
-            f,
-            &Begin::Prompt("/newsroom continue: approve".into()),
-            &plain,
-        );
+        let a = args_of(&plain, &Begin::Prompt("/newsroom continue: approve".into()));
         assert_eq!(a.first().map(String::as_str), Some("--permission-mode"));
         assert_eq!(
             a.last().map(String::as_str),
@@ -1175,25 +1637,40 @@ mod tests {
     }
 
     #[test]
-    fn a_routines_model_and_effort_go_before_its_prompt_on_a_resume_too() {
-        let f = std::path::Path::new("/d/s.json");
-        let r = Routine {
-            model: "haiku".into(),
-            effort: "low".into(),
-            ..Routine::default()
-        };
-        let a = args_of(f, &Begin::Resume("abc".into(), "yes".into()), &r);
+    fn a_kept_model_and_effort_go_before_its_prompt_on_a_resume_too() {
+        let w = with("haiku", "low", None);
+        let a = args_of(&w, &Begin::Resume("abc".into(), "yes".into()));
         let at = |w: &str| a.iter().position(|x| x == w).unwrap();
         assert_eq!(a[at("--model") + 1], "haiku");
         assert_eq!(a[at("--effort") + 1], "low");
         assert!(at("--effort") < at("--"));
         assert_eq!(a.last().map(String::as_str), Some("yes"));
-        // A value snyvi does not know is never passed.
-        let odd = Routine {
-            model: "--dangerously".into(),
-            ..Routine::default()
-        };
-        assert!(!args_of(f, &Begin::Prompt("/x".into()), &odd).contains(&"--model".to_string()));
+        // A value that is not a word is never passed.
+        let odd = with("--dangerously skip", "", None);
+        assert!(!args_of(&odd, &Begin::Prompt("/x".into())).contains(&"--model".to_string()));
+    }
+
+    #[test]
+    fn a_run_from_the_copy_loads_it_and_calls_the_plugins_command() {
+        let w = with("", "", Some("/d/routines/4/copy/ab12"));
+        let a = args_of(&w, &Begin::Prompt("/pro-forum news".into()));
+        let at = |w: &str| a.iter().position(|x| x == w).unwrap();
+        assert_eq!(a[at("--plugin-dir") + 1], "/d/routines/4/copy/ab12");
+        assert!(at("--plugin-dir") < at("--"));
+        assert_eq!(
+            a.last().map(String::as_str),
+            Some("/allowed:pro-forum news")
+        );
+        // The reader's answers are their words, whatever it runs from.
+        let a = args_of(&w, &Begin::Resume("abc".into(), "yes".into()));
+        assert_eq!(a.last().map(String::as_str), Some("yes"));
+        // Where the file lies, the line is the line.
+        let a = args_of(
+            &with("", "", None),
+            &Begin::Prompt("/pro-forum news".into()),
+        );
+        assert_eq!(a.last().map(String::as_str), Some("/pro-forum news"));
+        assert!(!a.contains(&"--plugin-dir".to_string()));
     }
 
     #[test]
@@ -1202,6 +1679,7 @@ mod tests {
             words: "case".into(),
             gated: true,
             at: "09:30".into(),
+            ..Wake::default()
         };
         assert_eq!(woke_words("clock", &w), "at its hour (09:30) · case");
         assert_eq!(woke_words("you", &Wake::default()), "");

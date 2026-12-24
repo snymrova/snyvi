@@ -151,7 +151,7 @@
     if (f) return showFriend(+f[1], false);
     // A section of an organization (1.77): a place, like any other.
     const o = location.pathname.match(/^\/org\/(\d+)$/);
-    if (o) return showOrg(new URLSearchParams(location.search).get("v"), false, +o[1]);
+    if (o) { const q = new URLSearchParams(location.search); return showOrg(q.get("v"), false, +o[1], q.get("k") || ""); }
     showHome(false);
   });
 

@@ -1387,7 +1387,7 @@ button.s-row { width: 100%; border: 0; background: none; font: inherit; font-wei
 .s-row .title { flex: 1; }
 .s-row .r-ico { flex: none; color: var(--fg-3); }
 .s-row:hover .r-ico { color: var(--fg-2); }
-.s-row .n.hot { min-width: 8px; padding: 0 var(--sp-3); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-weight: 600; line-height: 16px; text-align: center; }
+.s-row .n.hot, .hd-tabs .n { min-width: 8px; padding: 0 var(--sp-3); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-weight: 600; line-height: 16px; text-align: center; }
 /* One band, the desk rail foot's height beside it (#163): Search takes the
    row, Settings is its icon at the end, named by its tip. Folded, the rail
    is too narrow for two across, and they stack. */
@@ -1403,13 +1403,25 @@ button.s-row { width: 100%; border: 0; background: none; font: inherit; font-wei
 /* The Head: one bar of one height on every screen. Back and forward, where
    you are, this screen's views as tabs, then its actions. */
 #chrome { align-items: center; padding: 0 var(--sp-6); }
-.hd { flex: 1; min-width: 0; display: flex; align-items: stretch; gap: var(--sp-7); height: 100%; padding-left: var(--sp-3); }
+.hd { container-type: inline-size; flex: 1; min-width: 0; display: flex; align-items: stretch; gap: var(--sp-7); height: 100%; padding-left: var(--sp-3); }
 .hd[hidden], #chrome:has(.over:not([hidden])) .hd { display: none; }
 .hd-t { display: flex; align-items: center; margin: 0; font-size: var(--fs-3); font-weight: 600; white-space: nowrap; }
-.hd-tabs { display: flex; align-items: stretch; gap: var(--sp-7); min-width: 0; overflow: hidden; font-size: var(--fs-3); }
+.hd-tabs { flex: 1; display: flex; align-items: stretch; gap: var(--sp-7); min-width: 0; overflow: hidden; font-size: var(--fs-3); }
 .hd-tabs a { display: flex; align-items: center; color: var(--fg-3); white-space: nowrap; transition: color var(--t); }
 .hd-tabs a:hover { color: var(--fg); text-decoration: none; }
 .hd-tabs a[aria-current] { color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+/* 2.2: a tab's count, the name as the way to About, and the organization's own two buttons after the tabs. */
+.hd-tabs .n { margin-left: var(--sp-3); font-size: var(--fs-micro); }
+.hd-t a { color: inherit; }
+/* 2.2: the tabs take what room there is and scroll inside it (no bar, a
+   fade at the far end); Find and the agent's view never leave the Head. */
+.hd-tabs nav { flex: 1; display: flex; align-items: stretch; gap: var(--sp-7); min-width: 0; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); padding-right: 20px; }
+.hd-tabs nav::-webkit-scrollbar { display: none; }
+.hd-tabs button { flex: none; }
+.hd-tabs u { text-decoration: none; }
+@container (max-width: 900px) { .hd-tabs u { display: none; } .hd-tabs, .hd-tabs nav { gap: var(--sp-6); } .hd { gap: var(--sp-6); } }
+.hd-tabs button { padding: 0; border: 0; background: none; color: var(--fg-3); font: inherit; white-space: nowrap; cursor: pointer; }
+.hd-tabs button:hover, .hd-tabs button[aria-pressed="true"] { color: var(--fg); }
 #main:not(.scrolled) #chrome:has(.hd:not([hidden])) { box-shadow: 0 1px 0 var(--rule); }
 
 /* The Sheet (kit): the one thing that opens over the page for a task with a

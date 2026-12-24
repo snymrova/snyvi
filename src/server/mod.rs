@@ -584,6 +584,17 @@ fn board_routes() -> Router<Arc<App>> {
                 api_board::MAX_LOOK_BYTES + 16 * 1024,
             )),
         )
+        // 2.3: a section's picture, read by the window and kept from it.
+        .route(
+            "/api/desks/{id}/board/{board}/pics/{level}",
+            get(desk_board_pics),
+        )
+        .route(
+            "/api/desks/{id}/board/{board}/pic/{key}/{level}",
+            post(desk_board_pic_put).layer(axum::extract::DefaultBodyLimit::max(
+                crate::board_pic::MAX_BYTES + 16 * 1024,
+            )),
+        )
         .route("/board-frame", get(board_frame))
         .route("/api/desks/{id}/focus", post(set_desk_focus))
 }
@@ -634,6 +645,7 @@ fn org_routes() -> Router<Arc<App>> {
         )
         .route("/api/desks/{id}/org/paste", post(org_paste))
         .route("/api/desks/{id}/org/proposals/{proposal}", post(org_answer))
+        .route("/api/desks/{id}/org/batches/{batch}", post(org_batch))
         .route("/api/desks/{id}/org/access", post(org_access))
         .route("/api/desks/{id}/org/pause", post(org_pause))
         .route("/api/desks/{id}/org/gaps/{gap}", post(org_gap))

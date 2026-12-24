@@ -37,8 +37,12 @@ for what the reader is on in any view.
   root, so one section's CSS never reaches another's. Write it as a page of
   its own: `body`, `html` and `:root` in your CSS mean the section itself.
   The tokens from `design/tokens.css` are already there as `var(--…)`.
-- Self-contained: CSS in a `<style>` in the section. Pictures as `data:` or
-  `https:` URLs. No fetch, no forms that submit.
+- Self-contained: CSS in a `<style>` in the section. Pictures as `data:`
+  URLs where you can. A section that loads anything by `https:` (a picture,
+  a font, in its own CSS or in `board.css`) still works, but snyvi can keep
+  no picture of it, so on a large board it is an empty box whenever the
+  reader is zoomed out past the six sections drawn live. No fetch, no forms
+  that submit.
 - **No script.** A section is HTML and CSS. A section that has a
   `<script>` becomes an *island*: drawn as a page of its own, 600 px tall
   unless you give a height, at the cost of a document per island. Use one

@@ -187,6 +187,12 @@ pub fn panels(body: &str) -> Vec<Panel> {
 /// What is wrong with one panel, in words: a kind there is not, a name
 /// that is no figure here, a funnel of one step.
 pub fn problem(conn: &Connection, org: i64, p: &Panel) -> Result<String> {
+    problem_in(conn, org, p, false)
+}
+
+/// `problem`, and with `proposed` a figure that waits for the reader's yes
+/// counts as one: an agent may propose a figure and its dashboard together.
+fn problem_in(conn: &Connection, org: i64, p: &Panel, proposed: bool) -> Result<String> {
     if p.kind.is_empty() {
         return Ok(format!(
             "a panel starts with its kind: {}",
@@ -203,14 +209,26 @@ pub fn problem(conn: &Connection, org: i64, p: &Panel) -> Result<String> {
         return Ok("a funnel has two steps at least".into());
     }
     let have = |key: &str, kind: &str| -> Result<bool> {
-        Ok(conn
+        if conn
             .query_row(
                 "SELECT 1 FROM org_records WHERE org_id = ?1 AND key = ?2 AND kind = ?3 AND removed_at = 0",
                 params![org, key, kind],
                 |_| Ok(()),
             )
             .optional()?
-            .is_some())
+            .is_some()
+        {
+            return Ok(true);
+        }
+        Ok(proposed
+            && conn
+                .query_row(
+                    "SELECT 1 FROM org_proposals WHERE org_id = ?1 AND key = ?2 AND kind = ?3 AND answered_at = 0",
+                    params![org, key, kind],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some())
     };
     for n in &p.names {
         let ok = if n.starts_with("goals/") {
@@ -226,6 +244,27 @@ pub fn problem(conn: &Connection, org: i64, p: &Panel) -> Result<String> {
         return Ok(format!("the plan {} is not a figure here", p.plan));
     }
     Ok(String::new())
+}
+
+/// Why a proposed dashboard is not taken, or nothing: each panel that
+/// could never draw, and the kinds there are. Said to the agent when it
+/// proposes (2.2), where before the reader found it after their yes.
+pub fn unfit(conn: &Connection, org: i64, body: &str) -> Result<String> {
+    let mut out = Vec::new();
+    for (i, p) in panels(body).iter().enumerate() {
+        let why = problem_in(conn, org, p, true)?;
+        if !why.is_empty() {
+            out.push(format!("panel {}: {why}", i + 1));
+        }
+    }
+    if out.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        "this dashboard would not draw, so nothing was proposed. {}. A panel is a fenced block named panel whose first line is one of {} and then figure names (org_find kind number lists them); propose a figure first if it is not there yet.",
+        out.join("; "),
+        PANELS.iter().map(|k| format!("{k}:")).collect::<Vec<_>>().join(", ")
+    ))
 }
 
 /// Every problem of a dashboard, a line each.

@@ -377,6 +377,13 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ),
     (
         "POST",
+        "/api/desks/1/org/batches/1",
+        Some("{}"),
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
         "/api/desks/1/org/access",
         Some(r#"{"feature":"nope","level":"read"}"#),
         Gate::Desk,
@@ -681,6 +688,21 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
         "POST",
         "/api/desks/1/board/home/look/1",
         Some(r#"{"png":""}"#),
+        Gate::Desk,
+        true,
+    ),
+    // 2.3: a section's picture.
+    (
+        "GET",
+        "/api/desks/1/board/home/pics/1?keys=00000000000000000000000000000000",
+        None,
+        Gate::Desk,
+        true,
+    ),
+    (
+        "POST",
+        "/api/desks/1/board/home/pic/00000000000000000000000000000000/1",
+        None,
         Gate::Desk,
         true,
     ),

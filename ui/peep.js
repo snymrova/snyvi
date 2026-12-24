@@ -123,6 +123,7 @@ export function close(back = true) {
   el.hidden = true;
   el.querySelector(".pp-body").replaceChildren();
   if (was?.kind === "onyou") c.trayClosed?.();
+  was?.closed?.();
   if (back && opener?.isConnected) opener.focus({ preventScroll: true });
   return true;
 }
@@ -265,6 +266,10 @@ function prose(html) {
 }
 
 const KINDS = {
+  /* 2.2: a screen its own chunk draws and listens to (an organization's
+   * proposal, gap or paste, ui/org.js): the Peep only holds the node, and
+   * says when it was put away (`ref.closed`). */
+  node: ref => ({ title: ref.title, node: ref.node }),
   async doc(ref) {
     const j = await get(`/api/docs/${encodeURIComponent(ref.v)}`), d = j.doc || {};
     const wrap = div("pp-doc");
@@ -520,9 +525,13 @@ function style() {
   styled = true;
   document.head.append(Object.assign(document.createElement("style"), { id: "peep-drawn", textContent: CSS }));
 }
+/* Hidden wins in every size (2.1.1). .pp.side sets display: block and came
+ * after .pp[hidden], which weighs the same, so a Peep at the side -- On
+ * you's tray off a desk among them -- stayed drawn once closed: empty, its
+ * head still there, and its ✕ and Esc with nothing left to close. */
 const CSS = `
 .pp { position: fixed; inset: 0; z-index: var(--z-dialog); display: grid; place-items: center; }
-.pp[hidden] { display: none; }
+.pp[hidden], .pp.side[hidden] { display: none; }
 .pp-scrim { position: absolute; inset: 0; background: var(--scrim); }
 .pp-box { position: relative; display: flex; flex-direction: column; width: min(760px, calc(100vw - 48px)); height: min(78vh, 900px); box-sizing: border-box; border: 1px solid var(--rule-2); border-radius: var(--r-2); background: var(--bg); box-shadow: var(--shadow); outline: none; overflow: hidden; }
 /* At the side the page is still the reader's: no scrim, nothing held. */

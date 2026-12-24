@@ -33,11 +33,13 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/record/number.rs` | 866 | 1.78: a figure, its values an append-only CSV beside it, indexed in `org_values`; `measure` the one door; a goal's Progress filled from its Measure |
 | `src/record/watch.rs` | 269 | 1.78: below goal, behind plan, falls N%, stale Nh, a funnel's weakest; a crossing once, cleared when it holds no more; the brief's NUMBERS |
 | `src/record/dashboard.rs` | 512 | 1.78: a dashboard is prose with ```panel blocks; parsed, checked, drawn into numbers for the page and words for an agent |
-| `src/record/script.rs` | 271 | 1.78: a routine's Script: its file allowed by hash, held when it changes, its runs and failures in a row |
-| `src/record/routine.rs` | 800 | 1.76: routines and skills as records. A routine's `When`, when it is next due, a run an agent starts and ends with one line, the reader's switch, Run now and Pause; skills counted as they are read; the starting ones |
+| `src/record/script.rs` | 310 | 1.78: a routine's Script: its file allowed by hash, held when it changes, its runs and failures in a row; 2.5: `on`, for Run now on its row |
+| `src/record/routine.rs` | 1032 | 1.76: routines and skills as records. A routine's `When`, when it is next due, the reader's switch, Run now and Pause; skills counted as they are read; the starting ones. 2.5: `standing` (what the one clock mirrors), `begin` (the run snyvi started for a panel), the steps handed to that panel; the brief no longer says DUE NOW |
 | `src/record/review.rs` | 530 | 1.76: the week counted by the daemon and its review, corrections, a rule proposed from two of them, and one organization's card among all |
 | `src/record/say.rs` | 165 | 1.73: every answer an agent gets about the records, as text; the same text the reader's "You · Agent" switch shows |
 | `src/record/fields.rs` | 825 | 1.78: a kind's fields (`collections/<kind>.md` or the defaults), observed or decided, each value's source in `org_fields`; `set` for an agent, `mine` for the reader, a desk's record |
+| `src/record/kind.rs` | 442 | 2.4: a kind of the business's own -- named by `collections/<name>.md`, kept for the daemon's life (`intern`), its records in `<name>/`; its stages under `## Stages`, the gate on a stage that is the reader's (`gate`), an agent's move (`move_to`), and the brief's YOUR KINDS |
+| `src/record/batch.rs` | 986 | 2.4: many records under one yes -- `org_batches`, `org_batch_rows`, migration 52; a batch always waits, the first yes writes what it defines and a sample of ten, the second the rest; a row that could not be read is a gap; one line of the Log, one Undo |
 | `src/vault.rs` | 600 | 1.80: the one key vault -- `vault_keys`, `vault_grants`, `vault_desks`, migration 51 (each key there was keeps its reach and its value's account); which keys reach a desk, the guard that no desk gets two of one name |
 | `src/server/api_vault.rs` | 260 | 1.80: the vault's page, a key kept, relabelled, its value replaced, removed, granted to an organization or narrowed to some of its desks; capability only |
 | `src/org.rs` | 520 | 1.77: organizations above desks -- `orgs`, `org_desks`, migration 48 (a 1.76 organization carried over with its desk's id, the rest in Personal), the folder, the desk a proposal or gap came from |
@@ -46,11 +48,12 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/api_org_agent.rs` | 400 | the records for an agent in a panel: brief, find or index, read, changed, propose, gap, and whether there is an organization (token + running pane, its own desk only) |
 | `src/server/api_org_run.rs` | 315 | 1.76: routines, skills, rules, the week, Settings and all organizations for the page; a routine's run and the review for an agent |
 | `src/server/api_org_num.rs` | 179 | 1.78: Numbers for the page (figures, a dashboard drawn, a figure's values) and `POST /api/org/measure` for `snyvi measure` |
-| `src/server/script_run.rs` | 211 | 1.78: a collector routine's script, run at its time with no agent on the routine gate's ground, as the reader allowed it |
+| `src/server/script_run.rs` | 387 | 2.5: an organization's side of the one clock: every half minute its routine records are mirrored onto rows (`routine::org`), and a script row that rings is run here with no agent, on the routine gate's ground, as the reader allowed it; the figures' watches |
 | `src/mcp/org.rs` | 250 | `org_brief`, `org_find`, `org_read`, `org_changed`, `org_propose`, `org_set`, `org_gap`, `org_task`; listed in a panel whose desk has an organization |
 | `ui/org.js`, `ui/org-setup.js`, `ui/org-loop.js` | 580, 200, 290 | the organization's shell, Today, About, People, Knowledge, a record's page, a paste; Setup as a form or an interview; and 1.73's loop: Access, the Log, a proposal and a gap opened, Pause, the box, "You · Agent". Lazy chunks |
 | `ui/org-talk.js` | 385 | 1.75: Conversations with a reply in every state of being sent, Integrations and a service's sheet, "on its own", and Replay |
-| `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features, All organizations |
+| `ui/org-run.js` | 370 | 1.76: Routines and Skills, a correction becomes a rule, the weekly review, Settings, Features |
+| `ui/org-kind.js` | 211 | 2.4: Records (a kind's records in a table or by stage), Kinds under Settings, and a waiting batch's card on Today |
 | `ui/org-num.js` | 359 | 1.78: Numbers, a dashboard drawn as SVG, the pinned tiles on Today, the source behind every number |
 | `ui/org-do.js` | 330 | 1.74's Do: Work with goals and tasks, a task opened, the desk's notes as a tab, Documents, and Agents: the shell as a left side over the desk, with an edge notes and documents peek from |
 | `src/skill/org.md` | 205 | what an agent reads before a setup interview, filing a paste, a task, a reply, a send, a routine or the week |
@@ -68,6 +71,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/store/friends.rs` | 270 | the store's side of friends, thin over `peer`: moved out of `store.rs` at its 2,500 lines (1.49) |
 | `src/receive.rs` | 525 | the one entry every transport calls: locate, read, render, file; a friend's bytes come in here too |
 | `src/board.rs` | 590 | a board (1.58, `docs/BOARD.md`): `design/<board>/` with `board.json` and a file per frame; names checked before paths, paths kept under the desk root; write, hide, arrange, tokens, export; each frame a quiet `board` version through `receive` |
+| `src/board_pic.rs` | 290 | 2.3: a board's pictures (`docs/BOARD.md`, By the screen): the key of everything a section is drawn from, PNGs at three sizes in the data folder, whole once the height is said, the longest unseen out past 500 MB |
 | `src/focus.rs` | 200 | the reader's focus (1.58): where they are in a desk's view, one per desk in memory; checked, one line, said in the brief for half an hour |
 | `src/peer.rs` | 1460 | the daemon's identity, the word code, SPAKE2 pairing, the sealed frame, the relay client, the link's address, messages and backoff, the peers tables |
 | `src/peer/timeline.rs` | 220 | everything between the reader and one friend, merged by time, for their page (1.49) |
@@ -98,13 +102,14 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/pane/idle.rs` | 50 | a pane with no process, no page watching and nothing unsaved, let go of after 10 quiet minutes; `get` reads it back from disk |
 | `src/screen.rs` | 1995 | vte → cells → frames the page paints |
 | `src/prompt.rs` | 571 | snyvi's own shell prompt |
-| `src/routine.rs` | 1187 | routines (1.50): the table, a line read as one, Save, Start, the acts, what is due, a run's start and end, History with a day's quiet runs folded |
-| `src/routine/times.rs` | 400 | 1.63: a routine's times (its hours, each with words and Only if; the soonest cached on the routine) |
-| `src/routine/places.rs`, `waits.rs` | 565, 410 | the commands and skills a name resolves to, in Claude Code's order, and the scripts folder hashed with them; Ask me before's suggestions and what each pattern catches |
-| `src/server/routine_run.rs` | 1083 | the runner: the clock's look, the gate, the 5 s tick, didn't start, Stop, the settings file and arguments |
+| `src/routine.rs` | 1734 | routines (1.50): the table, a line read as one, Save, Start, the acts, what is due, a run's start and end, History. 2.5: kinds, ending and Again, the hold (`retry_at`), idle runs, one run a desk, the allowed copy's hash |
+| `src/routine/times.rs` | 537 | 1.63: a routine's times; 2.5: a When read from one line (`when`), once, a time made due again (`unring`) |
+| `src/routine/outcome.rs`, `copy.rs`, `org.rs` | 186, 250, 188 | 2.5: a run's end read into did, nothing, needs you or failed, and `finished:`; the copy of what was allowed that a routine runs on from; an organization's routine mirrored as a row, and the words it is started with |
+| `src/routine/places.rs`, `waits.rs` | 720, 437 | the commands and skills a name resolves to, in Claude Code's order, and the scripts folder hashed with them; the file's head (`model`, `effort`, `ask-before`); what each ask-before pattern catches |
+| `src/server/routine_run.rs` | 1713 | the runner, the one clock: its look, the check, the 5 s tick, one run a desk, the limit's hold, a run from the allowed copy, an organization's row started, the run's end read, didn't start, Stop, the settings file and arguments |
 | `src/server/routine_gate.rs` | 380 | 1.63: the gate's ground, which 1.78's collectors (`script_run`) share: a cleared environment, the scripts first, only the keys named; the gate's run (Only if) |
 | `src/server/shell_path.rs` | 150 | the login shell's PATH, read once at start, and the process care every routine command shares (the drained read, the group stopped); the widget runner's start-up until 1.79 |
-| `src/server/api_routine.rs` | 1097 | a desk's routines over HTTP, every route behind `refuse_desk`: the rail, the read, the sheet, Save, the acts |
+| `src/server/api_routine.rs` | 1221 | a desk's routines over HTTP, every route behind `refuse_desk`: the rail and the ended, the read (a line, a When), the sheet with what the file says, Save (a line and a When), the acts with `keep` and `again` |
 | `src/secrets.rs` | 300 | key values, by the vault key's account: keychain on macOS/Windows, 0600 file on Linux |
 | `src/capability.rs` | 184 | the window's 32-byte capability, minted per launch, saved 0600 |
 | `src/config.rs` | 101 | paths, port, the write token |

@@ -81,6 +81,7 @@ fn strip_ui() {
         ("org-talk.js", strip::Lang::Js),
         ("org-run.js", strip::Lang::Js),
         ("org-num.js", strip::Lang::Js),
+        ("org-kind.js", strip::Lang::Js),
         ("player.js", strip::Lang::Js),
         ("plan.js", strip::Lang::Js),
         ("friend.js", strip::Lang::Js),

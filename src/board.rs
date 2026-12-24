@@ -128,6 +128,10 @@ pub struct FrameRead {
     /// frame was before 1.62, not as a section of the board's one document.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub island: bool,
+    /// It loads something from the network (`loads_net`): the window can
+    /// make no picture of it (2.3, docs/BOARD.md).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub net: bool,
 }
 
 /// `design/tokens.css`'s custom properties and `DESIGN.md`'s first
@@ -510,9 +514,74 @@ pub fn read(dir: &Path) -> Board {
     b
 }
 
+/// What a frame's file holds, kept by the file's path, time and size (2.3):
+/// a board read hashed every frame's bytes each time, 0.9 s on a board of
+/// photographs, and a board is read on every event that names it.
+#[derive(Clone)]
+struct Held {
+    at: std::time::SystemTime,
+    len: u64,
+    hash: String,
+    island: bool,
+    net: bool,
+}
+
+/// A file changed this lately is read again whatever its time says: a clock
+/// that counts in whole seconds gives two writes in one second the same time.
+const FRESH: std::time::Duration = std::time::Duration::from_secs(2);
+/// The files remembered at most; past it the memory starts again.
+const HELD_MAX: usize = 20_000;
+
+type HeldMap = std::sync::Mutex<std::collections::HashMap<PathBuf, Held>>;
+static HELD: std::sync::OnceLock<HeldMap> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+thread_local! {
+    /// How many frame files this thread read whole: a test's own count.
+    pub(crate) static FRAME_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A frame file's hash, size and kind: from memory when the file's time and
+/// size are the ones remembered and it is not fresh, else from its bytes.
+/// None for a file that is missing, or is a symlink (`read_frame`).
+fn held(path: &Path) -> Option<Held> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let at = meta.modified().ok()?;
+    let fresh = at.elapsed().map_or(true, |d| d < FRESH);
+    let map = HELD.get_or_init(Default::default);
+    if !fresh {
+        if let Some(h) = map.lock().unwrap().get(path) {
+            if h.at == at && h.len == meta.len() {
+                return Some(h.clone());
+            }
+        }
+    }
+    let bytes = read_frame(path)?;
+    #[cfg(test)]
+    FRAME_READS.with(|n| n.set(n.get() + 1));
+    let text = String::from_utf8_lossy(&bytes);
+    let h = Held {
+        at,
+        len: bytes.len() as u64,
+        hash: short_hash(&bytes),
+        island: is_island(&text),
+        net: loads_net(&text),
+    };
+    let mut m = map.lock().unwrap();
+    if m.len() >= HELD_MAX {
+        m.clear();
+    }
+    m.insert(path.to_path_buf(), h.clone());
+    Some(h)
+}
+
 /// A board with each frame's hash and size: what `board_read` and the page
 /// get. The board's own hash is over `board.json`'s frames and each file's
-/// hash, so `since` can say "nothing changed" in one comparison.
+/// hash, so `since` can say "nothing changed" in one comparison. A frame's
+/// bytes are read only when its file changed (`held`).
 pub fn frames(dir: &Path) -> (Board, Vec<FrameRead>, String) {
     let b = read(dir);
     let mut all = blake3::Hasher::new();
@@ -520,8 +589,8 @@ pub fn frames(dir: &Path) -> (Board, Vec<FrameRead>, String) {
         .frames
         .iter()
         .map(|f| {
-            let bytes = frame_path(dir, &f.id).ok().and_then(|p| read_frame(&p));
-            let hash = bytes.as_deref().map(short_hash).unwrap_or_default();
+            let h = frame_path(dir, &f.id).ok().and_then(|p| held(&p));
+            let hash = h.as_ref().map(|h| h.hash.clone()).unwrap_or_default();
             all.update(
                 format!(
                     "{}:{}:{}:{}:{}:{}:{}:{hash};",
@@ -531,11 +600,10 @@ pub fn frames(dir: &Path) -> (Board, Vec<FrameRead>, String) {
             );
             FrameRead {
                 frame: f.clone(),
-                bytes: bytes.as_ref().map_or(0, Vec::len),
-                missing: bytes.is_none(),
-                island: bytes
-                    .as_deref()
-                    .is_some_and(|b| is_island(&String::from_utf8_lossy(b))),
+                bytes: h.as_ref().map_or(0, |h| h.len as usize),
+                missing: h.is_none(),
+                island: h.as_ref().is_some_and(|h| h.island),
+                net: h.as_ref().is_some_and(|h| h.net),
                 hash,
             }
         })
@@ -797,6 +865,37 @@ pub fn export(dir: &Path, title: &str) -> String {
 /// section in the board's one document never runs one.
 pub fn is_island(html: &str) -> bool {
     html.to_ascii_lowercase().contains("<script")
+}
+
+/// A frame, or a board's shared CSS, that loads from the network: a picture,
+/// a font or a stylesheet by `http(s)://` in a `src`, a `srcset`, a `url()`
+/// or an `@import`. The window's picture of a section holds nothing loaded
+/// that way, so such a section gets none. A link (`href`) and a namespace
+/// (`xmlns`) load nothing and do not count.
+pub fn loads_net(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    let mut from = 0;
+    while let Some(i) = lower[from..].find("http").map(|i| from + i) {
+        from = i + 4;
+        let rest = &lower[i..];
+        if !(rest.starts_with("http://") || rest.starts_with("https://")) {
+            continue;
+        }
+        let mut j = i;
+        while j > 0 && matches!(b[j - 1], b'"' | b'\'' | b' ' | b'\t' | b'\n') {
+            j -= 1;
+        }
+        let before = &lower[..j];
+        if before.ends_with("url(")
+            || before.ends_with("src=")
+            || before.ends_with("srcset=")
+            || before.ends_with("@import")
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// A frame's CSS made to work in a shadow root: `html`, `body` and `:root`
