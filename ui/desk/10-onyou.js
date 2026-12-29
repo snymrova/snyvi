@@ -15,8 +15,8 @@
  * this page rises as a small card, with a soft chime; untouched for a few
  * seconds, or once the reader clicks elsewhere, it settles into the foot's
  * On you button, an icon and "2" at the right end of the rail's foot, which
- * opens the tray: On you's three tabs, as Home and the corner have them,
- * with this desk's rows (1.67, `trayHtml`).
+ * opens the tray: what Today lists for this desk, and what its agents
+ * offer (`trayHtml`).
  * Claude's own dialog never rises
  * (09-thread.js `shown`), and a turn that has gone quiet -- its panel
  * closed, half an hour old, or its panel prompted since -- never rises or
@@ -123,9 +123,9 @@ function oyNode() {
  *  Before the list is read, the desk's own open questions, by panel. */
 function oyCounts(d, f) {
   const K = ctx.corner?.(), o = K?.onyou?.();
-  const todo = f.turns.filter(w => shown(w) && !w.answered_at && shelfOf(w) !== "waiting").length + f.suggestions.length + (K ? K.deskTodo(d.id) + K.offerCount() : 0);
+  const todo = f.turns.filter(w => shown(w) && !w.answered_at && !waits(w)).length + f.suggestions.length + (K ? K.deskTodo(d.id) + K.offerCount() : 0);
   if (o) { const now = K.deskLeft(d.id); return { now, old: 0, todo, others: Math.max(0, o.left - now) }; }
-  const now = new Set(f.turns.filter(w => shown(w) && !w.answered_at && shelfOf(w) === "waiting" && !(w.quiet_at > 0)).map(w => w.pane || `t${w.id}`)).size;
+  const now = new Set(f.turns.filter(w => shown(w) && !w.answered_at && waits(w) && !(w.quiet_at > 0)).map(w => w.pane || `t${w.id}`)).size;
   return { now, old: 0, todo, others: 0 };
 }
 
@@ -168,7 +168,7 @@ function oyHead(d) {
 /** The tip's word on the other desks, so a desk at nought does not read as
  *  nothing anywhere: the one place the rail names them (1.56), and it
  *  points at Home, which holds them. */
-const oyOthers = n => n.others ? ` · ${n.others} waiting on other desks, on Home` : "";
+const oyOthers = n => n.others ? ` · ${n.others} waiting on other desks, on Today` : "";
 
 /** On you's mark, the hand, drawn by the corner (ui/corner.js `hand`),
  *  which the window loads with the desk. */
@@ -196,52 +196,40 @@ function riseHtml(d, f, esc) {
   return `<div class="oy-card${first ? " rise" : ""}"><ul class="dk-turn-list" data-part="desk.turns">${body}</ul>${more}</div>`;
 }
 
-/** The tray, over the notch (1.67, plan f586a9fe09): On you's three tabs,
- *  the same as Home's box and the corner's tray, holding this desk's rows
- *  only. Waiting is the agents stuck on the reader here -- their questions,
- *  a plan to approve, a routine's line, Claude's own prompt open in a
- *  panel -- newest first, the quiet ones last; To do what only the reader
- *  can do; News what changed without their press.
+/** The tray, under the head's button: this desk's rows of Today's list, in
+ *  its order -- the agents stuck on the reader, then what only the reader
+ *  can do, then the quiet ones, whose panel was prompted since. The cards
+ *  are this desk's own (`turnCard`), since Run and Add key need its live
+ *  panels; the rows that are not cards are the corner's.
  *
- *  It had a layout of its own: fresh cards, then Older, dimmed and folded
- *  at half an hour, then the rest of the desk's list, Quiet, Removed,
- *  offers, Suggested and News down one column, under a count of items. The
- *  cards are still this desk's own (`turnCard`), since Run and Add key
- *  need its live panels; the rows that are not cards are the corner's. */
+ *  One list since 2.6: it had three tabs, Waiting, To do and News. */
 function trayHtml(d, f, esc) {
   // The shelf of decisions has the tray's place while it is open (29-decisions.js).
   if (dec.open) return decHtml(d, esc);
-  const K = ctx.corner?.(), cur = K?.shelf?.() || "waiting";
+  const K = ctx.corner?.();
   const gone = filedGone && (filedGone.k === "w" || filedGone.k === "g") ? goneRow(filedGone.k, filedGone.id, filedGone.text, esc) : "";
   const list = (rows, part) => rows ? `<ul class="dk-turn-list" data-part="${part}">${rows}</ul>` : "";
-  const here = k => K?.onyouHtml?.(false, d.id, "here", k) || "";
   qClamp = true;
-  const cards = list((cur === "waiting" ? gone : "") + turnRows(d, f, esc, "open", cur), "desk.turns");
+  const cards = list(gone + turnRows(d, f, esc, "open"), "desk.turns");
   // Gone quiet (C3): its panel was prompted since, so it may be done there.
-  const hushed = cur === "news" ? "" : turnRows(d, f, esc, "quiet", cur);
+  const hushed = turnRows(d, f, esc, "quiet");
   qClamp = false;
-  const quiet = hushed ? `<p class="oy-qh">Quiet · its panel was prompted since</p>${list(hushed, "desk.quiet")}` : "";
-  let body = cards + here(cur) + quiet;
-  if (cur === "todo") {
-    // An agent's offers and a friend's lines (#196) are every desk's.
-    const offers = K ? K.offersHtml() : "";
-    body += (offers ? `<ul class="dk-turn-list cn-list">${offers}</ul>` : "") + (K?.linesHtml?.() || "") + sugRows(f, d);
-  }
-  if (cur === "news") {
-    // What an agent removed in the last day (#174), dimmed, with Bring back.
-    const away = awayRows(f, esc);
-    body += (K?.deskNews?.(d.id) || "") + (away ? `<p class="oy-qh">Removed by agents · today</p><ul class="cn-list oy-away" aria-label="Removed by agents">${away}</ul>` : "");
-  }
-  const none = { waiting: "No agent is waiting on you here.", todo: "Nothing only you can do here.", news: "Nothing changed here this week." };
+  // An agent's offers and a friend's lines (#196) are every desk's.
+  const offers = K ? K.offersHtml() : "";
+  // What an agent removed in the last day (#174), dimmed, with Bring back.
+  const away = awayRows(f, esc);
+  const body = cards + (K?.onyouHtml?.(false, d.id, "here") || "") +
+    (offers ? `<ul class="dk-turn-list cn-list">${offers}</ul>` : "") + (K?.linesHtml?.() || "") + sugRows(f, d) +
+    (hushed ? `<p class="oy-qh">Quiet · its panel was prompted since</p>${list(hushed, "desk.quiet")}` : "") +
+    (away ? `<p class="oy-qh">Removed by agents · today</p><ul class="cn-list oy-away" aria-label="Removed by agents">${away}</ul>` : "");
   const n = oyCounts(d, f);
   oy.empty = false;
-  const tabs = K?.tabs ? K.tabs({ waiting: n.now, todo: K.deskTodo(d.id) + f.turns.filter(w => shown(w) && !w.answered_at && shelfOf(w) === "todo").length + f.suggestions.length, news: 0 }) : "";
-  // The other desks' share, said here and in the button's tip (1.69): theirs, on Home.
-  const away = n.others ? `<span class="oy-else" data-tip="${n.others} waiting on other desks" data-tip-sub="Home holds every desk's">· ${n.others} elsewhere</span>` : "";
+  // The other desks' share, said here and in the button's tip (1.69): theirs, on Today.
+  const elsewhere = n.others ? `<span class="oy-else" data-tip="${n.others} waiting on other desks" data-tip-sub="Today holds every desk's">· ${n.others} elsewhere</span>` : "";
   const title = `<span class="oy-hi" aria-hidden="true">${oyIco()}</span><h3 class="oy-h" data-tip="On you" data-tip-sub="Agents waiting on you on this desk, and what only you can do. Your answer is typed into the panel that asked when its Claude is at its prompt">On you</h3>${away}`;
   const close = `<button type="button" class="oy-x" data-a="oy-open" aria-label="Close" data-tip="Close" data-tip-sub="Esc" data-key="ctrl+alt+y">${ico("x")}</button>`;
   const head = `<div class="oy-head">${title}<span class="oy-gap"></span>${pinBtn()}${close}</div>`;
-  return `<div class="oy-tray${oy.quiet ? " ring-quiet" : ""}" role="dialog" aria-label="On you" tabindex="-1">${head}<div class="oy-scroll">${tabs}${body || `<p class="oy-none">${none[cur]}</p>`}${decLine(d, esc)}</div></div>`;
+  return `<div class="oy-tray${oy.quiet ? " ring-quiet" : ""}" role="dialog" aria-label="On you" tabindex="-1">${head}<div class="oy-scroll">${body || `<p class="oy-none">Nothing needs you here.</p>`}${decLine(d, esc)}</div></div>`;
 }
 
 /** Where the corner sits. The tray asked for hangs under its button in
@@ -362,7 +350,7 @@ function arrived(d) {
   const w = fresh_[fresh_.length - 1];
   // Said, for a reader of the screen, in the desk's own live region (U8).
   const n = slotOf(d, w.pane);
-  const said = w.kind === "due" ? `Due now: ${w.text}` : w.kind === "tell" ? w.text : `${n ? `Panel ${n}` : "An agent"} ${w.kind === "decide" ? "asks" : "hands you"}: ${w.text}`;
+  const said = w.kind === "due" ? `Due now: ${w.text}` : `${n ? `Panel ${n}` : "An agent"} ${w.kind === "decide" ? "asks" : "hands you"}: ${w.text}`;
   announce(said);
   // One chime for a burst, and the card's "+N more" counts the rest (U7):
   // cards, so a card of four questions is one.
@@ -553,7 +541,7 @@ const ONYOU_CSS = `
  * it shows the ask card's own answers under the line, and one press answers
  * through the tray's route (the corner's `cn-tn-pick`); Go opens that desk
  * with that panel focused, and ‹ comes back. "Not now" gives the line
- * back to left off for this window; the ask still waits on Home and ✋.
+ * back to left off for this window; the ask still waits on Today and ✋.
  * Documents, asides and a friend's line still rise in the corner: they are
  * not asks. */
 const elseOff = new Set();
@@ -565,7 +553,7 @@ function elseLine(d) {
   return `<span class="dk-left-b dk-ask" role="status" tabindex="0" data-tip="${esc(w.text)}" data-tip-sub="${esc(who)}${w.panel ? ` · ${esc(w.panel)}` : ""}${more ? ` · and ${more} more on ✋` : ""}" data-tip-overflow>` +
     `<span class="dk-left-k" aria-hidden="true">↳</span><span class="dk-ask-w">${esc(who)} asks</span><span class="dk-left-t">${esc(w.text)}</span>${more ? `<span class="dk-ask-m">and ${more} more</span>` : ""}</span>` +
     `<button type="button" class="dk-ask-go" data-a="cn-tn-desk" data-w="${w.id}" data-tip="Go to ${esc(who)}" data-tip-sub="that panel focused · ‹ comes back">Go</button>` +
-    `<button type="button" class="dk-ask-x" data-ask-later="${w.id}" aria-label="Not now" data-tip="Not now" data-tip-sub="the line goes back to left off · it still waits on Home and ✋">×</button>` +
+    `<button type="button" class="dk-ask-x" data-ask-later="${w.id}" aria-label="Not now" data-tip="Not now" data-tip-sub="the line goes back to left off · it still waits on Today and ✋">×</button>` +
     (opts ? `<span class="dk-ask-opts" role="group" aria-label="Answer from here">${opts}</span>` : "");
 }
 /** "Not now" on the line. True when it was. */

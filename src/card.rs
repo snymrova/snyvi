@@ -1,8 +1,7 @@
 //! A panel's cards: the small things an agent puts above the rail's foot
 //! while it works -- a place to go (a preview, a PR, a deploy) or a word on
 //! where the work is ("building 3/7") -- each for as long as it says
-//! (#162, MCP `show_card`). They are the panel's passing word, where a
-//! number on the organization's dashboard is the lasting figure: kept in
+//! (#162, MCP `show_card`). They are the panel's passing word: kept in
 //! the pane's status, in memory, and gone with the session that put them
 //! there.
 //!

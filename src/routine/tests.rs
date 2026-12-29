@@ -9,7 +9,8 @@ fn db() -> Connection {
     conn.execute_batch(DRAFT_COLUMNS_1_53).unwrap();
     conn.execute_batch(LATE_COLUMNS_1_54).unwrap();
     conn.execute_batch(TRIGGER_COLUMNS_1_63).unwrap();
-    conn.execute_batch(crate::news::SCHEMA_1_66).unwrap();
+    conn.execute_batch(crate::routine::said::SCHEMA_1_66)
+        .unwrap();
     conn.execute_batch(YOU_COLUMNS_1_66).unwrap();
     conn.execute_batch(times::ONCE_COLUMN_2_5).unwrap();
     conn.execute_batch(SCHEMA_2_5).unwrap();
@@ -190,7 +191,8 @@ fn a_routine_from_before_1_53_stays_live_with_its_file() {
     conn.execute_batch(LATE_COLUMNS_1_54).unwrap();
     conn.execute_batch(TRIGGER_COLUMNS_1_63).unwrap();
     conn.execute_batch(crate::thread::SCHEMA).unwrap();
-    conn.execute_batch(crate::news::SCHEMA_1_66).unwrap();
+    conn.execute_batch(crate::routine::said::SCHEMA_1_66)
+        .unwrap();
     conn.execute_batch(YOU_COLUMNS_1_66).unwrap();
     conn.execute_batch(times::ONCE_COLUMN_2_5).unwrap();
     conn.execute_batch(SCHEMA_2_5).unwrap();
@@ -426,7 +428,6 @@ fn a_run_begins_ends_and_is_kept() {
     let states: Vec<&str> = runs.iter().map(|x| x.state.as_str()).collect();
     assert_eq!(states, vec!["skipped: desk parked", "ran · exit 0", "done"]);
     assert_eq!(last_why(&c, r.id).unwrap(), "clock");
-    assert_eq!(week(&c, 0).unwrap(), (1, 0));
     began(&c, r.id, "clock", "/tick", SESSION, 1000).unwrap();
     assert_eq!(end_all(&c, 1001).unwrap(), 1);
     assert_eq!(
@@ -607,7 +608,7 @@ fn a_prompt_gets_a_times_words_and_nothing_else() {
     assert_eq!(r.prompt_with("case"), "/pro-forum case");
 }
 
-/// 1.63 (R10): a quiet run is no session -- not counted in the week, not
+/// 1.63 (R10): a quiet run is no session -- not counted in the runs, not
 /// the row's lateness, not the last why -- and a day's quiet runs are one
 /// line in History.
 #[test]
@@ -628,7 +629,6 @@ fn quiet_runs_are_one_line_a_day_and_count_as_no_session() {
         [("gate failed: exit 2", 0), ("quiet", 3), ("done", 0)]
     );
     assert_eq!(runs[1].woke, "at its hour (13:00)");
-    assert_eq!(week(&c, 0).unwrap().0, 1, "one session ran");
     assert_eq!(last_why(&c, r.id).unwrap(), "clock");
     assert_eq!(
         last_states(&c, r.id, 2).unwrap(),
@@ -636,6 +636,7 @@ fn quiet_runs_are_one_line_a_day_and_count_as_no_session() {
     );
     let r = get(&c, r.id).unwrap().unwrap();
     assert_eq!(r.last_state, "gate failed: exit 2");
+    assert_eq!(r.runs, 1, "one session ran");
 }
 
 /// 1.63 (R6): a routine's scripts folder is allowed with its command; a
@@ -803,56 +804,4 @@ fn a_hold_keeps_a_routine_from_ringing_and_idle_runs_are_counted() {
     began(&c, r.id, "you", "/news", SESSION, at + 5000).unwrap();
     ended_as(&c, r.id, "done", "Posted 2.", Outcome::Did, at + 5005).unwrap();
     assert_eq!(get(&c, r.id).unwrap().unwrap().idle, 0);
-}
-
-/// 2.5: an organization's routine is mirrored as a row: made when it is
-/// on, due when its record says so, out of view when it is off, and back
-/// with its history when it is on again.
-#[test]
-fn an_organizations_routine_is_mirrored_as_a_row() {
-    let c = db();
-    c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS org_desks(org_id INTEGER, desk_id INTEGER);
-         INSERT INTO org_desks(org_id, desk_id) VALUES(7, 1);",
-    )
-    .unwrap();
-    let now = 1_800_000_000;
-    assert_eq!(org::desk_for(&c, 7, "").unwrap(), Some(1));
-    assert_eq!(org::desk_for(&c, 7, "no such desk").unwrap(), Some(1));
-    assert_eq!(org::desk_for(&c, 8, "").unwrap(), None);
-    let mut m = org::Mirror {
-        org: 7,
-        desk: 1,
-        key: "routines/tidy-people",
-        title: "Tidy People",
-        when: "daily 08:00",
-        on: false,
-        paused: false,
-        script: false,
-        due_at: 0,
-    };
-    assert_eq!(org::mirror(&c, &m, now).unwrap(), None, "off: no row");
-    m.on = true;
-    m.due_at = now + 600;
-    assert_eq!(org::mirror(&c, &m, now).unwrap(), Some(1));
-    assert_eq!(org::mirror(&c, &m, now).unwrap(), None, "nothing moved");
-    let r = org::row_of(&c, 7, m.key).unwrap().unwrap();
-    assert_eq!(
-        (r.kind.as_str(), r.state(), r.name.as_str(), r.org_id),
-        (RECORD, "live", "Tidy People", 7)
-    );
-    assert!(due(&c, now).unwrap().is_empty());
-    assert_eq!(
-        due(&c, now + 601).unwrap().len(),
-        1,
-        "the one clock sees it"
-    );
-    m.on = false;
-    assert_eq!(org::mirror(&c, &m, now + 700).unwrap(), Some(1));
-    assert!(for_desk(&c, 1).unwrap().is_empty(), "off: out of view");
-    m.on = true;
-    org::mirror(&c, &m, now + 800).unwrap();
-    assert_eq!(for_desk(&c, 1).unwrap()[0].id, r.id, "the same row, back");
-    assert_eq!(org::sweep(&c, 7, &[], now + 900).unwrap(), vec![1]);
-    assert!(for_desk(&c, 1).unwrap().is_empty());
 }

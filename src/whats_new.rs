@@ -11,7 +11,7 @@
 //!
 //! What it knows is kept in `whats-new/state.json` in the data folder: the
 //! newest version told, and the last page (when, which document, how many
-//! entries, their titles) for the toast, the dots and a panel's brief.
+//! entries, their titles) for the toast and a panel's brief.
 //!
 //!   - A library with nothing in it is a fresh install: Welcome tells it
 //!     everything, so the version is noted and no page is written.
@@ -27,10 +27,10 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// How long the toast, the brief and the dots go on about a page: the brief
-/// for a week, the dots for two (`DOTS_SECS`, which the page reads).
+/// How long an update's page is news: in a panel's brief for a week, in the
+/// window's toast for two.
 pub const BRIEF_SECS: i64 = 7 * 86400;
-pub const DOTS_SECS: i64 = 14 * 86400;
+pub const PAGE_SECS: i64 = 14 * 86400;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Said {
@@ -49,8 +49,7 @@ pub struct Said {
     /// The headed entries' titles, for a panel's brief.
     #[serde(default)]
     pub titles: Vec<String>,
-    /// Every entry's id, for the page's dots: a control shown on this page
-    /// is marked new, and one from an older page is not.
+    /// Every entry's id on this page.
     #[serde(default)]
     pub ids: Vec<String>,
 }
@@ -204,10 +203,10 @@ pub fn told(
 }
 
 /// The page's part of the update block (`update_json`): for two weeks after
-/// it was filed, what the toast and the dots need.
+/// it was filed, what the toast needs.
 pub fn fresh_json(said: &Said, now: i64) -> Option<serde_json::Value> {
     let doc = said.doc.as_ref()?;
-    (said.at > 0 && now - said.at < DOTS_SECS).then(|| {
+    (said.at > 0 && now - said.at < PAGE_SECS).then(|| {
         serde_json::json!({ "doc": doc, "count": said.count, "from": said.from, "at": said.at, "seen": said.seen, "ids": said.ids })
     })
 }
@@ -328,8 +327,8 @@ mod tests {
             Some("abc".into()),
             1000,
         );
-        assert!(fresh_json(&s, 1000 + DOTS_SECS - 1).is_some());
-        assert!(fresh_json(&s, 1000 + DOTS_SECS).is_none());
+        assert!(fresh_json(&s, 1000 + PAGE_SECS - 1).is_some());
+        assert!(fresh_json(&s, 1000 + PAGE_SECS).is_none());
         let line = brief_line(&s, 1000).unwrap();
         assert!(
             line.contains("(1.49 → 1.50)") && line.contains("Routines"),

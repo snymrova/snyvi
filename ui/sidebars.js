@@ -1,7 +1,7 @@
 /* /sidebars: arranging the desk's Side.
  *
- * 2.0: the Nav on the left is the same for everyone (Today, the Inbox,
- * the desks, the Library), so only the Side's sections are arranged here;
+ * 2.0: the Nav on the left is the same for everyone (Today,
+ * Documents, the desks), so only the Side's sections are arranged here;
  * the layout's `left` is still saved as it was, and read by nothing.
  *
  * Fetched when the page opens (app.js `showSidebars`): arranging happens
@@ -12,8 +12,7 @@
  * Every change is saved as it is made, and the real sidebar moves with it
  * (the `layout` event). The layout is the one the page was served with, or
  * the last `layout` event (app.js `layout`), so the page asks the daemon
- * for nothing. The widgets that were under the lists went in 1.79: a
- * figure kept in view is a number on the organization's dashboard.
+ * for nothing. The widgets that were under the lists went in 1.79.
  * Nothing on the lists is ever removed: off is a switch, and on again is the
  * same switch (snyvi never deletes). Drawn with the sidebars' own Section
  * and Rows (docs/DESIGN.md §8.4), so the page follows the system it sets. */
@@ -51,7 +50,7 @@ const STYLE = `
 /** What each section is, in a few words: the page names them as the
  *  sidebars do, and says what each holds. */
 const SECS = {
-  inbox: ["Inbox", "projects, and what waits"],
+  inbox: ["Documents", "projects, and what waits"],
   desks: ["Desks", "your desks"],
   panels: ["Panels", "this desk's panels"],
   points: ["Points", "passages a panel kept for you; drawn when one does"],

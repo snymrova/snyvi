@@ -101,10 +101,6 @@ function rtRuns(j, e) {
  *  for a new version, what changed, with the two answers. */
 function rtRunsPart(j, e) {
   const r = j.routine, p = j.place;
-  if (r.org_id) {
-    return `<div class="rt-part"><h4>What it does</h4><p>${e(r.name)}</p>` +
-      `<p class="rt-fine">${r.kind === "script" ? "a script of the organization, run by snyvi with no session" : "a routine of the organization: snyvi starts a session here, and it is handed the steps"} · ${e(r.cmd)}</p></div>`;
-  }
   if (!r.cmd) {
     const words = rtOpen.form ? rtOpen.form.name : r.name;
     return `<div class="rt-part"><h4>What it does</h4><textarea name="words" rows="2" spellcheck="true" aria-label="Your words, the prompt">${e(words)}</textarea>` +
@@ -138,7 +134,7 @@ function rtRunsPart(j, e) {
  *  for it from before 2.5 is marked, until the file says it. */
 function rtFilePart(j, e) {
   const r = j.routine;
-  if (!r.cmd || r.org_id) return "";
+  if (!r.cmd) return "";
   const head = j.head || {}, kept = j.kept || {};
   const row = (k, v, tip = "") => `<div class="rt-fk">${k}</div><div class="rt-fv"${tip ? ` data-tip="${e(tip)}"` : ""}>${v}</div>`;
   const keptMark = `<span class="rt-kept" data-tip="Kept by snyvi" data-tip-sub="set here before 2.5; write it in the file's head and it is the file's">kept by snyvi</span>`;
@@ -161,7 +157,7 @@ function rtFilePart(j, e) {
  *  a button or words; what is fine in one quiet line under them. */
 function rtReadyPart(j, e) {
   const all = (j.ready || []).filter(x => !x.author);
-  if (!all.length || j.routine.org_id) return "";
+  if (!all.length) return "";
   const line = x => {
     const fix = !x.fix ? "" : typeof x.fix === "string" ? ` <span class="rt-fix">· ${e(x.fix)}</span>` : `<button type="button" class="rt-fixb" data-rt="${e(x.fix.act)}">${e(x.fix.label)}</button>`;
     return `<li class="no"><span class="rt-mark" aria-hidden="true">!</span><span>${e(x.says)}${fix}</span></li>`;
@@ -179,7 +175,6 @@ function rtActs(j, e) {
   // and Start the second (R7); after one, Start is.
   const tried = (j.runs || []).length > 0;
   const stop = `${r.pane ? `<button type="button" data-rt="panel">Show the panel</button>` : ""}<button type="button" data-rt="stop" data-tip="Stop" data-tip-sub="ends the run under way, as its minutes would">Stop</button>`;
-  if (r.org_id) return `<div class="rt-acts">${running ? stop : `<button type="button" class="pri" data-rt="run">Run now</button>`}<button type="button" data-rt="close">Close</button></div>`;
   if (r.state === "draft" || r.state === "offer") {
     const start = `<button type="button"${tried ? ` class="pri"` : ""} data-rt="start" data-tip="Start it" data-tip-sub="from its next time it runs on its own, as the file is now">Start it</button>`;
     return `<div class="rt-acts">${running ? stop : `<button type="button"${tried ? "" : ` class="pri"`} data-rt="try" data-tip="Try once now" data-tip-sub="one run in a panel in the back, while you watch; its questions come to On you">${tried ? "Try again" : "Try once now"}</button>`}` +
@@ -206,7 +201,7 @@ function rtHeadSays(r, e) {
 /** The head's switch, on a routine that was started: on, or off (paused).
  *  It is the size it is whichever way it stands, so a press moves nothing. */
 function rtSwitch(r) {
-  if (r.state === "draft" || r.state === "offer" || r.org_id) return "";
+  if (r.state === "draft" || r.state === "offer") return "";
   const on = !r.paused_at;
   return `<button type="button" class="rt-sw${on ? " on" : ""}" role="switch" aria-checked="${on}" data-rt="${on ? "pause" : "resume"}" aria-label="It runs on its own" data-tip="${on ? "On" : "Off"}" data-tip-sub="${on ? "it runs at its times; press to pause it" : "paused: its times pass by; press to resume"}"><span aria-hidden="true"></span></button>`;
 }
@@ -250,7 +245,7 @@ function rtSheet() {
   if (!j) { el.innerHTML = `<p class="rt-err" role="alert">${e(rtOpen.err || "Could not read it")}</p><div class="rt-acts"><button type="button" data-rt="close">Close</button></div>`; return; }
   const f = rtOpen.form, r = j.routine;
   const runs = rtRuns(j, e);
-  el.innerHTML = `<header class="rt-head"><b>${e(r.cmd && !r.org_id ? `/${r.name}` : f ? f.name : r.name)}</b><span class="rt-fine">${rtHeadSays(r, e)}</span>${rtSwitch(r)}<button type="button" class="rt-x" data-rt="close" aria-label="Close">✕</button></header>` +
+  el.innerHTML = `<header class="rt-head"><b>${e(r.cmd ? `/${r.name}` : f ? f.name : r.name)}</b><span class="rt-fine">${rtHeadSays(r, e)}</span>${rtSwitch(r)}<button type="button" class="rt-x" data-rt="close" aria-label="Close">✕</button></header>` +
     rtRunsPart(j, e) + rtWhenPart(j, e) + rtFilePart(j, e) + rtReadyPart(j, e) +
     `<p class="rt-err" role="alert"${rtOpen.err ? "" : " hidden"}>${e(rtOpen.err || "")}</p>` +
     rtActs(j, e) +

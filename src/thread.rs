@@ -2,10 +2,16 @@
 //! bookkeeping around a piece of work is not the reader's (#90).
 //!
 //! A **thread** is one arc of work on a desk -- "Home + friends" -- holding
-//! the notes it answers, the folder and branch it lives in, its PR, and a
-//! stage. It is the folder the notes sit in, not a replacement for them: a
-//! note keeps its own stages and its own tick, and a note is in one thread at
-//! most (`desk_notes.thread_id`).
+//! the notes it answers, the folder and branch it lives in, and its PR. It is
+//! the folder the notes sit in, not a replacement for them: a note keeps its
+//! own stages and its own tick, and a note is in one thread at most
+//! (`desk_notes.thread_id`).
+//!
+//! It is **open or done** (2.6, plan e7ba646c34). It had seven stages and
+//! "told" after them, and 333 of 435 open ones had not moved in two weeks:
+//! nobody kept them. Done is read from the PR's merge (`pr_facts`), or said
+//! by the reader's Done or the agent (`start` with `done`), and an open one
+//! with no movement for `IDLE_S` rests, out of the lists.
 //!
 //! A **turn** is something only the reader can do: a question with options
 //! (`decide`), or a hand-over -- try it, merge it, add a key. An answered
@@ -159,10 +165,6 @@ pub const REMOVED_BY_1_53: &str =
 pub const ASKED_COLUMN_1_64: &str = "ALTER TABLE turns ADD COLUMN asked INTEGER NOT NULL DEFAULT 1";
 /// How long a waiting turn an agent put away is still said in the tray.
 pub const AWAY_SHOWN_S: i64 = 86400;
-/// snyvi's own "Who should know?" card after a merge (`crate::told`) is on
-/// no panel, so no agent can settle it: it waited out the three days
-/// (U10). It goes after one, as a retire puts any away, recoverable.
-pub const TELL_RETIRE_S: i64 = 86400;
 
 /// How long a waiting turn is fresh: after it, it is "older" -- no rising,
 /// no sound, out of the cap, the brief's list, the band and Home's count.
@@ -173,12 +175,14 @@ pub const OLDER_S: i64 = 30 * 60;
 #[cfg(test)]
 pub const RETIRE_S: i64 = 3 * 86400;
 
-/// Where a thread is. Every move is allowed -- the reader and the agent both
-/// know better than a state machine -- and only `shipped` stamps a date.
-/// `parked` carries the next step to pick it up by.
-pub const STAGES: [&str; 7] = [
-    "idea", "planned", "building", "review", "waiting", "shipped", "parked",
-];
+/// The `stage` column since 2.6: `building` for an open thread and `shipped`
+/// for a done one. The old words are kept in the rows that have them, and
+/// an older snyvi reads the two it knows; only `DONE` is asked about.
+const OPEN: &str = "building";
+const DONE: &str = "shipped";
+
+/// How long an open thread is still before it rests: two weeks.
+pub const IDLE_S: i64 = 14 * 86_400;
 
 /// What a turn asks of the reader. The kind picks the buttons: `decide` has
 /// the agent's options, `try` has Looks good and Needs changes, `merge`,
@@ -199,8 +203,8 @@ pub const STEPS_MAX: usize = 12;
 /// number seven times" fits.
 const STEP_CHARS: usize = 160;
 
-/// Threads a desk holds that no panel has moved on from: not shipped, put
-/// away, parked, or left by a panel that closed or took up another. A desk is
+/// Threads a desk holds that no panel has moved on from: not done, removed,
+/// or left by a panel that closed or took up another. A desk is
 /// a project; past a dozen arcs at once it is a backlog, and the notes are
 /// for that. With a panel holding one thread, it is the threads started from
 /// outside a panel that this keeps in bounds.
@@ -228,7 +232,7 @@ pub struct Thread {
     pub id: i64,
     pub desk_id: i64,
     pub name: String,
-    pub stage: String,
+    pub done: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub folder: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -254,14 +258,11 @@ pub struct Thread {
     pub pr_state: String,
     #[serde(skip_serializing_if = "is_zero")]
     pub merged_at: i64,
-    /// The next step, for a parked thread.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub next: String,
     /// The agent that started it, as its MCP client names itself.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub by: String,
-    /// The pane that last started or moved it: "the pane's thread", which
-    /// `move_thread` and `hand_over` act on without naming it.
+    /// The pane that last took it up: "the pane's thread", which
+    /// `hand_over` and the mod's `seen` act on without naming it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub pane: String,
     /// Who moved it last: a pane's id, or empty for the reader on the page.
@@ -271,22 +272,15 @@ pub struct Thread {
     pub created_at: i64,
     pub moved_at: i64,
     #[serde(skip_serializing_if = "is_zero")]
-    pub shipped_at: i64,
+    pub done_at: i64,
     #[serde(skip_serializing_if = "is_zero")]
     pub removed_at: i64,
-    /// When the world heard of it, where and how (`crate::told`): a shipped
-    /// thread with `told_at` is told.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub told_at: i64,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub told_url: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub told_how: String,
     /// When a panel last took it up (`TAKEN_COLUMN`).
     #[serde(skip)]
     pub taken_at: i64,
-    /// Why no panel is moving it, or empty while one is: `parked`, `panel
-    /// closed`, `moved on` (its panel took up a later thread), `no panel`.
+    /// Why no panel is moving it, or empty while one is: `resting` (nothing
+    /// for `IDLE_S`), `panel closed`, `moved on` (its panel took up a later
+    /// thread), `no panel`.
     /// Worked out when a list is read (`mark_rest`), never stored, so the
     /// rail, Home, the brief and the cap read the one rule.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -463,15 +457,14 @@ fn desk_open(conn: &Connection, desk_id: i64) -> Result<bool> {
 
 const THREAD_COLS: &str =
     "id, desk_id, name, stage, folder, branch, branch_seen, commits, pr, ci, merged, merged_at,
-     next, by, pane, created_at, moved_at, shipped_at, removed_at, moved_by, taken_at, pr_state,
-     told_at, told_url, told_how";
+     by, pane, created_at, moved_at, shipped_at, removed_at, moved_by, taken_at, pr_state";
 
 fn row_to_thread(r: &rusqlite::Row) -> rusqlite::Result<Thread> {
     Ok(Thread {
         id: r.get(0)?,
         desk_id: r.get(1)?,
         name: r.get(2)?,
-        stage: r.get(3)?,
+        done: r.get::<_, String>(3)? == DONE,
         folder: r.get(4)?,
         branch: r.get(5)?,
         seen: r.get::<_, i64>(6)? != 0,
@@ -480,19 +473,15 @@ fn row_to_thread(r: &rusqlite::Row) -> rusqlite::Result<Thread> {
         ci: r.get(9)?,
         merged: r.get(10)?,
         merged_at: r.get(11)?,
-        next: r.get(12)?,
-        by: r.get(13)?,
-        pane: r.get(14)?,
-        created_at: r.get(15)?,
-        moved_at: r.get(16)?,
-        shipped_at: r.get(17)?,
-        removed_at: r.get(18)?,
-        moved_by: r.get(19)?,
-        taken_at: r.get(20)?,
-        pr_state: r.get(21)?,
-        told_at: r.get(22)?,
-        told_url: r.get(23)?,
-        told_how: r.get(24)?,
+        by: r.get(12)?,
+        pane: r.get(13)?,
+        created_at: r.get(14)?,
+        moved_at: r.get(15)?,
+        done_at: r.get(16)?,
+        removed_at: r.get(17)?,
+        moved_by: r.get(18)?,
+        taken_at: r.get(19)?,
+        pr_state: r.get(20)?,
         rest: String::new(),
         notes: Vec::new(),
     })
@@ -529,15 +518,15 @@ pub fn get(conn: &Connection, desk_id: i64, id: i64) -> Result<Option<Thread>> {
 
 /// A panel holds one thread, the one it last took up (`of_pane`). Mark every
 /// other one with why it rests.
-fn mark_rest(conn: &Connection, threads: &mut [Thread]) -> Result<()> {
+fn mark_rest(conn: &Connection, threads: &mut [Thread], now: i64) -> Result<()> {
     let mut open = conn.prepare_cached("SELECT 1 FROM panes WHERE id = ?1 AND desk_id = ?2")?;
     let mut later = conn.prepare_cached(
         "SELECT 1 FROM threads WHERE desk_id = ?1 AND pane = ?2 AND removed_at = 0
          AND (taken_at > ?3 OR (taken_at = ?3 AND id > ?4)) LIMIT 1",
     )?;
     for t in threads.iter_mut() {
-        t.rest = if t.stage == "parked" {
-            "parked"
+        t.rest = if !t.done && t.moved_at < now - IDLE_S {
+            "resting"
         } else if t.pane.is_empty() {
             "no panel"
         } else if !open.exists(params![t.pane, t.desk_id])? {
@@ -552,28 +541,29 @@ fn mark_rest(conn: &Connection, threads: &mut [Thread]) -> Result<()> {
     Ok(())
 }
 
-/// Whether a list names a thread: one a panel holds, or shipped (the page
-/// and Home keep their own windows for shipped). One no panel is moving --
-/// parked, its panel closed, or its panel took up another -- is on no list
-/// (#109): kept, and a panel that starts it again by its name brings it
-/// back.
+/// Whether a list names a thread: one a panel holds, or done (the page and
+/// Home keep their own windows for done). One no panel is moving -- still
+/// for two weeks, its panel closed, or its panel took up another -- is on no
+/// list (#109): kept, and a panel that starts it again by its name brings
+/// it back.
 fn listed(t: &Thread) -> bool {
-    t.rest.is_empty() || t.stage == "shipped"
+    t.rest.is_empty() || t.done
 }
 
 /// A desk's threads, the most recently moved first: the ones its panels
-/// hold, and shipped ones, which the page shows the last few of. Put-away
+/// hold, and done ones, which the page shows the last few of. Put-away
 /// ones are left out, and so are the ones no panel is moving.
-pub fn for_desk(conn: &Connection, desk_id: i64) -> Result<Vec<Thread>> {
-    let mut v = all_for_desk(conn, desk_id)?;
+pub fn for_desk(conn: &Connection, desk_id: i64, now: i64) -> Result<Vec<Thread>> {
+    let mut v = all_for_desk(conn, desk_id, now)?;
     v.retain(listed);
     Ok(v)
 }
 
 /// The same, and the ones no panel is moving too, each saying why it rests
 /// (`rest`): what an agent reads of its desk (`read_desk`, 1.65). The work
-/// a closed panel left is where the next agent most needs to look.
-pub fn all_for_desk(conn: &Connection, desk_id: i64) -> Result<Vec<Thread>> {
+/// a closed panel left is where the next agent most needs to look. The
+/// resting ones are here too, so one can be found again.
+pub fn all_for_desk(conn: &Connection, desk_id: i64, now: i64) -> Result<Vec<Thread>> {
     let mut st = conn.prepare(&format!(
         "SELECT {THREAD_COLS} FROM threads WHERE desk_id = ?1 AND removed_at = 0
          ORDER BY moved_at DESC, id DESC LIMIT 40"
@@ -581,14 +571,14 @@ pub fn all_for_desk(conn: &Connection, desk_id: i64) -> Result<Vec<Thread>> {
     let mut v: Vec<Thread> = st
         .query_map(params![desk_id], row_to_thread)?
         .collect::<rusqlite::Result<_>>()?;
-    mark_rest(conn, &mut v)?;
+    mark_rest(conn, &mut v, now)?;
     fill_notes(conn, &mut v)?;
     Ok(v)
 }
 
 /// Every open desk's threads, for Home, left out as `for_desk` does: what
-/// is moving, and what shipped since `shipped_since`.
-pub fn across_desks(conn: &Connection, shipped_since: i64) -> Result<Vec<Thread>> {
+/// is moving, and what was done since `done_since`.
+pub fn across_desks(conn: &Connection, done_since: i64, now: i64) -> Result<Vec<Thread>> {
     let mut st = conn.prepare(&format!(
         "SELECT {} FROM threads t JOIN desks d ON d.id = t.desk_id
          WHERE t.removed_at = 0 AND d.closed_at = 0 AND (t.stage != 'shipped' OR t.shipped_at >= ?1)
@@ -600,18 +590,18 @@ pub fn across_desks(conn: &Connection, shipped_since: i64) -> Result<Vec<Thread>
             .join(", ")
     ))?;
     let mut v: Vec<Thread> = st
-        .query_map(params![shipped_since], row_to_thread)?
+        .query_map(params![done_since], row_to_thread)?
         .collect::<rusqlite::Result<_>>()?;
-    mark_rest(conn, &mut v)?;
+    mark_rest(conn, &mut v, now)?;
     v.retain(listed);
     fill_notes(conn, &mut v)?;
     Ok(v)
 }
 
 /// The thread a pane last took up -- started, or moved from its own prompt;
-/// never one the reader moved on the page: what `move_thread`, `hand_over`
-/// and the mod's `seen` act on. A shipped one still counts, so a merge seen
-/// after the move is filed where it belongs.
+/// never one the reader moved on the page: what `start` with no name,
+/// `hand_over` and the mod's `seen` act on. A done one still counts, so a
+/// merge seen after it is filed where it belongs.
 pub fn of_pane(conn: &Connection, desk_id: i64, pane: &str) -> Result<Option<Thread>> {
     if pane.is_empty() {
         return Ok(None);
@@ -633,10 +623,13 @@ pub fn of_pane(conn: &Connection, desk_id: i64, pane: &str) -> Result<Option<Thr
 /// What `start_thread` was asked.
 #[derive(Clone, Debug, Default)]
 pub struct Start {
+    /// Empty with `done`, a PR or notes: the pane's own thread.
     pub name: String,
     pub notes: Vec<i64>,
     pub folder: String,
-    pub stage: String,
+    pub pr: String,
+    /// The work is finished and there is no PR to say so (2.6).
+    pub done: bool,
     pub by: String,
     pub pane: String,
 }
@@ -649,7 +642,9 @@ pub enum Started {
     Again(Thread),
     Full,
     Empty,
-    BadStage,
+    BadPr,
+    /// Done, said of a thread whose PR is still open: its merge says it.
+    PrOpen(String),
     NoSuchDesk,
 }
 
@@ -666,69 +661,94 @@ fn link_notes(conn: &Connection, desk_id: i64, thread: i64, notes: &[i64]) -> Re
     Ok(())
 }
 
-/// `start_thread`: a new arc, or the one of that name again.
+/// The thread `start` is about: the open one of that name, or the pane's own
+/// when no name was given. Said to be `done`, one that is done already counts
+/// too, so saying it twice makes no second thread.
+fn meant(
+    conn: &Connection,
+    desk_id: i64,
+    name: &str,
+    pane: &str,
+    done: bool,
+) -> Result<Option<Thread>> {
+    if name.is_empty() {
+        return of_pane(conn, desk_id, pane);
+    }
+    let id: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM threads WHERE desk_id = ?1 AND removed_at = 0 AND (stage != 'shipped' OR ?3)
+             AND lower(name) = lower(?2) ORDER BY stage = 'shipped', id DESC LIMIT 1",
+            params![desk_id, name, done],
+            |r| r.get(0),
+        )
+        .optional()?;
+    id.map_or(Ok(None), |id| get(conn, desk_id, id))
+}
+
+/// `start_thread`: a new arc, or the one of that name again; with `done`,
+/// the arc's end. A thread whose PR is open is not done by anyone's word.
 pub fn start(conn: &mut Connection, desk_id: i64, s: &Start, now: i64) -> Result<Started> {
     let name = line(&s.name, NAME_CHARS);
-    if name.is_empty() {
-        return Ok(Started::Empty);
-    }
-    let stage = if s.stage.is_empty() {
-        "planned"
-    } else {
-        s.stage.as_str()
+    let pr = match s.pr.trim() {
+        "" => String::new(),
+        p => match pr_number(p) {
+            Some(n) => n,
+            None => return Ok(Started::BadPr),
+        },
     };
-    if !STAGES.contains(&stage) {
-        return Ok(Started::BadStage);
-    }
     let folder = line(&s.folder, PATH_CHARS);
     let by = line(&s.by, 60);
+    // A PR given here is one whose state is not read yet: its merge ends the
+    // thread, and `done` beside it does not.
+    let done = s.done && pr.is_empty();
+    let stage = if done { DONE } else { OPEN };
     let tx = conn.transaction()?;
     if !desk_open(&tx, desk_id)? {
         return Ok(Started::NoSuchDesk);
     }
-    let same: Option<i64> = tx
-        .query_row(
-            "SELECT id FROM threads WHERE desk_id = ?1 AND removed_at = 0 AND stage != 'shipped'
-             AND lower(name) = lower(?2) ORDER BY id DESC LIMIT 1",
-            params![desk_id, name],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let same = meant(&tx, desk_id, &name, &s.pane, done)?;
+    if same.is_none() && name.is_empty() {
+        return Ok(Started::Empty);
+    }
     let (id, again) = match same {
-        Some(id) => {
-            // The stage is kept unless one was asked for: starting a thread
-            // that is already building does not send it back to planned.
+        Some(t) => {
+            if done && !t.pr.is_empty() && t.pr_state == "open" {
+                return Ok(Started::PrOpen(t.pr));
+            }
             tx.execute(
                 "UPDATE threads SET pane = ?3, moved_by = ?3, moved_at = ?4, taken_at = ?4,
                    folder = CASE WHEN ?5 = '' THEN folder ELSE ?5 END,
-                   stage = CASE WHEN ?6 = '' THEN stage ELSE ?6 END,
-                   shipped_at = CASE WHEN ?6 = 'shipped' THEN ?4 ELSE shipped_at END
+                   pr = CASE WHEN ?6 = '' THEN pr ELSE ?6 END,
+                   pr_state = CASE WHEN ?6 = '' OR ?6 = pr THEN pr_state ELSE '' END,
+                   stage = CASE WHEN ?7 THEN 'shipped' ELSE stage END,
+                   shipped_at = CASE WHEN ?7 AND stage != 'shipped' THEN ?4 ELSE shipped_at END
                  WHERE desk_id = ?1 AND id = ?2",
-                params![desk_id, id, s.pane, now, folder, s.stage],
+                params![desk_id, t.id, s.pane, now, folder, pr, done],
             )?;
-            (id, true)
+            (t.id, true)
         }
         None => {
-            // Open is moving: held by no panel, or the thread a panel on the
-            // desk last took up. One whose panel closed or moved on rests
-            // (#102), so a desk where panels came and went, or a panel that
-            // went from one piece of work to the next, is not full of them.
+            // Open is moving: moved in two weeks, and held by no panel or
+            // the thread a panel on the desk last took up. One whose panel
+            // closed or moved on rests (#102), so a desk where panels came
+            // and went, or a panel that went from one piece of work to the
+            // next, is not full of them.
             let open: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM threads t WHERE desk_id = ?1 AND removed_at = 0
-                 AND stage NOT IN ('shipped', 'parked')
+                 AND stage != 'shipped' AND moved_at >= ?2
                  AND (pane = '' OR (pane IN (SELECT id FROM panes WHERE desk_id = ?1)
                    AND NOT EXISTS (SELECT 1 FROM threads l WHERE l.desk_id = ?1 AND l.pane = t.pane
                      AND l.removed_at = 0 AND (l.taken_at > t.taken_at OR (l.taken_at = t.taken_at AND l.id > t.id)))))",
-                params![desk_id],
+                params![desk_id, now - IDLE_S],
                 |r| r.get(0),
             )?;
-            if open >= THREADS_PER_DESK {
+            if open >= THREADS_PER_DESK && !done {
                 return Ok(Started::Full);
             }
             tx.execute(
-                "INSERT INTO threads(desk_id, name, stage, folder, by, pane, moved_by, created_at, moved_at, taken_at, shipped_at)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?7, ?7, CASE WHEN ?3 = 'shipped' THEN ?7 ELSE 0 END)",
-                params![desk_id, name, stage, folder, by, s.pane, now],
+                "INSERT INTO threads(desk_id, name, stage, folder, pr, by, pane, moved_by, created_at, moved_at, taken_at, shipped_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?8, ?8, CASE WHEN ?3 = 'shipped' THEN ?8 ELSE 0 END)",
+                params![desk_id, name, stage, folder, pr, by, s.pane, now],
             )?;
             (tx.last_insert_rowid(), false)
         }
@@ -743,111 +763,32 @@ pub fn start(conn: &mut Connection, desk_id: i64, s: &Start, now: i64) -> Result
     })
 }
 
-/// What `move_thread`, or the page, asks of a thread. Every field is
-/// optional; an empty one leaves it as it was.
-#[derive(Clone, Debug, Default)]
-pub struct Move {
-    pub stage: String,
-    pub next: String,
-    pub pr: String,
-    pub name: String,
-    pub notes: Vec<i64>,
-    /// The pane it was said from, or empty for the page -- which does not
-    /// take the thread from the pane that has it.
-    pub pane: String,
-    /// The reader moved it (the page, or `/park` in the panel): the move is
-    /// news to every panel, the one it was typed in too.
-    pub reader: bool,
-    /// With `told` for the stage: where it was told (`crate::told`).
-    pub url: String,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Moved {
-    /// Boxed: a thread is far bigger than the refusals.
-    Thread(Box<Thread>),
-    BadStage,
-    BadPr,
-    BadUrl,
-    NoThread,
-}
-
-/// Move a thread by id. `None` for the id is the pane's thread.
-pub fn move_thread(
-    conn: &mut Connection,
-    desk_id: i64,
-    id: Option<i64>,
-    m: &Move,
-    now: i64,
-) -> Result<Moved> {
-    // Told is a move, not a stage: the thread stays shipped, with where.
-    let told = m.stage == "told";
-    if !m.stage.is_empty() && !told && !STAGES.contains(&m.stage.as_str()) {
-        return Ok(Moved::BadStage);
-    }
-    let Some(url) = crate::told::url_ok(if told { &m.url } else { "" }) else {
-        return Ok(Moved::BadUrl);
-    };
-    let stage = if told { "" } else { m.stage.as_str() };
-    let pr = if m.pr.trim().is_empty() {
-        String::new()
-    } else {
-        match pr_number(&m.pr) {
-            Some(n) => n,
-            None => return Ok(Moved::BadPr),
-        }
-    };
-    let tx = conn.transaction()?;
-    let t = match id {
-        Some(id) => get(&tx, desk_id, id)?.filter(|t| t.removed_at == 0),
-        None => of_pane(&tx, desk_id, &m.pane)?,
-    };
-    let Some(t) = t else {
-        return Ok(Moved::NoThread);
-    };
-    let next = line(&m.next, 200);
-    let name = line(&m.name, NAME_CHARS);
-    // Parked carries its next step; leaving parked drops it, so a stale one
-    // is not read as the plan for a thread that is building again.
-    let next = match stage {
-        "parked" if next.is_empty() => t.next.clone(),
-        "parked" => next,
-        "" if t.stage == "parked" && !next.is_empty() => next,
-        "" => t.next.clone(),
-        _ => String::new(),
-    };
-    tx.execute(
-        "UPDATE threads SET
-           stage = CASE WHEN ?3 = '' THEN stage ELSE ?3 END,
-           next = ?4,
-           pr = CASE WHEN ?5 = '' THEN pr ELSE ?5 END,
-           name = CASE WHEN ?6 = '' THEN name ELSE ?6 END,
-           pane = CASE WHEN ?7 = '' THEN pane ELSE ?7 END,
-           taken_at = CASE WHEN ?7 = '' THEN taken_at ELSE ?8 END,
-           moved_by = ?9,
-           moved_at = ?8,
-           shipped_at = CASE WHEN ?3 = 'shipped' AND stage != 'shipped' THEN ?8
-                             WHEN ?3 != '' AND ?3 != 'shipped' THEN 0 ELSE shipped_at END
-         WHERE desk_id = ?1 AND id = ?2",
+/// The reader's Done on a thread, and its Undo. It does not take the thread
+/// from the panel that has it (`taken_at`), and every panel is told, that
+/// one too (`moved_since`). Whether it changed anything.
+pub fn finish(conn: &Connection, desk_id: i64, id: i64, done: bool, now: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE threads SET stage = ?3, shipped_at = ?4, moved_at = ?5, moved_by = ''
+         WHERE desk_id = ?1 AND id = ?2 AND removed_at = 0 AND (stage = 'shipped') != ?6",
         params![
             desk_id,
-            t.id,
-            stage,
-            next,
-            pr,
-            name,
-            m.pane,
+            id,
+            if done { DONE } else { OPEN },
+            if done { now } else { 0 },
             now,
-            if m.reader { "" } else { m.pane.as_str() }
+            done
         ],
-    )?;
-    link_notes(&tx, desk_id, t.id, &m.notes)?;
-    if told {
-        crate::told::mark(&tx, desk_id, t.id, &url, "", now)?;
-    }
-    let t = get(&tx, desk_id, t.id)?.expect("the row just written");
-    tx.commit()?;
-    Ok(Moved::Thread(Box::new(t)))
+    )? > 0)
+}
+
+/// The reader's name for a thread. Whether it took.
+pub fn rename(conn: &Connection, desk_id: i64, id: i64, name: &str) -> Result<bool> {
+    let name = line(name, NAME_CHARS);
+    Ok(!name.is_empty()
+        && conn.execute(
+            "UPDATE threads SET name = ?3 WHERE desk_id = ?1 AND id = ?2 AND removed_at = 0",
+            params![desk_id, id, name],
+        )? > 0)
 }
 
 /// What the snyvi mod saw the panel's git and gh do.
@@ -902,7 +843,8 @@ fn kept_branch(t: &Thread, branch: &str, commits: i64) -> String {
 /// File what the mod saw on the pane's thread. `None` when the pane has no
 /// thread, which is most panes most of the time: nothing is made up for it.
 /// The flag says whether the thread changed -- branch, commits, PR, checks,
-/// merge or stage -- so the same sighting twice moves nothing twice.
+/// merge or done -- so the same sighting twice moves nothing twice. A change
+/// is movement: a resting thread worked on again is off its rest.
 pub fn seen(
     conn: &mut Connection,
     desk_id: i64,
@@ -960,16 +902,14 @@ pub fn seen(
         named: s.named.clone(),
     };
     pr_facts(&tx, &now_t, &facts, s.mine, pane, now)?;
-    facts::stage(&tx, desk_id, t.id)?;
     let t = get(&tx, desk_id, t.id)?.expect("the row just written");
-    tx.commit()?;
     let changed = (
         &t.branch,
         t.commits,
         &t.pr,
         &t.ci,
         &t.merged,
-        &t.stage,
+        t.done,
         &t.pr_state,
     ) != (
         &was.branch,
@@ -977,9 +917,16 @@ pub fn seen(
         &was.pr,
         &was.ci,
         &was.merged,
-        &was.stage,
+        was.done,
         &was.pr_state,
     );
+    if changed {
+        tx.execute(
+            "UPDATE threads SET moved_at = ?3, moved_by = pane WHERE desk_id = ?1 AND id = ?2",
+            params![desk_id, t.id, now],
+        )?;
+    }
+    tx.commit()?;
     Ok(Some((t, changed)))
 }
 
@@ -1017,7 +964,7 @@ impl From<&crate::gh::Pr> for PrFacts {
 }
 
 /// File what is known of thread `t`'s PR. The merge counts once, when it is
-/// new to the thread: the thread is merged and shipped as of it, its merge
+/// new to the thread: the thread is merged and done as of it, its merge
 /// cards settle (`settle_merge`), and its open notes are ticked "merged"
 /// when the merge was the reader's own (`mine`), or land for the reader's
 /// check when someone else merged it -- a friend, a bot, or a merge nobody
@@ -1049,7 +996,7 @@ pub fn pr_facts(
     if f.state == "open" && !t.merged.is_empty() && t.pr_state != "merged" {
         changed |= conn.execute(
             "UPDATE threads SET merged = '', merged_at = 0,
-               stage = CASE WHEN stage = 'shipped' THEN 'review' ELSE stage END,
+               stage = CASE WHEN stage = 'shipped' THEN 'building' ELSE stage END,
                shipped_at = CASE WHEN stage = 'shipped' THEN 0 ELSE shipped_at END
              WHERE desk_id = ?1 AND id = ?2",
             params![desk_id, id],
@@ -1136,20 +1083,20 @@ pub struct Due {
 }
 
 /// The threads whose PR is worth asking GitHub about, most recently moved
-/// first: one with a PR not yet merged or closed; one past its plan on a
-/// branch with no PR yet (opened on GitHub's page, say); and, once, one that
-/// counted as merged before 1.43 without its PR being read -- the rows a
-/// drifted branch had credited with another PR's merge.
-pub fn sweep_due(conn: &Connection, desk_id: i64) -> Result<Vec<Due>> {
+/// first: one with a PR not yet merged or closed; one still open, moved in
+/// two weeks, on a branch with no PR yet (opened on GitHub's page, say);
+/// and, once, one that counted as merged before 1.43 without its PR being
+/// read -- the rows a drifted branch had credited with another PR's merge.
+pub fn sweep_due(conn: &Connection, desk_id: i64, now: i64) -> Result<Vec<Due>> {
     let mut st = conn.prepare(
         "SELECT t.id, t.folder, d.root, t.branch, t.pr, t.pr_state, t.merged != '' FROM threads t JOIN desks d ON d.id = t.desk_id
          WHERE t.desk_id = ?1 AND t.removed_at = 0 AND (
            (t.pr != '' AND t.pr_state IN ('', 'open'))
-           OR (t.pr = '' AND t.merged = '' AND t.branch != '' AND t.stage NOT IN ('idea', 'planned', 'shipped'))
+           OR (t.pr = '' AND t.merged = '' AND t.branch != '' AND t.stage != 'shipped' AND t.moved_at >= ?2)
            OR (t.pr = '' AND t.merged != '' AND t.pr_state = ''))
          ORDER BY t.moved_at DESC, t.id DESC LIMIT 12",
     )?;
-    let rows = st.query_map(params![desk_id], |r| {
+    let rows = st.query_map(params![desk_id, now - IDLE_S], |r| {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, String>(1)?,
@@ -1238,9 +1185,9 @@ pub fn no_pr(conn: &Connection, desk_id: i64, id: i64) -> Result<bool> {
 }
 
 /// A merge git found that no panel reported (`git::merge_of`): the thread
-/// is merged and shipped as of the merge's own time, so Home does not call
+/// is merged and done as of the merge's own time, so Home does not call
 /// yesterday's merge new. Unlike `seen`, its notes are not ticked -- nobody
-/// here saw the reader merge it -- so they read "shipped · check it" and
+/// here saw the reader merge it -- so they read "check it" and
 /// wait for the reader's tick. Whether it changed anything.
 pub fn landed(conn: &Connection, desk_id: i64, id: i64, merge: &str, at: i64) -> Result<bool> {
     let merge = merge.trim().to_ascii_lowercase();
@@ -1365,15 +1312,14 @@ pub fn mark_stale(conn: &Connection, turns: &mut [Turn], now: i64) -> Result<()>
 /// away: recoverable by id (`restore_turn`), never deleted. Run where turns
 /// are read, so no timer is needed. How many went.
 ///
-/// 1.67: only snyvi's own "Who should know?", after a day. A question went
-/// after a day too, and its agent was told nothing: it waits until answered
-/// now, as a chore has since 1.66.
+/// 2.6: only what an older snyvi left open of its own "Who should know?",
+/// which it no longer asks. A question or a hand-over never ages: it waits
+/// until it is answered.
 pub fn retire(conn: &Connection, now: i64) -> Result<usize> {
     Ok(conn.execute(
         "UPDATE turns SET removed_at = ?1, removed_by = 'aged' WHERE answered_at = 0 AND removed_at = 0
-         AND kind = 'tell' AND created_at < ?2 AND until < ?2
-         AND NOT EXISTS (SELECT 1 FROM panes p WHERE p.id = turns.pane)",
-        params![now, now - TELL_RETIRE_S],
+         AND kind = ?2",
+        params![now, crate::told::KIND],
     )?)
 }
 
@@ -1684,7 +1630,7 @@ pub fn ask_group(conn: &mut Connection, desk_id: i64, asks: &[Ask], now: i64) ->
     }
     // One pane asks for the whole group, so one thread holds it.
     let thread = of_pane(&tx, desk_id, &asks[0].pane)?
-        .filter(|t| t.stage != "shipped")
+        .filter(|t| !t.done)
         .map(|t| t.id)
         .unwrap_or(0);
     let mut group = 0;
@@ -2412,7 +2358,6 @@ pub fn take_opened(
 }
 
 mod at_stop;
-pub mod facts;
 mod press;
 pub use at_stop::take_untold_here;
 pub use press::group_turns;

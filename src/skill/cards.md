@@ -3,8 +3,7 @@
 # A gallery, a card, a link
 
 Read `SKILL.md` first. These keep something in view on the desk while you
-work; a figure kept after you are gone is a number on the organization's
-dashboard ([org.md](org.md), "Numbers").
+work.
 
 ## A gallery
 

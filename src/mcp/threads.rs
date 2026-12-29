@@ -1,15 +1,14 @@
-//! The #90 tools, for an agent in a desk's panel: start_thread and
-//! move_thread file a piece of work, ask puts a decision in the reader's
-//! Waiting and hand_over a chore in On you's To do, settle takes the agent's
-//! own back off, and suggest_panel and suggest_desk offer a card the reader
-//! clicks or not (`crate::thread`). Each description is kept short: all
-//! seven are in every panel session's tool list.
+//! The #90 tools, for an agent in a desk's panel: start_thread files a piece
+//! of work and says when it is done, ask puts a decision on the reader's
+//! Today, hand_over what blocks the agent and only the reader can do, and
+//! settle takes the agent's own back off. Suggested panels and desks are
+//! here too, as `suggest`'s parts (`merged`). Each description is kept
+//! short: these are in every panel session's tool list.
 //!
-//! 1.66 (plan e7fda1ca90): one door each. `hand_over` has no kind -- snyvi
-//! reads it from what is given, and `try` is gone, since "try this" is a
-//! question (0 of 7 were answered as a chore) -- and `settle` is the one way
-//! back off, where `settle_asks` and `remove_card` were two. A session from
-//! before 1.66 still has those names; they answer as before.
+//! 1.66 (plan e7fda1ca90): one door each. `hand_over` has no kind: snyvi
+//! reads it from what is given. 2.6 (plan e7ba646c34): a thread is open or
+//! done, so `move_thread` and its stages went, and a hand-over is a merge, a
+//! key or a run; anything else is asked in the agent's own reply.
 
 use super::{arg, said, Session};
 use crate::client;
@@ -17,22 +16,17 @@ use serde_json::{json, Value};
 
 const START: &str = "File a piece of work on this snyvi desk as a thread: a name, the desk notes it answers (ids \
 from read_desk's notes), and the folder it lives in. Call it when you take the work on. The same name again \
-updates that thread instead of making a second. It becomes this panel's thread, and the one before it \
-rests: move it to shipped first if it is done.";
-
-const MOVE: &str = "Move this panel's thread to a stage (idea, planned, building, review, waiting, shipped, \
-parked); with parked, the next step. Add a PR number or note ids. Once snyvi has seen the branch or PR it reads \
-building, review and shipped from git and refuses them from you: park it, or say told with url once the user \
-posts it. You never post.";
+updates it. It is done when its PR merges; for work with no PR, call it with done once finished and checked \
+(no name: this panel's thread).";
 
 const ASK: &str = "Ask the user to decide what you are stuck on: a question, two to four short options, the one \
-you recommend; up to four as questions. It goes to their Waiting; their press comes into this panel as your \
+you recommend; up to four as questions. It goes to their Today; their press comes into this panel as your \
 next message, so stop after asking. about: the document it is under. At this panel, use your question tool.";
 
-const HAND_OVER: &str = "Hand the user what only they can do and blocks you: a PR to merge (its link), a key to add \
-(key: its name), a command you were blocked from (cmd, one line, or steps: their Run types it here and you get \
-its output), or else (pay, sign in, post). It stays in On you's To do until Done or Can't. One sentence. Never \
-ask them to paste a command.";
+const HAND_OVER: &str = "Hand the user what blocks you and only they can do: a PR to merge (its link), a key to add \
+(key: its name), or a command you were blocked from (cmd, one line, or steps: their Run types it here and you \
+get its output). It waits on their Today. One sentence. Never ask them to paste a command. Anything else you \
+need of them goes in your reply.";
 
 /// `hand_over`'s description is at its 350 (the test below), so a run in
 /// steps (#164) is explained on its own field, which the agent reads as well.
@@ -43,8 +37,7 @@ shell of its own when it asks for a password (sudo), and tick each done.";
 
 const SETTLE: &str = "Take your own things off the user's lists. With answers: the questions their message here \
 answered, each by id with their words, kept as the decision. With ids and why: cards no longer on them (it is \
-done, a newer one asks it, they said so here); never only because it is old. Each removal shows in their News \
-with Undo.";
+done, a newer one asks it, they said so here); never only because it is old.";
 
 const SUGGEST_PANEL: &str = "Suggest a panel on this desk: a name, the exact command it would run, and why. \
 The user sees a card with the command and opens it or not; nothing runs until they click. Three wait at \
@@ -60,23 +53,13 @@ pub(super) fn specs() -> Vec<Value> {
     let notes = json!({ "type": "array", "items": { "type": "integer" }, "description": "Desk note ids, from read_desk's notes." });
     vec![
         json!({
-            "name": "start_thread", "title": "Start a thread", "description": START,
+            "name": "start_thread", "title": "Start or finish a thread", "description": START,
             "inputSchema": { "type": "object", "properties": {
                 "name": { "type": "string", "description": "A few words, at most 60 characters." },
                 "notes": notes,
                 "folder": { "type": "string", "description": "The folder or worktree the work is in." },
-                "stage": { "type": "string", "enum": crate::thread::STAGES, "description": "Default planned." }
-            }, "required": ["name"], "additionalProperties": false },
-            "annotations": ann(true)
-        }),
-        json!({
-            "name": "move_thread", "title": "Move this panel's thread", "description": MOVE,
-            "inputSchema": { "type": "object", "properties": {
-                "stage": { "type": "string", "enum": crate::thread::STAGES.iter().chain(&["told"]).collect::<Vec<_>>() },
-                "next": { "type": "string", "description": "The next step, for parked." },
-                "url": { "type": "string", "description": "With told: where the user posted or released it." },
-                "pr": { "type": "string", "description": "The PR's number." },
-                "notes": notes
+                "pr": { "type": "string", "description": "Its PR's number." },
+                "done": { "type": "boolean", "description": "The work is finished, and there is no PR to merge." }
             }, "additionalProperties": false },
             "annotations": ann(true)
         }),
@@ -125,6 +108,13 @@ pub(super) fn specs() -> Vec<Value> {
             }, "additionalProperties": false },
             "annotations": ann(true)
         }),
+    ]
+}
+
+/// The two cards `suggest` offers from here (`merged::suggest_spec`).
+pub(super) fn card_specs() -> Vec<Value> {
+    let ann = json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false });
+    vec![
         json!({
             "name": "suggest_panel", "title": "Suggest a panel", "description": SUGGEST_PANEL,
             "inputSchema": { "type": "object", "properties": {
@@ -133,7 +123,7 @@ pub(super) fn specs() -> Vec<Value> {
                 "why": { "type": "string", "description": "One sentence." },
                 "back": { "type": "boolean", "description": "Open it in the back, out of the grid." }
             }, "required": ["name", "cmd", "why"], "additionalProperties": false },
-            "annotations": ann(false)
+            "annotations": ann
         }),
         json!({
             "name": "suggest_desk", "title": "Suggest a desk", "description": SUGGEST_DESK,
@@ -141,7 +131,7 @@ pub(super) fn specs() -> Vec<Value> {
                 "folder": { "type": "string", "description": "An absolute path." },
                 "why": { "type": "string", "description": "One sentence." }
             }, "required": ["folder", "why"], "additionalProperties": false },
-            "annotations": ann(false)
+            "annotations": ann
         }),
     ]
 }
@@ -175,7 +165,7 @@ fn also_open(v: &Value) -> String {
         return String::new();
     }
     format!(
-        " Also on the user's On you list on this desk: {}. If one is done, or this card repeats it, settle it with why.",
+        " Also waiting on the user on this desk: {}. If one is done, or this card repeats it, settle it with why.",
         open.join("; ")
     )
 }
@@ -183,14 +173,8 @@ fn also_open(v: &Value) -> String {
 /// A thread in one line, as the agent is told it back.
 fn card(t: &Value) -> String {
     let s = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let mut parts = vec![s("name"), s("stage")];
-    // Told (1.48, `crate::told`): said, with where, so the move is seen to hold.
-    if t.get("told_at").and_then(Value::as_i64).unwrap_or(0) != 0 {
-        parts.push(match s("told_url") {
-            u if u.is_empty() => "told".to_string(),
-            u => format!("told at {u}"),
-        });
-    }
+    let done = t.get("done").and_then(Value::as_bool) == Some(true);
+    let mut parts = vec![s("name"), if done { "done" } else { "open" }.to_string()];
     let notes: Vec<String> = t
         .get("notes")
         .and_then(Value::as_array)
@@ -211,9 +195,6 @@ fn card(t: &Value) -> String {
     }
     if !s("pr").is_empty() {
         parts.push(format!("PR {}", s("pr")));
-    }
-    if !s("next").is_empty() {
-        parts.push(format!("next: {}", s("next")));
     }
     parts.join(" · ")
 }
@@ -240,31 +221,26 @@ impl Session {
     pub(super) fn start_thread(&self, args: &Value) -> Value {
         let body = json!({
             "name": arg(args, "name"), "notes": notes_arg(args), "folder": arg(args, "folder"),
-            "stage": arg(args, "stage"), "by": self.by(),
+            "pr": arg(args, "pr"), "done": args.get("done").and_then(Value::as_bool).unwrap_or(false),
+            "by": self.by(),
         });
         match self.thread_call("thread", body) {
             Ok(v) => {
                 let again = v.get("again").and_then(Value::as_bool) == Some(true);
+                let t = &v["thread"];
                 said(
-                    format!(
-                        "{} the thread: {}. It is this panel's thread; move it with move_thread.",
-                        if again { "Picked up" } else { "Started" },
-                        card(&v["thread"])
-                    ),
+                    if t["done"] == true {
+                        format!("Done: {}.", card(t))
+                    } else {
+                        format!(
+                            "{} the thread: {}. It is this panel's thread, done when its PR merges.",
+                            if again { "Picked up" } else { "Started" },
+                            card(t)
+                        )
+                    },
                     false,
                 )
             }
-            Err(e) => e,
-        }
-    }
-
-    pub(super) fn move_thread(&self, args: &Value) -> Value {
-        let body = json!({
-            "stage": arg(args, "stage"), "next": arg(args, "next"), "pr": arg(args, "pr"),
-            "notes": notes_arg(args), "url": arg(args, "url"),
-        });
-        match self.thread_call("thread/move", body) {
-            Ok(v) => said(format!("Moved: {}.", card(&v["thread"])), false),
             Err(e) => e,
         }
     }
@@ -299,7 +275,7 @@ impl Session {
                     .pointer("/turn/asked")
                     .and_then(Value::as_i64)
                     .unwrap_or(2);
-                said(format!("Already on the user's On you list as #{id}, unanswered: not asked again (asked {n} times now). The answer comes with their next message; to change the question, ask with replaces: {id}.") + &also_open(&v), false)
+                said(format!("Already on the user's Today as #{id}, unanswered: not asked again (asked {n} times now). The answer comes with their next message; to change the question, ask with replaces: {id}.") + &also_open(&v), false)
             }
             Ok(v) => {
                 let n = v.get("turns").and_then(Value::as_array).map_or(1, Vec::len);
@@ -315,9 +291,9 @@ impl Session {
                     .collect();
                 let ids = ids.join(", ");
                 let head = if n > 1 {
-                    format!("Asked {n} questions ({ids}), on one card on the user's On you list in snyvi; the answers come with their next message. Carry on with what does not depend on them.")
+                    format!("Asked {n} questions ({ids}), on one card on the user's Today in snyvi; the answers come with their next message. Carry on with what does not depend on them.")
                 } else {
-                    format!("Asked ({ids}). It is on the user's On you list in snyvi; the answer comes with their next message. Carry on with what does not depend on it.")
+                    format!("Asked ({ids}). It is on the user's Today in snyvi; the answer comes with their next message. Carry on with what does not depend on it.")
                 };
                 said(head + &also_open(&v), false)
             }
@@ -327,7 +303,9 @@ impl Session {
 
     pub(super) fn hand_over(&self, args: &Value) -> Value {
         let steps = run_steps(args);
-        let kind = handed_kind(args, !steps.is_empty());
+        let Some(kind) = handed_kind(args, !steps.is_empty()) else {
+            return said("Not handed over: it takes a PR's link, a key's name, or a cmd (or steps). Ask for anything else in your reply, and leave_off with needs: you if the work waits on it.", true);
+        };
         let body = json!({
             "kind": kind, "text": arg(args, "text"), "link": arg(args, "link"),
             "cmd": arg(args, "cmd"), "key": arg(args, "key"), "by": self.by(), "options": steps,
@@ -339,7 +317,7 @@ impl Session {
         } else if run {
             "Handed over. When the user clicks Run, it is typed into this panel as a ! command, and its output arrives here as their message. Say so in your reply; do not ask them to paste it."
         } else {
-            "Handed over. It is in On you's To do in snyvi until they press Done or Can't, which is typed into this panel as a message. Say so in your reply."
+            "Handed over. It is on the user's Today in snyvi until they press Done or Can't, which is typed into this panel as a message. Say so in your reply."
         };
         match self.thread_call("handover", body) {
             Ok(v) => said(head.to_string() + &also_open(&v), false),
@@ -377,21 +355,18 @@ impl Session {
             }
         }
         if !gone.is_empty() {
-            out.push(format!(
-                "Removed {}. The user sees it in News, with Undo.",
-                gone.join(", ")
-            ));
+            out.push(format!("Removed {}.", gone.join(", ")));
         }
         said(out.join(" "), failed && gone.is_empty())
     }
 
     /// The reader answered this panel's questions in the conversation: off
     /// On you, answered there, and nothing comes back about them.
-    pub(super) fn settle_asks(&self, args: &Value) -> Value {
+    fn settle_asks(&self, args: &Value) -> Value {
         let answers = args.get("answers").cloned().unwrap_or(json!([]));
         match self.thread_call("settle", json!({ "answers": answers })) {
             Ok(v) => match v.get("settled").and_then(Value::as_i64).unwrap_or(0) {
-                0 => said("None of your questions was open on On you.", false),
+                0 => said("None of your questions was open.", false),
                 1 => said(
                     "Settled: one question, answered in the conversation.",
                     false,
@@ -401,18 +376,6 @@ impl Session {
                     false,
                 ),
             },
-            Err(e) => e,
-        }
-    }
-
-    /// A card that is no longer on the reader, off On you with why (#174).
-    pub(super) fn remove_card(&self, args: &Value) -> Value {
-        let id = args.get("id").and_then(Value::as_i64).unwrap_or(0);
-        match self.thread_call("away", json!({ "turn": id, "why": arg(args, "why") })) {
-            Ok(_) => said(
-                "Removed. It is off the user's lists; their News says why, with Undo.",
-                false,
-            ),
             Err(e) => e,
         }
     }
@@ -446,26 +409,18 @@ impl Session {
 }
 
 /// What a hand-over is, read from what was given (1.66): a key's name is a
-/// key, a PR's link a merge, a command or steps a run, anything else a do.
-/// A session from before 1.66 passes `kind`; it is kept, but `try`, which
-/// is a question and goes to `ask`.
-fn handed_kind(args: &Value, steps: bool) -> &'static str {
-    match arg(args, "kind").as_str() {
-        "merge" => return "merge",
-        "key" => return "key",
-        "run" => return "run",
-        "do" | "try" => return "do",
-        _ => {}
-    }
+/// key, a PR's link a merge, a command or steps a run. `None` for anything
+/// else, which was a `do` until 2.6.
+fn handed_kind(args: &Value, steps: bool) -> Option<&'static str> {
     let link = arg(args, "link");
     if !arg(args, "key").is_empty() {
-        "key"
+        Some("key")
     } else if !arg(args, "cmd").is_empty() || steps {
-        "run"
+        Some("run")
     } else if link.contains("/pull/") || link.contains("/merge_requests/") {
-        "merge"
+        Some("merge")
     } else {
-        "do"
+        None
     }
 }
 
@@ -511,12 +466,12 @@ fn run_steps(args: &Value) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// Seven tools in every panel session: each says what it does in a few
+    /// Four tools in every panel session: each says what it does in a few
     /// lines, takes only what it names, and none is destructive.
     #[test]
-    fn the_seven_are_short_and_take_only_what_they_name() {
+    fn the_four_are_short_and_take_only_what_they_name() {
         let specs = specs();
-        assert_eq!(specs.len(), 7);
+        assert_eq!(specs.len(), 4);
         for s in &specs {
             let d = s["description"].as_str().unwrap();
             assert!(d.len() <= 350, "{}: {} chars", s["name"], d.len());
@@ -530,27 +485,30 @@ mod tests {
     #[test]
     fn a_hand_over_says_its_kind_by_what_it_carries() {
         let k = |v: Value| handed_kind(&v, false);
-        assert_eq!(k(json!({ "text": "add it", "key": "CF_TOKEN" })), "key");
+        assert_eq!(
+            k(json!({ "text": "add it", "key": "CF_TOKEN" })),
+            Some("key")
+        );
         assert_eq!(
             k(json!({ "text": "merge", "link": "https://github.com/a/b/pull/12" })),
-            "merge"
+            Some("merge")
         );
         assert_eq!(
             k(json!({ "text": "deploy", "cmd": "npm run deploy" })),
-            "run"
+            Some("run")
         );
-        assert_eq!(k(json!({ "text": "sign in to GA4" })), "do");
-        assert_eq!(k(json!({ "text": "try it", "kind": "try" })), "do");
-        assert_eq!(handed_kind(&json!({ "text": "set up" }), true), "run");
+        assert_eq!(k(json!({ "text": "sign in to GA4" })), None);
+        assert_eq!(k(json!({ "text": "try it", "kind": "do" })), None);
+        assert_eq!(handed_kind(&json!({ "text": "set up" }), true), Some("run"));
     }
 
     #[test]
     fn a_thread_is_told_back_in_one_line() {
-        let t = json!({ "name": "Home + friends", "stage": "building", "notes": [87, 91],
+        let t = json!({ "name": "Home + friends", "done": false, "notes": [87, 91],
                         "branch": "claude/asides", "pr": "57" });
         assert_eq!(
             card(&t),
-            "Home + friends · building · #87 #91 · claude/asides · PR 57"
+            "Home + friends · open · #87 #91 · claude/asides · PR 57"
         );
     }
 }

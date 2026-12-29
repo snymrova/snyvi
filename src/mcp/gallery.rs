@@ -83,14 +83,4 @@ impl Session {
             ),
         }
     }
-
-    /// `set_widget`, `propose_widget` and `read_widgets`, from a session
-    /// started before 1.79: the widgets went, so nothing is shown or
-    /// proposed, and the agent is told where a figure goes now.
-    pub(super) fn widget_gone(&self, _args: &Value) -> Value {
-        said(
-            "Widgets are gone: a figure kept in view is a number on the organization's dashboard now.",
-            true,
-        )
-    }
 }

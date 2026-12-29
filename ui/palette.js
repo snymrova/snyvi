@@ -120,8 +120,7 @@ function deskItems(q) {
     const w = l.slice(9).trim();
     if (l.length < 5) out.push({ cmd: "desk", t: "New desk…", s: "For a project, another folder, or a shell" });
     else {
-      // Welcome's form, as a sheet (menu.js `anotherSheet`): a folder, and
-      // the sentence the agent reads first. The places snyvi knows follow.
+      // A sheet (menu.js `anotherSheet`): a folder, and the sentence the agent reads first. The places snyvi knows follow.
       if (!w) out.push({ cmd: "another", t: "Another project…", s: "choose or make its folder, and say what it is" });
       for (const f of d.places()) if (!w || f.name.toLowerCase().includes(w)) out.push({ newdesk: f, t: `New desk · ${f.name}`, s: f.abs });
       if (!w) out.push({ newdesk: "home", t: "New desk · a shell", s: state.desks.home || "~" });
@@ -157,22 +156,20 @@ function chimeFlip(toast) {
   toast(on ? "Chime on" : "Chime off", { sub: on ? "two soft notes when something waits on you" : "what waits on you still rises, without a sound" });
 }
 const COMMANDS = [
-  { cmd: "home", t: "Home", key: "h", s: "What needs you, the desks, and what is waiting" },
-  { cmd: "inbox", t: "Inbox", key: "i", s: "Every document, newest first" },
+  { cmd: "home", t: "Today", key: "h", s: "What needs you, and where you left off", k: "home" },
+  { cmd: "inbox", t: "Documents", key: "i", s: "Every document, newest first: what waits, pinned, removed", k: "inbox library" },
   { cmd: "corner", t: "On you", s: `What waits on you, across your desks: ${/Mac/.test(navigator.platform) ? "⌃⌥Y" : "Ctrl Alt Y"}`, k: "notifications messages" },
   { cmd: "theme", t: "Theme…", s: "The eight, each tried on the window as you move" },
   { cmd: "desk", t: "New desk…", s: "For a project, another folder, or a shell", window: true },
-  { cmd: "welcome", t: "Welcome", s: "Which project first: the page a new window opens on" },
   { cmd: "connect", t: "Agents", s: "Claude Code, and any other agent" },
   { cmd: "pair", t: "Pair with a friend…", s: "Make a code to say to them", k: "code friends" },
   { cmd: "join", t: "Join a friend's code…", s: "They made one and told you", k: "pair friends" },
   { cmd: "sidebars", t: "Arrange sidebars", s: "Which sections each side has, and in what order" },
-  { cmd: "start", t: "How snyvi works", s: "Desks, notes, documents, keys: a paragraph each" },
+  { cmd: "help", t: "Help", s: "How snyvi works: desks, documents, notes, keys, a paragraph each", k: "how start welcome guide tour" },
   { cmd: "chime", get t() { return chimeOn() ? "Silence the chime" : "Chime when something waits on you"; }, get s() { return chimeOn() ? "Two soft notes when an agent asks or hands you something, a note comes due, or an offer waits" : "Off: what waits on you rises without a sound"; }, k: "sound mute notification" },
   { cmd: "quiet", get t() { return document.documentElement.dataset.mascot === "quiet" ? "Lively mascot" : "Quiet mascot"; }, s: "snyvi's face at rest, nothing of it moving" },
-  { cmd: "org", t: "Today", s: "The organization on screen: what waits for your yes in it, across its desks", k: "organization today people knowledge about handbook paste setup access proposals gaps pause undo log records business", window: true },
-  { cmd: "orgs", t: "Organizations", s: "Every organization and what waits in it: go to one, name one, remove an empty one", k: "organization switch personal rename", window: true },
-  { cmd: "orgnew", t: "New organization…", s: "A name above some of your desks: they share its records, its keys and what agents may do", k: "organization company business client group desks", window: true },
+  { cmd: "orgs", t: "Organizations", s: "Every organization: its desks, its keys, its About, its name", k: "organization switch personal rename keys about", window: true },
+  { cmd: "orgnew", t: "New organization…", s: "A name above some of your desks, with the keys they share", k: "organization company business client group desks", window: true },
   { cmd: "keys", t: "Keys", key: "?", s: `Every key, and ${/Mac/.test(navigator.platform) ? "⌃B" : "Ctrl B"} for the letters` },
   { cmd: "updates", t: "Check for updates", s: "Ask now, rather than at the next check" },
   { cmd: "about", t: "About snyvi", s: "The version, where it keeps things, and updates" },
@@ -186,7 +183,7 @@ const COMMANDS = [
 const VERBS = [
   { verb: "note", arg: "words", run: "noteSay", t: "Add a note", say: w => `Note · ${w}`, s: "On this desk's notes" },
   { verb: "routine", arg: "optional", run: "routineSay", t: "New routine…", say: w => `Routine · ${w}`, s: "Opens the routines' field with your words: what should happen, and when" },
-  { verb: "goal", arg: "words", run: "goalSay", t: "Set a goal…", say: w => `Goal · ${w}`, s: "One line: what this desk is for, on Home's card for it" },
+  { verb: "goal", arg: "words", run: "goalSay", t: "Set a goal…", say: w => `Goal · ${w}`, s: "One line: what this desk is for, which its agents read first" },
   { verb: "panel", run: "newHere", t: "New panel", s: "Any agent, or a shell", k: "new" },
   { verb: "desk keys", run: "keysHere", t: "Desk keys…", s: "The keys this desk's panels start with", k: "secrets env" },
 ];
@@ -209,12 +206,8 @@ function commandItems(q) {
   if (verbs.some(v => v.words)) return verbs.filter(v => v.words);
   return verbs.concat(offered().filter(c => !l || `${c.t} ${c.k || ""}`.toLowerCase().includes(l)));
 }
-/** 1.73: the organization is offered on any desk (it was behind a setting
- *  through 1.72, plan 9a256f6332): the records are a desk's, so a desk has to
- *  be open. */
-const orgHere = () => onDesk();
 /** The commands this window has. */
-const offered = () => COMMANDS.filter(c => (!c.window || d.capability) && (!c.org || orgHere()));
+const offered = () => COMMANDS.filter(c => !c.window || d.capability);
 
 /** Pairing without the `>`: a search for a friend, a code or pairing finds
  *  the two ways into it as well as any document that says so. */
@@ -342,8 +335,6 @@ function pick(it) {
   if (it.verb) { d.desk()?.[it.verb.run]?.(it.words); return; }
   if (it.cmd === "parts") { parts(); return; }
   if (it.cmd === "chime") { chimeFlip(d.peerCtx.toast); return; }
-  // 1.77: the organization is the window's, not a sheet over a desk.
-  if (it.cmd === "org") { d.showOrg("today"); return; }
   if (it.cmd === "orgs") { d.act("orgList"); return; }
   if (it.cmd === "orgnew") { d.act("orgSheet", "new"); return; }
   if (it.friend) { d.peerCtx.friend(it.friend); return; }
@@ -351,7 +342,7 @@ function pick(it) {
   if (it.cmd) {
     const c = it.cmd;
     c === "home" ? d.showHome(true) : c === "corner" ? d.openCorner() : c === "inbox" ? d.showInbox(true) : c === "quiet" ? d.toggleQuiet() : c === "updates" ? d.checkUpdates() : c === "about" ? d.panel("about") : c === "connect" ? d.showConnect(true)
-      : c === "sidebars" ? d.showSidebars(true) : c === "start" ? d.showStart(true, "") : c === "welcome" ? d.showWelcome(true) : d.openHelp();
+      : c === "sidebars" ? d.showSidebars(true) : c === "help" ? d.showHelp(true, "") : d.openHelp();
     return;
   }
   const { state } = d;

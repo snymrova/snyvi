@@ -1,7 +1,6 @@
 //! A routine's gate and the ground its commands run on (1.63, plan
 //! d621276291 step 2): the command the reader allowed beside a routine, run
-//! in a shell of its own, never as a panel is (R7). 1.78's collectors
-//! (`script_run`) run on the same ground.
+//! in a shell of its own, never as a panel is (R7).
 //!
 //! What it holds to:
 //!

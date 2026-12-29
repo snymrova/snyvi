@@ -27,7 +27,7 @@ let picking = false;
  *  The page names no path. Only the window can ask -- the same gate the
  *  desks are behind -- so a tab is told where it can be done instead. Since
  *  1.56 (#214) it is only for a desk: a folder is read through its desk.
- *  `forDesk` is "welcome" from Welcome, which goes on to Got another one? */
+ */
 export async function pick(ctx, forDesk = true) {
   const { capability, state, toast } = ctx;
   if (!capability) { toast("Desks open in the snyvi window", { sub: "a browser tab has none", face: null }); return; }
@@ -145,16 +145,14 @@ async function closedDeskOn(ctx, f) {
 
 /** A new desk on folder `f` -- a folder from the dialog or a folder's page, or a project by its
  *  id -- or with none on no folder: it starts in the home directory, which
- *  the daemon names. `welcome`: asked from Welcome, which goes on to Got
- *  another one? rather than to the desk. A folder whose desk was closed gets
+ *  the daemon names. `then`: what to do with the new desk's id instead of
+ *  opening it (Another project…'s sheet, which keeps its sentence first). A folder whose desk was closed gets
  *  that desk back, its documents, notes and panels with it, and the toast
  *  offers the blank one; `fresh` is asking for the blank one outright, as
  *  New desk here does: a second desk on a folder is a workflow. */
-export async function make(ctx, f, welcome, fresh) {
+export async function make(ctx, f, then, fresh) {
   const { toast, api } = ctx;
-  // Where the desk lands once made: Another project…'s sheet says itself
-  // (`welcome.done`); Welcome's goes on to its next page; the rest open it.
-  const landed = id => typeof welcome === "object" && welcome ? welcome.done(id) : welcome && ctx.welcomed ? ctx.welcomed(id) : ctx.show(id, true);
+  const landed = id => then ? then(id) : ctx.show(id, true);
   const shut = f && !fresh ? await closedDeskOn(ctx, f) : null;
   if (shut) {
     try {
@@ -163,7 +161,7 @@ export async function make(ctx, f, welcome, fresh) {
       await landed(shut.desk);
       toast(`Reopened ${shut.title}`, { sub: "Its documents, notes and panels are back", action: { label: "New desk instead", run: async () => {
         try { await api(`/api/desks/${shut.desk}/delete`, {}); } catch (e) { toast("Could not close it again", { sub: e }); return; }
-        await make(ctx, f, welcome, true);
+        await make(ctx, f, then, true);
       } } });
       return;
     } catch { /* gone in the meantime, pruned or reopened elsewhere: a new one */ }
@@ -184,7 +182,6 @@ export async function make(ctx, f, welcome, fresh) {
     const o = ctx.orgNow?.();
     if (o && !o.personal) await api(`/api/orgs/${o.id}/desks`, { desk: j.desk.id }).catch(e => toast(`Could not put it in ${o.name}`, { sub: e }));
     await ctx.load();
-    // Made from Welcome: Got another one? first, the desk one click on.
     await landed(j.desk.id);
   } catch (e) { toast("Could not make a desk", { sub: e }); }
 }
@@ -482,7 +479,7 @@ function entries(ctx, el, byKey = false) {
       ctx.peerCtx && friends && { label: "Send to a friend…", run: () => ctx.peerCtx.peer().then(m => m.send(ctx.peerCtx, id, d ? d.title : ""), () => ctx.toast("Could not open Send to…")) }, RULE,
       path && copyIt(path, "Copy path"), copyIt(`${location.origin}/d/${id}`, "Copy link"),
       !theirs && files({ doc: id }), RULE,
-      // A row of the list: its project, out of the Inbox (2.0).
+      // A row of the list: its project, out of Documents (2.0).
       el.closest(".lb") && d && d.project_id != null && !ctx.away.has(String(d.project_id)) && hideItem(ctx, d.project_id, d.project),
       { label: "Remove", key: "Del", danger: true, run: () => remove(ctx, id, el) },
     ] };
@@ -508,6 +505,8 @@ function entries(ctx, el, byKey = false) {
       dk && d.panes.some(p => !(p.status && p.status.running)) && { label: "Start all", run: () => dk.startAll() },
       dk && d.panes.length && (!vs.length || vs[0].on) && { label: dk.isFull() ? "Back to the grid" : "Full view", key: ctx.keyHint("ctrl+alt+z"), run: () => dk.zoomOn() },
       { label: "Rename…", key: here ? "" : "F2", moves: 1, run: () => dk ? dk.renameHere() : rename(ctx, el, "desk", id) },
+      // 2.6: the Routines tab is there once a routine is; the first starts here.
+      dk && dk.newRoutine && { label: "New routine…", about: "a prompt or a command, on a schedule", run: () => dk.newRoutine() },
       dk && { label: "Keys and account…", about: document.querySelector("#doc .dk-keys-b")?.dataset.tip || "what this desk's panels start with", run: () => dk.keysHere() },
       // 1.57: more panels on this desk, in its folder (#217): the head's + too.
       dk && dk.newTab && { label: "New tab", run: () => dk.newTab() },
@@ -543,20 +542,26 @@ function entries(ctx, el, byKey = false) {
   return ctx.desk && ctx.desk.actions ? ctx.desk.actions(el) : null;
 }
 
+/** One of an organization's sheets, Keys or About (ui/org.js). */
+export const orgOpen = (ctx, which, o) => import(`/assets/org.js${new URL(import.meta.url).search}`)
+  .then(m => m[which === "about" ? "aboutSheet" : "keysSheet"](ctx, o), e => ctx.toast("Could not open that", { sub: e }));
+
 /** The organization's name at the head of the left side (1.77): every
- *  organization with what waits in it, and the ways to make and name one. */
+ *  organization, the one on screen's keys and About, and the ways to make
+ *  and name one. */
 function orgEntries(ctx) {
   const os = ctx.state.desks?.orgs || [], now = ctx.orgNow();
   const open = o => ctx.state.desks.desks.filter(d => o.desks.includes(d.id)).length;
   return { head: "Organizations", items: [
-    ...os.map(o => ({ label: o.name, hint: [`${open(o)} ${open(o) === 1 ? "desk" : "desks"}`, o.waiting ? `${o.waiting} yours` : ""].filter(Boolean).join(" · "), on: !!now && o.id === now.id, moves: 1, run: () => ctx.showOrg("today", o.id) })),
+    ...os.map(o => ({ label: o.name, hint: `${open(o)} ${open(o) === 1 ? "desk" : "desks"}`, on: !!now && o.id === now.id, moves: 1, run: () => ctx.pickOrg(o.id) })),
     RULE,
     { label: "New organization…", about: "a name above some of your desks", run: () => orgSheet(ctx, "new") },
-    now && { label: "Keys…", about: "every key, and which desks get it", run: () => ctx.showOrg("keys", now.id) },
-    now && { label: now.personal ? "Name Personal…" : `Rename ${now.name}…`, about: now.personal ? "named, it keeps records its desks share" : "", run: () => orgSheet(ctx, "name", now) },
+    now && { label: "Keys…", about: "every key, and which desks get it", run: () => orgOpen(ctx, "keys", now) },
+    now && { label: "About…", about: "what it is, which its agents read first", run: () => orgOpen(ctx, "about", now) },
+    now && { label: now.personal ? "Name Personal…" : `Rename ${now.name}…`, about: "", run: () => orgSheet(ctx, "name", now) },
     // Only an empty one goes, closed desks counted: the daemon says why not.
-    now && !now.personal && !now.desks.length && { label: `Remove ${now.name}`, sure: "Its records stay on disk, in its folder.", run: async () => {
-      try { await ctx.api(`/api/orgs/${now.id}/remove`, {}); await ctx.load(); ctx.showOrg("today"); } catch (e) { ctx.toast("Could not remove it", { sub: e }); }
+    now && !now.personal && !now.desks.length && { label: `Remove ${now.name}`, sure: "Its folder stays on disk.", run: async () => {
+      try { await ctx.api(`/api/orgs/${now.id}/remove`, {}); await ctx.load(); ctx.drawDesks(); } catch (e) { ctx.toast("Could not remove it", { sub: e }); }
     } },
   ] };
 }
@@ -634,17 +639,17 @@ function projectMenu(ctx, el, { capability, files, copyIt }) {
   ] };
 }
 
-/** Hide a project from the Inbox, or show it again (2.0; app.js `away`). */
+/** Hide a project from Documents, or show it again (2.0; app.js `away`). */
 function hideItem(ctx, pid, name) {
   const off = ctx.away.has(String(pid));
-  return { label: off ? "Show in the Inbox" : name ? `Hide ${name} from the Inbox` : "Hide from the Inbox",
+  return { label: off ? "Show in Documents" : name ? `Hide ${name} from Documents` : "Hide from Documents",
     about: off ? "" : "until something new lands in it", run: () => ctx.hideProject(pid, !off) };
 }
-/** The Library's "hidden" chip: each project hidden, to show again. */
+/** Documents' "hidden" chip: each project hidden, to show again. */
 function awayMenu(ctx) {
   const ps = [...ctx.away].map(Number).map(id => ctx.state.tree.find(p => p.id === id)).filter(Boolean);
   if (!ps.length) return null;
-  return { head: "Hidden from the Inbox", items: [
+  return { head: "Hidden from Documents", items: [
     ...ps.map(p => ({ label: `Show ${p.name}`, hint: String(p.docs ?? ""), run: () => ctx.hideProject(p.id, false) })),
     ps.length > 1 && RULE, ps.length > 1 && { label: "Show them all", run: () => ps.forEach(p => ctx.hideProject(p.id, false)) },
   ] };
@@ -911,10 +916,10 @@ const $ = s => document.querySelector(s), root = document.documentElement;
 // closes as the sections do.
 // The Inbox is its head, its find box and its list (#206): one popover.
 const POPS = { desks: ["#desk-nav"], lately: ["#lately-nav"] };
-/** #trees' order: the 2.0 Nav's (index.html), fixed -- Today and its rows,
- *  the desks, the library. The 1.x order the reader arranged on /sidebars
- *  named only the desks, so a section put back went after the library. */
-const home = () => ["#nav-top", "#desk-nav", "#nav-lib", "#lately-nav"];
+/** #trees' order: the Nav's (index.html), fixed -- Today and Documents,
+ *  then the desks. The 1.x order the reader arranged on /sidebars
+ *  named only the desks, so a section put back went after the rest. */
+const home = () => ["#nav-top", "#desk-nav", "#lately-nav"];
 let popBtn = null, popWired = false;
 /** Whether the last thing the reader did was a key, for the ring. */
 let popKey = false;
@@ -965,7 +970,7 @@ export function unpop(back = true) {
   // Each back before the first section that follows it in #trees' order,
   // whatever else is still at home: the end is not its place.
   for (const id of POPS[sec]) {
-    const order = home(), after = order.slice(order.indexOf(id) + 1).map(s => $(s)).find(el => el.parentElement === treesEl);
+    const order = home(), after = order.slice(order.indexOf(id) + 1).map(s => $(s)).find(el => el?.parentElement === treesEl);
     treesEl.insertBefore($(id), after || popEl);
   }
   const b = popBtn; popBtn = null;
@@ -1041,14 +1046,15 @@ export function anotherSheet(ctx) {
   if (!capability) { toast("Desks open in the snyvi window", { sub: "a browser tab has none", face: null }); return; }
   if (anOpen) { anOpen.querySelector("input, button")?.focus(); return; }
   sheet();
-  const back = document.activeElement;
+  // The first desk of all: Today with no desk asks the same question.
+  const back = document.activeElement, firstOne = !(ctx.state.desks?.desks || []).length;
   const box = Object.assign(document.createElement("div"), { id: "another" });
   box.innerHTML = `<form class="an-box" role="dialog" aria-modal="true" aria-labelledby="an-title" tabindex="-1" novalidate>` +
-    `<h2 id="an-title">Another project</h2>` +
+    `<h2 id="an-title">${firstOne ? "What are you working on?" : "Another project"}</h2>` +
     `<div class="an-row"><span class="an-l">Its folder</span><div class="an-where" data-an-where><button type="button" class="w-btn" data-an="pick">Choose its folder…</button><button type="button" class="text" data-an="new">Start something new</button></div></div>` +
     `<label class="an-l" for="an-goal">What is it, in a sentence? <i>optional</i></label>` +
     `<input id="an-goal" name="goal" maxlength="120" autocomplete="off" placeholder="A site for the garden club, with the spring dates">` +
-    `<p class="an-fine">Home shows it on its card. The desk you are on keeps running.</p>` +
+    `<p class="an-fine">${firstOne ? "snyvi makes nothing but the desk. Nothing leaves this machine." : "The agent on it reads this first. The desk you are on keeps running."}</p>` +
     `<p class="an-err" role="alert" hidden></p>` +
     `<div class="an-go"><button type="button" class="text" data-an="cancel">Cancel</button><button type="submit" class="w-btn" disabled>Open its desk →</button></div></form>`;
   document.body.append(box);
@@ -1110,11 +1116,14 @@ export function anotherSheet(ctx) {
       try { r = (await ctx.api("/api/browse/new", { name: name.trim() })).root; }
       catch (err) { say(ctx.sayErr(err).why); go.disabled = false; return; }
     }
-    await make(ctx, { root: r.id, path: "" }, { done: async id => {
+    await make(ctx, { root: r.id, path: "" }, async id => {
       if (goal) try { await ctx.api(`/api/desks/${id}/goal`, { goal }); } catch (err) { toast("Could not keep that sentence", { sub: err }); }
+      // The first desk opens quiet (ui/desk/20-first.js): this window's to
+      // know, and this visit's, so a later one finds the whole desk.
+      if (firstOne) try { localStorage.setItem("snyvi.quiet", `${id}`); localStorage.removeItem("snyvi.quiet.got"); sessionStorage.setItem("snyvi.quiet.here", `${id}`); } catch { /* private mode: the full desk */ }
       shut();
       ctx.show(id, true);
-    } });
+    });
     // A desk that could not be made said so in a toast; the sheet stays.
     if (anOpen) go.disabled = false;
   });
@@ -1124,8 +1133,7 @@ export function anotherSheet(ctx) {
 /* ---------- Organizations (1.77, plan d97a1140ca; frames you-0, in-settings) ----------
  * Three small sheets in Another project…'s clothes. `new`: a name and the
  * desks to put in it, every desk listed and none ticked: snyvi does not
- * guess which belong together. It is what the first start of 1.77 shows
- * once, and Later leaves everything in Personal. `name`: an organization's
+ * guess which belong together. `name`: an organization's
  * name; naming Personal makes it one like any other. `move`: a desk into
  * another organization, saying what that hands over before it does. */
 export function orgSheet(ctx, which, arg) {
@@ -1137,10 +1145,10 @@ export function orgSheet(ctx, which, arg) {
   const box = Object.assign(document.createElement("div"), { id: "another" });
   const name = v => `<label class="an-l" for="og-name">Its name</label><input id="og-name" name="name" maxlength="60" autocomplete="off" value="${esc(v)}" placeholder="OhMyDog, the studio, a client" style="width:100%;box-sizing:border-box;margin:0 0 14px">`;
   box.innerHTML = `<form class="an-box" role="dialog" aria-modal="true" aria-labelledby="an-title" tabindex="-1" novalidate>` + (
-    which === "new" ? `<h2 id="an-title">New organization</h2>${name("")}<span class="an-l">Its desks <i>move any of them later, from a desk's menu</i></span><div style="max-height:38vh;overflow:auto;margin:0 0 6px">${st.desks.map(d => { const o = orgOf(d.id); return `<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" name="desk" value="${d.id}"><span>${esc(d.name)}</span>${o && !o.personal ? `<small style="color:var(--fg-3)">now in ${esc(o.name)}</small>` : ""}</label>`; }).join("")}</div><p class="an-fine">An organization keeps what its desks share: people, knowledge, keys, and what agents may do. A desk's own files stay where they are.</p>`
-    : which === "name" ? `<h2 id="an-title">${arg.personal ? "Name Personal" : "Rename"}</h2>${name(arg.personal ? "" : arg.name)}<p class="an-fine">${arg.personal ? "Named, it is an organization like any other: Work, People, Knowledge and Settings appear, and its agents read its records." : "Its folder and its records stay as they are."}</p>`
+    which === "new" ? `<h2 id="an-title">New organization</h2>${name("")}<span class="an-l">Its desks <i>move any of them later, from a desk's menu</i></span><div style="max-height:38vh;overflow:auto;margin:0 0 6px">${st.desks.map(d => { const o = orgOf(d.id); return `<label style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" name="desk" value="${d.id}"><span>${esc(d.name)}</span>${o && !o.personal ? `<small style="color:var(--fg-3)">now in ${esc(o.name)}</small>` : ""}</label>`; }).join("")}</div><p class="an-fine">An organization is a name over some desks, with the keys they share and a page about it. A desk's own files stay where they are.</p>`
+    : which === "name" ? `<h2 id="an-title">${arg.personal ? "Name Personal" : "Rename"}</h2>${name(arg.personal ? "" : arg.name)}<p class="an-fine">${arg.personal ? "Named, it is an organization like any other." : "Its desks, keys and About stay as they are."}</p>`
     : `<h2 id="an-title">Move ${esc(arg.name)}</h2><label class="an-l" for="og-to">Into</label><select id="og-to" name="to" style="width:100%;margin:0 0 14px">${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select><p class="an-fine" data-og-says></p>`) +
-    `<p class="an-err" role="alert" hidden></p><div class="an-go"><button type="button" class="text" data-an="cancel">${which === "new" ? "Later" : "Cancel"}</button><button type="submit" class="w-btn">${which === "new" ? "Make it" : which === "name" ? "Keep it" : "Move"}</button></div></form>`;
+    `<p class="an-err" role="alert" hidden></p><div class="an-go"><button type="button" class="text" data-an="cancel">Cancel</button><button type="submit" class="w-btn">${which === "new" ? "Make it" : which === "name" ? "Keep it" : "Move"}</button></div></form>`;
   document.body.append(box);
   anOpen = box;
   const f = box.querySelector("form"), go = f.querySelector('[type="submit"]');
@@ -1152,13 +1160,13 @@ export function orgSheet(ctx, which, arg) {
   document.addEventListener("focusin", inside);
   box.addEventListener("pointerdown", e => { if (e.target === box) shut(); });
   f.addEventListener("click", e => { if (e.target.closest('[data-an="cancel"]')) shut(); });
-  // What a move hands over, said before the press (audit B6): the records
-  // its agents will read, and the keys they can use, by name.
+  // What a move hands over, said before the press (audit B6): the keys its
+  // agents can use, by name, and the About they read.
   const says = () => {
     const o = st.orgs.find(x => x.id === +f.elements.to.value), from = orgOf(arg.id);
     f.querySelector("[data-og-says]").textContent = !o ? "" : o.personal
-      ? `Its agents stop reading ${from ? from.name : "the organization"}'s records and lose the keys granted to it. Its own files stay where they are.`
-      : `Its agents will read ${o.name}'s records${o.keys.length ? ` and can use its ${o.keys.length === 1 ? "key" : `${o.keys.length} keys`} (${o.keys.join(", ")})` : ""}. Its own files stay where they are.`;
+      ? `Its agents lose the keys granted to ${from ? from.name : "the organization"}. Its own files stay where they are.`
+      : `Its agents will read ${o.name}'s About${o.keys.length ? ` and can use its ${o.keys.length === 1 ? "key" : `${o.keys.length} keys`} (${o.keys.join(", ")})` : ""}. Its own files stay where they are.`;
   };
   if (which === "move") { f.elements.to.addEventListener("change", says); says(); }
   f.addEventListener("submit", async e => {
@@ -1171,7 +1179,7 @@ export function orgSheet(ctx, which, arg) {
       const j = which === "name" ? await ctx.api(`/api/orgs/${arg.id}`, { name: n })
         : await ctx.api("/api/orgs", { name: n, desks: [...f.querySelectorAll('[name="desk"]:checked')].map(c => +c.value) });
       await ctx.load(); shut();
-      ctx.showOrg("today", j.org.id);
+      which === "new" ? ctx.pickOrg(j.org.id) : ctx.drawDesks();
     } catch (err) { say(ctx.sayErr(err).why); go.disabled = false; }
   });
   f.querySelector("input, select").focus();

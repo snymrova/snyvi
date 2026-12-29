@@ -266,8 +266,7 @@ async function noteAct(a, b, d) {
       () => ctx.api(`/api/desks/${d.id}/notes/${x.id}/check`, { works: true }))) await getNotes(d.id, true);
     return;
   }
-  // Keep all: the set the line came in, one agent's lines in one call
-  // (1.48, src/launch.rs).
+  // Keep all: the set the line came in, one agent's lines in one call.
   const all = b.dataset.all === "1";
   const set = all ? noteList.filter(y => y.suggested_by === x.suggested_by && y.created_at === x.created_at) : [x];
   const by = x.suggested_by;
@@ -833,8 +832,8 @@ async function switchPanel(v, account, label, renewed) {
 export function actions(el) {
   const R = "rule", d = current();
   if (!d) return null;
-  // The chip on a panel's row, or the change's own row (22-change.js).
-  const card = el.closest(".dk-pth, .dk-change");
+  // A change's own row (22-change.js).
+  const card = el.closest(".dk-change");
   if (card) return threadMenu(card);
   // The pill's tab and panel parts (36-path.js); the desk part is menu.js's.
   const pp = el.closest(".dk-path [data-path]");

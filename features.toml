@@ -1,9 +1,8 @@
 # What a reader can do now that they couldn't before, one entry each, in the
-# PR that ships it (#191). The one source for four places:
+# PR that ships it (#191). The one source for three places:
 #
 #   - the What's new page snyvi files after an update (src/whats_new.rs),
 #     every entry newer than the version the reader had;
-#   - the dot on a new control, for its first fourteen days (ui/guide.js);
 #   - the line a panel's Claude is told after an update (src/brief.rs);
 #   - the release's notes on GitHub, and so snyvi.com's changelog
 #     (scripts/notes.mjs, run by .github/workflows/release.yml).
@@ -18,11 +17,37 @@
 #   still  optional: a picture in docs/features/, at the reading column's
 #          width; src/features.rs lists every one, and a test holds the two
 #          in step
-#   show   optional: where it is, for Show me → and the dot: "desk", "doc"
+#   show   optional: where it is, for Show me →: "desk", "doc"
 #          or "home", a space, then a selector in that view
 #   small  optional, "yes": one line under "Smaller things", no heading
 #
 # A fix needs no entry. Newest first.
+
+[[feature]]
+id = "trim26"
+since = "2.6.0"
+title = "snyvi is smaller: Today and Documents"
+line = "The sidebar has two rows above your desks. Today lists what needs you on every desk, and where you left off. Documents is the Inbox and All documents in one: what waits, pinned, removed. What was rarely used is gone: News, Your week, Shipped-not-told, the tour and the game."
+show = "home .td-ny"
+
+[[feature]]
+id = "open-or-done"
+since = "2.6.0"
+title = "A thread is open or done"
+line = "The seven stages are gone. A thread is done when its pull request merges, or when you press Done on its panel's row. One with nothing new for two weeks folds away on its own."
+
+[[feature]]
+id = "org-small"
+since = "2.6.0"
+title = "An organization is a name, its keys and its About"
+line = "Its menu, at the top of the sidebar, has Keys and About. The records it kept (people, knowledge, conversations, numbers) are out of snyvi; their files are still in its folder, as Markdown."
+
+[[feature]]
+id = "help-page"
+since = "2.6.0"
+title = "One Help page"
+line = "How snyvi works is one page, in Settings. It replaces Welcome, the tour and the start page."
+small = "yes"
 
 [[feature]]
 id = "routine25"
@@ -44,41 +69,10 @@ title = "A routine runs on while its file changes"
 line = "When you start a routine, snyvi keeps a copy of what you allowed. If its file or a script changes later, it keeps running from that copy and asks you once: Allow the new version, or Keep the old one. It no longer stops and waits."
 
 [[feature]]
-id = "orgclock"
-since = "2.5.0"
-title = "An organization's routines start themselves"
-line = "A routine of your organization used to wait for an agent to notice it was due. Now snyvi starts it at its time, in a panel of its desk, and it is a row on that desk's rail beside your own."
-small = "yes"
-
-[[feature]]
-id = "kinds"
-since = "2.4.0"
-title = "Keep what your business keeps: Records"
-line = "An organization can now keep kinds of its own: orders, posts, stock, bookings. Tell an agent what you keep in one sentence and it proposes the kind: its fields, and the stages a record moves through. After your yes the new Records tab shows it as a table you can sort and filter, and as a board by stage. A stage marked yours holds every agent: its move into Confirmed waits for your yes, whatever its level in Access. Settings has a Kinds tab that says what each kind is."
-
-[[feature]]
-id = "import"
-since = "2.4.0"
-title = "Bring your spreadsheet"
-line = "Ask an agent to bring in a sheet you already have. It reads the file and proposes every row as one batch: you check which column became which field, say yes to a sample of ten, open one to see it is right, then say yes to the rest. Each record remembers the row it came from. A row the agent could not read is asked as a question on Today and never guessed. The whole batch is one line in the Log, with one Undo."
-
-[[feature]]
-id = "procedure"
-since = "2.4.0"
-title = "A routine from how you already do it"
-line = "Describe a job in your own words and an agent drafts it as a routine whose steps are marked: lookup (read from the records, never guessed), rule (your own line, applied as written) or your yes (proposed, never done). A routine says what it needs, and cannot be switched on while a kind or a field it reads is missing, or while a number the agent took from your words is still a guess. Its first run only proposes: every change waits for your yes."
-
-[[feature]]
 id = "board-screen"
 since = "2.3.0"
 title = "Boards open on pictures"
 line = "A board you have opened before shows at once: each section is a picture until you zoom in on it, and at most six sections are drawn live, the ones nearest the middle of the screen. A board of photographs or heavy mockups no longer costs the window what every section drawn at once did. A section that loads pictures from the web, or runs a script, has no picture of its own, so it is a plain box when it is not one of those six."
-
-[[feature]]
-id = "orgtabs"
-since = "2.2.0"
-title = "An organization's tabs, put right"
-line = "Work, Conversations, Numbers, People and Knowledge now use the whole middle of the window, and each tab says how much waits on it. A proposal or a question opens over the tab you pressed it on, and closing it is that tab again. Every record has an address, so a reload and Back land where you were. The organization's name opens About, Find and the agent's view stand beside the tabs, Settings is one row, and Documents is part of Work. A record's text is drawn as a document: bold, tables, links, code. People shows your own fields as columns you can sort. A dashboard an agent proposes is drawn before your yes, and one that could not draw is turned back to the agent with the reason."
 
 [[feature]]
 id = "peep"
@@ -106,35 +100,10 @@ title = "Fewer things, each one used"
 line = "Voice, Music, a desk's page and the wall, widgets, asides, checks held on a note, the line's queue, routine wakes and Rest the desk are gone, so what you use is easier to find. A figure you kept in view is a number on your organization's dashboard now, an agent's short word comes as a short document, and a desk keeps its goal. What an image or video model made for a desk has a Gallery section of its own on the desk's right side."
 
 [[feature]]
-id = "numbers"
-since = "1.78.0"
-title = "Numbers and dashboards"
-line = "The few figures your business watches, each with a goal, a plan and where it came from, live under Numbers. A script you allow brings them in on its own time, with no agent; a dashboard is a sentence to an agent, drawn as tiles, lines, bars and a funnel. Pin a figure to Today, and say what to watch: when it falls behind plan, the next agent is told and answers with a proposal."
-
-[[feature]]
-id = "fields"
-since = "1.78.0"
-title = "Fields your agents fill"
-line = "A person, a goal, a task, a service and each desk now have fields: Company, Plan, Last talk, Renewal, Stage, Last release. Agents fill them as they work and say where each value came from. What happened is written at once and can be undone; what is yours to decide waits for your yes, one field at a time. An empty field says who fills it, a guess has Right and Fix beside it, and the list of fields for a kind is a page you can edit."
-
-[[feature]]
-id = "org-keys"
-since = "1.78.0"
-title = "Keys belong to the organization"
-line = "A key you kept for one desk is its organization's now, so every desk in it starts with it. Where two desks held different values under one name, the one used last became the organization's and the other stays on its desk until you choose."
-small = "yes"
-
-[[feature]]
 id = "orgs"
 since = "1.77.0"
 title = "Desks in an organization"
 line = "An organization is above your desks now, and every desk is in one. The left side is the organization on screen: Today, Work, Conversations, People, Knowledge, About, its desks, Settings. Its sections open in the middle of the window, and back and forward walk them. Records, keys and what agents may do are the organization's, shared by every desk in it; a desk's menu moves it to another, and says what that hands over first. Desks you have not placed are in Personal, which takes a name when you give it one."
-
-[[feature]]
-id = "org"
-since = "1.76.0"
-title = "Organization"
-line = "A desk can keep an organization: About, People, Knowledge, its work, conversations, routines and skills, each a Markdown file in the desk's org folder. Agents read it and propose changes, which wait in Today for your yes; you choose per feature whether they may read, propose or do, and the Log keeps every change with its undo. Nothing leaves until you say it may. Open it with Ctrl K, Organization."
 
 [[feature]]
 id = "path"
@@ -198,13 +167,6 @@ since = "1.68.0"
 title = "Any program can say what it is doing"
 line = "A script, a test run or any agent can light its panel's dot the way Claude does, by printing one line: working, done, or that it needs you. Ask your agent to make a script of yours say its status."
 small = "yes"
-
-[[feature]]
-id = "floor"
-since = "1.67.0"
-title = "Home is the floor: every agent, by what it is doing"
-line = "Home lists every panel on every desk by what it is doing: what waits on you first, then working, finished and idle. Answer from there, or open a desk on that panel. Pick the desks for today and the sidebar, the Inbox and On you show only those."
-show = "home .hm-floor"
 
 [[feature]]
 id = "press-reaches"
@@ -286,13 +248,6 @@ since = "1.66.1"
 title = "Old checks fold into one row"
 line = "Lines out on main for more than three days and still waiting for your check fold into one row, with All work to tick them as yours."
 small = "yes"
-
-[[feature]]
-id = "three-shelves"
-since = "1.66.0"
-title = "On you is Waiting, To do and News"
-line = "On you counts the agents waiting on you, not every line. Waiting is a question or a routine to start; To do is what only you can do, and it stays until you say Done; News is what changed without your press, with Undo where you can take it back."
-show = "home .hm-wait"
 
 [[feature]]
 id = "press-sends"
@@ -508,13 +463,6 @@ since = "1.56.0"
 title = "Notes say where they are"
 line = "Under a note, words instead of a tag: planned · waiting for your Approve, shipped in 1a2b3c4 · works?, read by Claude · not planned yet. Home says the same beside each note."
 show = "desk .dk-stage.words"
-
-[[feature]]
-id = "weekline"
-since = "1.56.0"
-title = "This week in Home's head"
-line = "Home's head says what moved this week, ticked and committed, and opens the log."
-small = "yes"
 
 [[feature]]
 id = "updatesays"

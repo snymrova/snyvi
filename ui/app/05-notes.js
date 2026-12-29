@@ -21,7 +21,7 @@
   }
 
   /* snyvi's own asides: four lines at four first moments, each once, each
-   * pointing into /start. Not a tour and not a checklist: their words, and
+   * pointing into /help. Not a tour and not a checklist: their words, and
    * the holding back inside the quiet minutes, are corner.js's (`says`);
    * first paint carries only their names. */
   const OWN = new Set(["first-doc", "two-waiting", "blocked", "version"]);
@@ -33,16 +33,16 @@
    * the rail's end, #btn-lately before #live; git show 52ffc42:ui/index.html),
    * which came out rather than ship hidden: first paint had no room. */
   const LATELY_SHOWN = false;
-  let cornerMod = null, cornerLoading = null;
+  let cornerLoading = null;
   /* The corner is the desk's while its rail is on screen: on the desk, and
    * on a document opened from the desk's own list, which keeps that rail
    * (08-desks.js `behindDesk`). Asking only for the desk view drew a card
    * twice there, in the desk's corner and this page's (#171). */
   const overDesk = () => (state.view === "desk" || state.deskBehind != null) && !!desk;
   const cornerUse = () => (cornerLoading ||= chunk("corner")
-    .then(m => (cornerMod ||= m.init({ root, store, esc, relShort, capability, deskApi, sayErr, toast, who: whoIco, glyph, peek: mascotPeek, showDoc: id => showDoc(id, true, false, overDesk()), showDesk, showHome, showStart, peep, walk: walkThrough, peepTray,
+    .then(m => (cornerMod ||= m.init({ root, store, esc, relShort, capability, deskApi, sayErr, toast, who: whoIco, glyph, peek: mascotPeek, showDoc: id => showDoc(id, true, false, overDesk()), showDesk, showHome, showHelp, peep, walk: walkThrough, peepTray,
       view: () => state.view, onDesk: overDesk, deskOn: () => state.deskId, friends: () => state.friends, lately: LATELY_SHOWN,
-      deskRedraw: () => desk?.arranged?.(), deskTray: () => desk?.openTray?.(), homeRedraw: () => { if (tdOn) tdMod.redraw(); },
+      deskRedraw: () => desk?.arranged?.(), deskTray: () => desk?.openTray?.(), homeRedraw: () => { renderNav(); if (tdOn) tdMod.redraw(); },
       openLately: () => openLately($(root.dataset.side === "0" ? "#rail-lately" : "#btn-lately")), unpop: () => closePop(false),
       hop: () => { const m = $(".brand-mark"); if (m && !quiet()) { m.classList.remove("hop"); void m.offsetWidth; m.classList.add("hop"); } } })))
     .catch(e => { cornerLoading = null; throw e; }));

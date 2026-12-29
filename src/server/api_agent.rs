@@ -753,7 +753,7 @@ pub(crate) async fn pane_desk(
                 .transpose()?,
             // A panel's thread is said with the panel, too.
             if wants("threads") || wants("panels") {
-                crate::thread::all_for_desk(c, desk_id)?
+                crate::thread::all_for_desk(c, desk_id, now)?
             } else {
                 Vec::new()
             },
@@ -784,7 +784,7 @@ pub(crate) async fn pane_desk(
     if wants("threads") {
         let said: Vec<serde_json::Value> = threads
             .iter()
-            .filter(|t| t.stage != "shipped" || t.shipped_at >= now - SHIPPED_SAID_S)
+            .filter(|t| thread_said(t, &q.query, now))
             .map(|t| {
                 let mut v = json!(t);
                 if let Some(o) = v.as_object_mut() {
@@ -801,6 +801,11 @@ pub(crate) async fn pane_desk(
             })
             .collect();
         out["threads"] = json!(said);
+        // 2.6: the resting ones are counted, and `query` finds one by name.
+        let resting = threads.iter().filter(|t| t.rest == "resting").count();
+        if resting > 0 {
+            out["resting"] = json!(resting);
+        }
     }
     if wants("panels") {
         let said: Vec<serde_json::Value> = desk
@@ -884,6 +889,21 @@ pub(crate) async fn pane_desk(
         out["folder"] = folder;
     }
     Json(out).into_response()
+}
+
+/// Whether `read_desk` lists a thread: one whose name has the words asked
+/// for; with none asked, one that is not resting, or was done lately.
+fn thread_said(t: &crate::thread::Thread, query: &str, now: i64) -> bool {
+    let query = query.trim().to_lowercase();
+    if !query.is_empty() {
+        let name = t.name.to_lowercase();
+        return query.split_whitespace().all(|w| name.contains(w));
+    }
+    if t.done {
+        t.done_at >= now - SHIPPED_SAID_S
+    } else {
+        t.rest != "resting"
+    }
 }
 
 /// A panel's program by its name alone: `claude`, `zsh`, `npm`. Never its
@@ -980,17 +1000,15 @@ pub(crate) async fn pane_brief(
         .filter(|p| p.removed_at == 0)
         .map(|p| p.name)
         .collect();
-    let (threads, waiting, untold, ship, routines, nots) = app
+    let (threads, waiting, routines, nots) = app
         .store
         .clocked(|c, now| {
             Ok((
-                crate::thread::for_desk(c, desk.id)?,
+                crate::thread::for_desk(c, desk.id, now)?,
                 // This desk's own, dialog turns kept: the brief says what
                 // waits here, not the first thirty across every desk; the
                 // stale ones only counted (`brief::brief_of`).
                 crate::thread::waiting_on(c, desk.id, true, now)?,
-                crate::told::untold(c, desk.id, now)?,
-                crate::week::ship_line(c, desk.id, now)?,
                 crate::routine::for_desk(c, desk.id)?,
                 // What the reader said Not this to, for a week (1.54).
                 crate::onyou::nots(c, desk.id, now)?,
@@ -1009,8 +1027,6 @@ pub(crate) async fn pane_brief(
         notes: &notes,
         threads: &threads,
         waiting: &waiting,
-        untold: &untold,
-        ship,
         routines: &routines,
         updated: app
             .whats_new
@@ -1033,31 +1049,24 @@ pub(crate) async fn pane_brief(
         last,
         now,
     );
-    // 1.73: the panel is handed its organization's brief too (screen 46),
-    // and its run starts here: what the reader answered is told once, and
-    // the words it reads are counted from now. 1.77: the organization is the
-    // one the desk is in (`org::of`), shared with its other desks, and
-    // Personal has none, so a desk nobody sorted gets no more than before.
+    // 2.6: and what its organization is about, when the reader wrote it. An
+    // empty About is said to nobody.
     let org = app
         .store
         .clocked(|c, now| {
             let o = crate::org::of(c, &app.paths.data_dir, desk.id, now)?;
-            if !crate::record::run::on(c, o.id)? {
-                return Ok(None);
-            }
-            crate::record::reindex(c, &o.root, o.id, now)?;
-            crate::record::run::start(c, o.id, &id)?;
-            let others = crate::org::desks(c, o.id)?.len().saturating_sub(1);
-            let text = crate::record::brief_on(c, &o.root, o.id, &o.name, &desk.name, now)?;
-            Ok(Some(format!(
-                "This desk, {}, is one of {} in the organization {}: its records are shared by them all, and what you propose is tagged with this desk.\n{text}",
-                desk.name,
-                others + 1,
-                o.name
-            )))
+            Ok((!o.personal).then_some(o))
         })
         .ok()
-        .flatten();
+        .flatten()
+        .and_then(|o| {
+            crate::org::about::brief(&o.root).map(|about| {
+                format!(
+                    "This desk is in the organization {}. About it, in the user's words:\n{about}",
+                    o.name
+                )
+            })
+        });
     let context = match org {
         Some(org) => format!("{context}\n\n{org}"),
         None => context,
@@ -1338,9 +1347,6 @@ pub(crate) struct SuggestBody {
     /// When it is due, in the user's words: `fri 10` (`crate::due::parse`).
     #[serde(default)]
     pub(crate) due: String,
-    /// Several dated lines as one set, a launch's (`crate::launch`).
-    #[serde(default)]
-    pub(crate) lines: Vec<crate::launch::Line>,
     /// A routine's cadence (`crate::routine`): the line is offered as one.
     #[serde(default)]
     pub(crate) every: Option<String>,
@@ -1455,25 +1461,6 @@ fn suggest_routine(
 
 /// An agent suggests a line for its own desk's list: `suggest_desk_note`. It
 /// shows as a ghost row with Keep and ✕, and is on the list only once kept.
-/// A set of dated lines (`crate::launch`): every one a suggestion, kept
-/// together by Keep all on the first.
-fn suggest_set(app: &App, desk: i64, desk_name: &str, pane: &str, b: &SuggestBody) -> Response {
-    let r = app
-        .store
-        .clocked(|c, now| crate::launch::suggest_lines(c, desk, &b.lines, &b.by, pane, now));
-    match r {
-        Ok(crate::launch::Lines::Set(ids, undated)) => {
-            notes_moved(app, desk);
-            (StatusCode::CREATED, Json(json!({ "notes": ids, "desk": desk_name, "undated": undated }))).into_response()
-        }
-        Ok(crate::launch::Lines::Empty) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "lines needs at least one line of text" }))).into_response(),
-        Ok(crate::launch::Lines::TooMany) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("a set is at most {} lines", crate::launch::LINES_MAX) }))).into_response(),
-        Ok(crate::launch::Lines::Full) => (StatusCode::CONFLICT, Json(json!({ "error": format!("this desk already has {} suggestions waiting for the user (or its list is full); wait until they keep or remove them", crate::desk::SUGGESTIONS_PER_DESK) }))).into_response(),
-        Ok(crate::launch::Lines::NoSuchDesk) => StatusCode::NOT_FOUND.into_response(),
-        Err(e) => err(e),
-    }
-}
-
 pub(crate) async fn pane_suggest_note(
     State(app): S,
     headers: HeaderMap,
@@ -1484,9 +1471,6 @@ pub(crate) async fn pane_suggest_note(
         Ok(p) => p,
         Err(no) => return *no,
     };
-    if !b.lines.is_empty() {
-        return suggest_set(&app, placed.desk_id, &placed.desk_name, &id, &b);
-    }
     let some = |v: &Option<String>| v.as_deref().is_some_and(|e| !e.trim().is_empty());
     if some(&b.every) || b.times.as_ref().is_some_and(|t| !t.is_empty()) {
         return suggest_routine(&app, &placed, &id, &b);

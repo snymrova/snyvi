@@ -26,9 +26,6 @@ type Q = Query<std::collections::HashMap<String, String>>;
 
 /// The longest diff a sheet shows, in lines.
 const DIFF_LINES: usize = 400;
-/// What a change to an organization's routine is told (2.5): its row here
-/// mirrors a record, and the record's page is where it is changed.
-const ORGS: &str = "this is the organization's routine: its switch, its when and its steps are on its page under the organization's Routines";
 /// How many ended routines History lists.
 const ENDED_SHOWN: i64 = 20;
 
@@ -109,15 +106,28 @@ pub(crate) async fn desk_routines(
     let Ok(Some(desk)) = app.store.desk(id) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match app.store.clocked(|c, _| {
-        Ok((
-            routine::for_desk(c, id)?,
-            routine::ended_of(c, id, ENDED_SHOWN)?,
-        ))
+    match app.store.clocked(|c, now| {
+        let rs = routine::for_desk(c, id)?;
+        let changes = rs
+            .iter()
+            .map(|r| routine::said::last(c, r.id, now))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        Ok((rs, changes, routine::ended_of(c, id, ENDED_SHOWN)?))
     }) {
-        Ok((rs, ended)) => {
+        Ok((rs, changes, ended)) => {
             let root = std::path::PathBuf::from(&desk.root);
-            let rows: Vec<_> = rs.iter().map(|r| row_json(r, &root)).collect();
+            // 2.6: what changed in it this week is on its own row.
+            let rows: Vec<_> = rs
+                .iter()
+                .zip(changes)
+                .map(|(r, change)| {
+                    let mut v = row_json(r, &root);
+                    if let Some(change) = change {
+                        v["change"] = json!(change);
+                    }
+                    v
+                })
+                .collect();
             // One that ended is not read from disk: its file is not run.
             let ended: Vec<_> = ended
                 .iter()
@@ -784,9 +794,6 @@ pub(crate) async fn save_routine(
     let Some((r, _)) = on_desk(&app, id, row) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if r.org_id != 0 {
-        return refused(StatusCode::CONFLICT, ORGS);
-    }
     let when = match times_ok(&b) {
         Ok(w) => w,
         Err(why) => return refused(StatusCode::BAD_REQUEST, why),
@@ -917,9 +924,6 @@ pub(crate) async fn routine_act(
         return StatusCode::NOT_FOUND.into_response();
     };
     let root = std::path::PathBuf::from(&desk.root);
-    if r.org_id != 0 && !matches!(act.as_str(), "run" | "stop") {
-        return refused(StatusCode::CONFLICT, ORGS);
-    }
     let done = match act.as_str() {
         "run" | "try" => {
             let words = serde_json::from_slice::<ActBody>(&body)
@@ -976,6 +980,31 @@ pub(crate) async fn routine_act(
                 super::api_thread::threads_moved(&app, id);
             }
             done
+        }
+        // 2.6: what changed in it is put back, or read and off its row.
+        "undo" | "ok" => {
+            let said = app
+                .store
+                .clocked(|c, now| routine::said::last(c, r.id, now));
+            let Ok(Some(change)) = said else {
+                return refused(StatusCode::CONFLICT, "nothing changed in it lately");
+            };
+            let back = act == "undo";
+            if back && !change.undo {
+                return refused(StatusCode::CONFLICT, "this change cannot be put back");
+            }
+            if back {
+                let how = serde_json::from_str(&change.how).unwrap_or_default();
+                match super::routine_offer::undo_change(&app, &how) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return refused(StatusCode::CONFLICT, "it is not there to put back")
+                    }
+                    Err(e) => return err(e),
+                }
+            }
+            app.store
+                .clocked(|c, now| routine::said::passed(c, r.id, back.then_some(change.id), now))
         }
         // Removed, its panel goes too, stopped first if a run is in it: kept
         // in the back, it held one of the four slots every routine needs.

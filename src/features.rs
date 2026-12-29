@@ -2,7 +2,7 @@
 //! compiled in and read once, and the pictures its entries name.
 //!
 //! One list feeds every place a new thing is told: the What's new page an
-//! update files (`crate::whats_new`), the dot on a new control and Show me →
+//! update files (`crate::whats_new`), its Show me →
 //! (ui/guide.js, through `/api/guide`), the line a panel's Claude hears
 //! (`crate::brief`), and the release's notes (scripts/notes.mjs reads the
 //! same file). A feature told in four places by four hands drifts; told once

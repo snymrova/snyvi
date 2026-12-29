@@ -1,7 +1,7 @@
 /* Find in the document: the bar `/` opens, the marks it lays over the text,
  * and the walk between them.
  *
- * A chunk, like the desk view, the diagram driver, the game and the panels.
+ * A chunk, like the desk view, the diagram driver and the panels.
  * Searching inside a document is a thing a reader asks for, not a thing the
  * page does on the way to showing one, and until the key is pressed there is
  * no bar, no marks and nothing to clear -- which is why the page can call

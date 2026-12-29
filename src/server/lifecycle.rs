@@ -217,15 +217,6 @@ fn ring_due(app: &Arc<App>) {
     }
     // A routine whose hour has come starts in its panel in the back (1.50).
     super::routine_run::ring(app);
-    // And a thread shipped by a merge asks who should know, once (`crate::told`).
-    match app.store.clocked(|c, now| crate::told::ask(c, now)) {
-        Ok(desks) => {
-            for d in desks {
-                super::api_thread::threads_moved(app, d);
-            }
-        }
-        Err(e) => eprintln!("snyvi: who should know of a shipped thread: {e:#}"),
-    }
     // A promise whose line was ticked here goes across as kept (`crate::promise`).
     match app.store.clocked(|c, now| crate::promise::keep(c, now)) {
         Ok(peers) if !peers.is_empty() => {
@@ -400,7 +391,7 @@ pub(crate) fn update_json(app: &App) -> serde_json::Value {
     j["restart"] = pending_json(app);
     j["restarting"] = json!(app.restarting.load(Ordering::Relaxed));
     // The last update's page, for two weeks (#191): the toast opens it and
-    // says how many things are new, and the page starts its dots from it.
+    // says how many things are new.
     let said = app.whats_new.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(w) = said
         .as_ref()

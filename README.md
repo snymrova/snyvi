@@ -120,11 +120,12 @@ and kept with every earlier version. `c` shows what changed.
 
 Each desk keeps its own notes, so what's left to do stays with the project.
 The agents at that desk read them, say how far they've got, and tick one off
-with the commit it went into. Home shows every desk's list and where each was
-left.
+with the commit it went into. Today opens with what waits on you, then each
+desk and where it was left.
 
-A line can come back on its own, too. Under Routines, type `/` to pick one
-of the project's commands or skills, or write your own words, and say when:
+A line can come back on its own, too. Choose New routine in a desk's ⋯ menu,
+type `/` to pick one of the project's commands or skills, or write your own
+words, and say when:
 `/newsroom · every day 07:30`. Try it once while you watch, then Start it,
 and at that hour snyvi runs it in a panel in the back. What you said waits
 for you (a publish, a deploy) comes back as a card to answer, and your
@@ -164,8 +165,6 @@ Arrange both sidebars on `/sidebars`: drag, switch off, reset. A desk's
 gallery holds what an image or video model made for you, as it lands, in
 its rail: click one to see it big, and pick one to tell the agent
 ([The sidebars, and a desk's gallery](docs/GUIDE.md#the-sidebars-and-a-desks-gallery)).
-A figure you want kept in view is a number on your organization's
-dashboard.
 
 ```
 snyvi gallery add out/hero.png --caption "warm" --model flux --cost 0.04 --desk 3
@@ -178,14 +177,14 @@ flowchart LR
   A["An agent in a panel<br/>Claude Code, Codex, a shell"] -- "send_document, notes, leave_off<br/>over MCP" --> D["snyvi<br/>one binary on 127.0.0.1"]
   A -. "hooks: working, done, needs you" .-> D
   D --> K["The desk<br/>panels, its documents, its notes"]
-  D --> L["The library<br/>every version, searchable"]
-  D --> H["Home<br/>where each project was left"]
+  D --> L["Documents<br/>every version, searchable"]
+  D --> H["Today<br/>what needs you, and where you left off"]
 ```
 
 snyvi runs the panels itself, so an agent in one is a real terminal session
 on your machine. What the agent writes arrives over MCP, is filed by the
 folder it came from, and lands on the desk of the panel that sent it. A
-document sent from anywhere else lands in the inbox, under its project.
+document sent from anywhere else lands in Documents, under its project.
 
 ## Private, and fast
 

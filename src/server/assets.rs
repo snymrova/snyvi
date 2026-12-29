@@ -39,11 +39,6 @@ pub(crate) const BOARD_FRAME_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/
 /// only inside the native window, since a tab has no window to frame.
 pub(crate) const FRAME_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/frame.js"));
 
-/// The game behind the rocket at the foot of the sidebar, fetched when the
-/// rocket is pressed and never before: a reader who never presses it pays
-/// nothing for it.
-pub(crate) const GAME_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/game.js"));
-
 /// The about panel and the reset dialog, fetched when one of them is opened:
 /// neither is on the way to reading a document, and both ask the daemon
 /// something the moment they open, so the module rides with that request.
@@ -107,26 +102,9 @@ pub(crate) const DIFF_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/diff.js
 pub(crate) const SIDEBARS_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/sidebars.js"));
 pub(crate) const GALLERY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/gallery.js"));
 
-/// 1.72: an organization's shell and what it knows (Today, About, People,
-/// Knowledge), fetched when the palette's `> Organization` is picked; and
-/// its setup, fetched by that chunk when Setup is opened.
+/// An organization's two sheets, Keys and About, fetched when either is
+/// picked in its menu.
 pub(crate) const ORG_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org.js"));
-pub(crate) const ORG_SETUP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-setup.js"));
-/// 1.73: the agent's loop in an organization (Access, the Log, a proposal
-/// and a gap opened, Pause, the box, "You · Agent"), fetched with `org.js`.
-pub(crate) const ORG_LOOP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-loop.js"));
-/// 1.74: Do (Work, a task, Notes, Documents, Agents and the peek), fetched
-/// with `org.js`.
-pub(crate) const ORG_DO_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-do.js"));
-/// 1.75: Conversations, a reply in every state of being sent, Integrations,
-/// "on its own" and Replay, fetched with `org.js`.
-pub(crate) const ORG_TALK_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-talk.js"));
-pub(crate) const ORG_RUN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-run.js"));
-/// 1.78: Numbers, a dashboard drawn, the tiles on Today, fetched with `org.js`.
-pub(crate) const ORG_NUM_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-num.js"));
-/// 2.4: the business's own kinds as a table and a board, a kind's settings,
-/// and a sheet brought in, fetched with `org.js`.
-pub(crate) const ORG_KIND_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/org-kind.js"));
 
 /// A song's own controls (audit 3c6958c2a8), fetched on the first press of
 /// one: a document with no song in it never pays for them.
@@ -138,7 +116,7 @@ pub(crate) const PLAN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/plan.js
 /// A friend's page (`/friend/{id}`, 1.49), fetched when it opens.
 pub(crate) const FRIEND_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/friend.js"));
 
-/// What's new and the first three steps (#191): Show me →, the dots on new
+/// What's new and the first three steps (#191): Show me → on the
 /// controls, and a first desk's rings. Fetched when one of them is wanted.
 pub(crate) const GUIDE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/guide.js"));
 
@@ -176,11 +154,9 @@ pub(crate) const MERMAID_JS_GZ: &[u8] = include_bytes!("../../ui/mermaid.min.js.
 /// needs inline styles for the SVG it produces, and images may be data URIs.
 /// `blob:` is for a note's pictures: they come behind the desk's capability,
 /// which an `<img>` cannot send, so the page fetches them and shows its own
-/// object URL. Only the page itself can mint one. `media-src` adds one host,
-/// snyvi.com, for the Welcome tour's clips (ui/about.js `TOUR_CLIPS`): a
-/// `<video>` may play from there and nowhere else, and nothing may be sent
-/// there, `connect-src` staying the daemon's own.
-pub(crate) const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https://snyvi.com; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+/// object URL. Only the page itself can mint one. No outside host is named
+/// since 2.6, when the tour and its clips on snyvi.com went.
+pub(crate) const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 pub(crate) const FONTS: &[(&str, &[u8])] = &[
     ("inter.woff2", include_bytes!("../../ui/fonts/inter.woff2")),
@@ -226,26 +202,6 @@ pub(crate) const FONTS: &[(&str, &[u8])] = &[
         include_bytes!("../../ui/fonts/symbols-nerd.woff2"),
     ),
 ];
-
-/// The Welcome tour's pictures (ui/about.js `TOUR`), one per step in each
-/// side, light and dark. Real screens, cropped to the one thing the step
-/// says, and for two steps the frame after the press. Each step plays a clip
-/// from snyvi.com; these are what it is wherever the clip can't play, so
-/// they are compiled in: a first run offline, or a window that can't play
-/// H.264, still has the whole tour. About 500 KB, the reason the binary's
-/// budget went to 19 MB (src/bench.rs).
-macro_rules! tour {
-    ($($n:literal),* $(,)?) => {
-        &[$(
-            (concat!("tour-", $n, "-light.webp"), include_bytes!(concat!("../../ui/tour/tour-", $n, "-light.webp"))),
-            (concat!("tour-", $n, "-dark.webp"), include_bytes!(concat!("../../ui/tour/tour-", $n, "-dark.webp"))),
-        )*]
-    };
-}
-pub(crate) const TOUR: &[(&str, &[u8])] = tour!(
-    "promise", "desk", "connect", "ready", "plan", "waiting", "turn", "notes", "home", "focus",
-    "friend", "agents", "search",
-);
 
 /// Where the UI is read from.
 ///
@@ -413,20 +369,18 @@ pub(crate) fn shell(
         o.insert("waiting".into(), json!(waiting(app)));
         // Who is here, for the count beside the brand mark on the first paint.
         o.insert("online".into(), app.online());
-        // Whether the corner has anything to say: Lately's dot and how much
-        // waits on the reader across desks, fresh, so the first paint knows
-        // whether to fetch it (`ui/corner.js`). A count only: the rows are
+        // Whether the corner has anything to say: Lately's dot, and how many
+        // rows Today's list holds, so the first paint says the number the
+        // list will (`ui/corner.js`). A count only: the rows are
         // behind the desk gate (`lately`), and a tab, which has no desks,
         // does not show it.
+        let prompts = app.panes.prompting();
         let (unseen, on_you) = app
             .store
             .clocked(|c, now| {
                 Ok((
                     crate::lately::unseen(c, now)?,
-                    crate::thread::waiting(c, now)?
-                        .iter()
-                        .filter(|t| !t.stale && t.via != "dialog")
-                        .count(),
+                    crate::onyou::gather_with(c, now, &prompts)?.rows.len(),
                 ))
             })
             .unwrap_or_default();
@@ -968,39 +922,20 @@ pub(crate) fn friend_count(app: &App) -> usize {
         .unwrap_or(0)
 }
 
-/// `/`: Home, the page the mark opens -- what needs the reader, the desks,
-/// what is waiting, the update. An empty library is still Welcome, which the
-/// Inbox's view draws, so it keeps that view.
+/// `/`: Today, the page the window opens on. With no desk yet it asks what
+/// the reader is working on.
 pub(crate) async fn shell_home(State(app): S) -> Response {
     let tree = app.store.projects().unwrap_or_default();
-    let empty = app.store.inbox(1).map(|i| i.is_empty()).unwrap_or(true);
-    if empty {
-        return shell_inbox(State(app)).await;
-    }
     let boot = json!({ "view": "home", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
-    shell(&app, boot, "", "snyvi")
+    shell(&app, boot, "", "Today · snyvi")
 }
 
-/// The Inbox, at `/inbox` since `/` became Home: every document, newest
-/// first, with what is waiting at the top.
+/// Documents, at `/inbox`, and at `/library`, which was a row of its own
+/// until 2.6: every document, one list (`ui/library.js`).
 pub(crate) async fn shell_inbox(State(app): S) -> Response {
     let tree = app.store.projects().unwrap_or_default();
-    let inbox = app.store.inbox(50).unwrap_or_default();
-    // A single project is shown expanded, so its rows are wanted on this page
-    // and are worth the bytes rather than a second round trip. Any more than
-    // one and the reader's own choice of what is open decides, which is in
-    // their browser and not here.
-    let sub = match tree.as_slice() {
-        [only] => subtree(&app, only.id, None),
-        _ => serde_json::Value::Object(Default::default()),
-    };
-    let mut boot = json!({ "view": "inbox", "tree": tree, "sub": sub, "inbox": inbox, "browse": app.browse.list(), "version": VERSION });
-    // An empty library opens on the connect page, and the page is on screen
-    // with the sidebar rather than a round trip after it.
-    if inbox.is_empty() {
-        boot["agents"] = agents_json(&app);
-    }
-    shell(&app, boot, "", "snyvi")
+    let boot = json!({ "view": "inbox", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
+    shell(&app, boot, "", "Documents · snyvi")
 }
 
 /// The connect page, asked for: from `?`, or by its address.
@@ -1010,12 +945,12 @@ pub(crate) async fn shell_connect(State(app): S) -> Response {
     shell(&app, boot, "", "Agents · snyvi")
 }
 
-/// The first ten minutes: a page the client draws (`ui/about.js`), asked for
-/// from `?`, the connect page, ⌘K `>`, or an aside's link.
-pub(crate) async fn shell_start(State(app): S) -> Response {
+/// Help: how snyvi works, on one page the client draws (`ui/about.js`).
+/// `/start` and `/welcome` were pages of their own until 2.6 and lead here.
+pub(crate) async fn shell_help(State(app): S) -> Response {
     let tree = app.store.projects().unwrap_or_default();
-    let boot = json!({ "view": "start", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
-    shell(&app, boot, "", "How snyvi works · snyvi")
+    let boot = json!({ "view": "help", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
+    shell(&app, boot, "", "Help · snyvi")
 }
 
 /// Arranging the sidebars, drawn by `ui/sidebars.js` from the boot's layout.
@@ -1023,21 +958,6 @@ pub(crate) async fn shell_sidebars(State(app): S) -> Response {
     let tree = app.store.projects().unwrap_or_default();
     let boot = json!({ "view": "sidebars", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
     shell(&app, boot, "", "Sidebars · snyvi")
-}
-
-/// The Library: every document, one list (`ui/library.js`).
-pub(crate) async fn shell_library(State(app): S) -> Response {
-    let tree = app.store.projects().unwrap_or_default();
-    let boot = json!({ "view": "library", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
-    shell(&app, boot, "", "Library · snyvi")
-}
-
-/// Welcome: what snyvi is, and one question -- which project first. The page
-/// an empty window opens on, drawn by `ui/about.js`; reopened from Help.
-pub(crate) async fn shell_welcome(State(app): S) -> Response {
-    let tree = app.store.projects().unwrap_or_default();
-    let boot = json!({ "view": "welcome", "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
-    shell(&app, boot, "", "Welcome · snyvi")
 }
 
 pub(crate) async fn shell_doc(State(app): S, Path(id): Path<String>) -> Response {
@@ -1074,15 +994,6 @@ pub(crate) async fn shell_desk(State(app): S, Path(id): Path<i64>) -> Response {
     let tree = app.store.projects().unwrap_or_default();
     let boot = json!({ "view": "desk", "desk": id, "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
     shell(&app, boot, "", "Desk · snyvi")
-}
-
-/// A section of an organization (1.77), at `/org/{id}?v=<section>`. Like a
-/// desk's shell it says nothing of the organization: the page asks with the
-/// capability, or cannot.
-pub(crate) async fn shell_org(State(app): S, Path(id): Path<i64>) -> Response {
-    let tree = app.store.projects().unwrap_or_default();
-    let boot = json!({ "view": "org", "org": id, "tree": tree, "sub": {}, "browse": app.browse.list(), "version": VERSION });
-    shell(&app, boot, "", "Organization · snyvi")
 }
 
 /// Every desk, which is where the sidebar's `Desks` row goes.
@@ -1126,7 +1037,6 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("desk.js", DESK_JS, JS),
     ("board.js", BOARD_JS, JS),
     ("frame.js", FRAME_JS, JS),
-    ("game.js", GAME_JS, JS),
     ("about.js", ABOUT_JS, JS),
     ("find.js", FIND_JS, JS),
     ("keys.js", KEYS_JS, JS),
@@ -1147,13 +1057,6 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("sidebars.js", SIDEBARS_JS, JS),
     ("gallery.js", GALLERY_JS, JS),
     ("org.js", ORG_JS, JS),
-    ("org-setup.js", ORG_SETUP_JS, JS),
-    ("org-loop.js", ORG_LOOP_JS, JS),
-    ("org-do.js", ORG_DO_JS, JS),
-    ("org-talk.js", ORG_TALK_JS, JS),
-    ("org-run.js", ORG_RUN_JS, JS),
-    ("org-num.js", ORG_NUM_JS, JS),
-    ("org-kind.js", ORG_KIND_JS, JS),
     ("player.js", PLAYER_JS, JS),
     ("plan.js", PLAN_JS, JS),
     ("friend.js", FRIEND_JS, JS),
@@ -1288,14 +1191,6 @@ pub(crate) async fn doc_file(
 pub(crate) async fn asset_font(Path(name): Path<String>) -> Response {
     match FONTS.iter().find(|(n, _)| *n == name) {
         Some((_, bytes)) => immutable("font/woff2", *bytes),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-/// `/assets/tour/{name}`: one of `TOUR`, or nothing.
-pub(crate) async fn asset_tour(Path(name): Path<String>) -> Response {
-    match TOUR.iter().find(|(n, _)| *n == name) {
-        Some((_, bytes)) => immutable("image/webp", *bytes),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }

@@ -49,7 +49,7 @@ pub(crate) async fn home(
                 crate::thread::retire(c, now)?;
                 Ok((
                     crate::thread::waiting(c, now)?,
-                    crate::thread::across_desks(c, now - THREADS_SHIPPED_SHOWN)?,
+                    crate::thread::across_desks(c, now - THREADS_SHIPPED_SHOWN, now)?,
                     crate::due::due_by(c, crate::due::end_of_day(now))?,
                     crate::waiting::rows(c, now)?,
                     crate::onyou::gather_with(c, now, &prompts)?,
@@ -74,8 +74,6 @@ pub(crate) async fn home(
         "due": due,
         "wait": wait,
         "onyou": onyou,
-        // Your week, Sunday 20:00 to Tuesday 06:00 (1.48, `crate::week`).
-        "week": if gated { super::api_week::week_json(&app) } else { serde_json::Value::Null },
         "queue": app.store.queue(5).unwrap_or_default(),
         // Arrived: the newest unread, so Home is still one read.
         "arrived": app.store.queue(ARRIVED).unwrap_or_default(),
@@ -928,7 +926,7 @@ pub(crate) async fn check_desk_note(
         let ok = crate::desk::check_note(c, id, note, b.works, &b.say, now)?;
         // A second reopen in a week suggests a rule (1.48, `crate::week`).
         if ok && !b.works {
-            crate::week::reopen_rule(c, id, now)?;
+            crate::reopen::reopen_rule(c, id, now)?;
         }
         Ok(ok)
     }) {
@@ -1019,20 +1017,6 @@ pub(crate) async fn keep_desk_note(
 ) -> Response {
     if let Some(no) = refuse_desk(&app, &headers, &q) {
         return no;
-    }
-    // Keep all: the set the suggestion came in (`crate::launch`).
-    if q.get("all").is_some_and(|v| v == "1") {
-        return match app
-            .store
-            .clocked(|c, _| crate::launch::keep_set(c, id, note))
-        {
-            Ok(0) => StatusCode::NOT_FOUND.into_response(),
-            Ok(n) => {
-                notes_moved(&app, id);
-                Json(json!({ "ok": true, "kept": n })).into_response()
-            }
-            Err(e) => err(e),
-        };
     }
     match app.store.keep_desk_note(id, note) {
         Ok(true) => {
@@ -1558,22 +1542,12 @@ pub(crate) fn steps_on(app: &App) -> bool {
     !off_flag(app, "first-steps").exists()
 }
 
-/// What ui/guide.js needs (#191): the features it can point at (Show me →
-/// and the dots), the last update's page while it is fresh, and the three
-/// steps' flag. Nothing in it is the reader's, so any page on this host
+/// What ui/guide.js needs (#191): the features it can point at (Show
+/// me →), and the three steps' flag. Nothing in it is the reader's, so any page on this host
 /// reads it; only the window's page ends the steps.
 pub(crate) async fn guide(State(app): S) -> Response {
-    let now = crate::store::now();
-    let page = app
-        .whats_new
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .and_then(|s| crate::whats_new::fresh_json(s, now));
     Json(json!({
         "features": crate::features::shown_json(),
-        "whats_new": page,
-        "dots_secs": crate::whats_new::DOTS_SECS,
         "steps": steps_on(&app),
     }))
     .into_response()

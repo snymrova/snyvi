@@ -571,7 +571,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (28, crate::due::TURN_COLUMN_1_47),
     (28, crate::waiting::COLUMNS_1_47), // 1.47: what waits on the reader, Approve (`crate::waiting`)
     (29, crate::told::COLUMNS_1_48), // 1.48: a shipped thread told, where (`crate::told`)
-    (29, crate::week::COLUMNS_1_48), // 1.48: Home's week, a desk's reopen rule (`crate::week`)
+    (29, crate::reopen::COLUMNS_1_48), // 1.48: Home's week until 2.6, a desk's reopen rule (`crate::reopen`)
     (30, peer::COLUMNS_1_49), // 1.49: held for an away friend, a promise's fields, own replies
     (31, desk::BACK_COLUMN_1_49), // 1.49: a closed pane's side
     (32, crate::routine::DRAFT_COLUMNS_1_53), // 1.53: a routine's draft and its file
@@ -592,21 +592,21 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (38, crate::routine::TRIGGER_COLUMNS_1_63), // 1.63: a routine's times, gate, watch, events
     (39, crate::thread::ASKED_COLUMN_1_64), // 1.64: a question asked again folds into its card
     // 1.66: a routine's two hashes, its ask and try, copies folded into one
-    // (`crate::routine`), after News (`crate::news`), which says each fold
-    (40, crate::news::SCHEMA_1_66),
+    // (`crate::routine`), after the table that says each fold (`routine::said`)
+    (40, crate::routine::said::SCHEMA_1_66),
     (40, crate::routine::YOU_COLUMNS_1_66),
     (41, COLUMNS_1_67), // 1.67: a desk's goal, its queue, a note's claim (the queue gone in 1.79)
     (42, peer::COLUMNS_1_67), // 1.67: a line's folder, a document asked to be reviewed
-    (43, crate::record::SCHEMA_1_71), // 1.71: an organization's records, their access table and log
-    (44, crate::record::SCHEMA_1_72), // 1.72: a record's facts and guesses, a proposal's facts
-    (45, crate::record::SCHEMA_1_73), // 1.73: pause, gaps, a run's words, undo, a proposal changed
-    (46, crate::record::SCHEMA_1_75), // 1.75: how far a reply may go through each service
-    (47, crate::record::SCHEMA_1_76), // 1.76: routines' runs, skills used, learned rules
+    (43, crate::org::past::SCHEMA_1_71), // 1.71: an organization's records, their access table and log
+    (44, crate::org::past::SCHEMA_1_72), // 1.72: a record's facts and guesses, a proposal's facts
+    (45, crate::org::past::SCHEMA_1_73), // 1.73: pause, gaps, a run's words, undo, a proposal changed
+    (46, crate::org::past::SCHEMA_1_75), // 1.75: how far a reply may go through each service
+    (47, crate::org::past::SCHEMA_1_76), // 1.76: routines' runs, skills used, learned rules
     (48, crate::org::SCHEMA_1_77), // 1.77: organizations above desks, the org tables keyed by them
-    (49, crate::record::fields::SCHEMA_1_78), // 1.78: where a field's value came from; a proposal or a gap that is one field's
-    (50, crate::record::number::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
+    (49, crate::org::past::SCHEMA_1_78), // 1.78: where a field's value came from; a proposal or a gap that is one field's
+    (50, crate::org::past::SCHEMA_1_78_NUMBERS), // 1.78: figures' values, watches crossed, scripts allowed
     (51, crate::vault::SCHEMA_1_80), // 1.80: one key vault, granted to organizations
-    (52, crate::record::batch::SCHEMA_2_4), // 2.4: many records under one yes, a row each
+    (52, crate::org::past::SCHEMA_2_4), // 2.4: many records under one yes, a row each
     // 2.5: a routine is a file with a time -- once and windows of hours, four
     // outcomes, an end, an allowed copy, an organization's routines as rows
     (53, crate::routine::times::ONCE_COLUMN_2_5),
@@ -2232,7 +2232,6 @@ impl Store {
         // the daemon checks their number as it checks the documents'.
         desk::clear(&conn)?;
         peer::clear(&conn)?;
-        crate::record::clear(&conn)?;
         crate::org::clear(&conn)?;
         conn.execute_batch("VACUUM;")?;
         drop(conn);

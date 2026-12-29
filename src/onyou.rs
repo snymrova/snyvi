@@ -37,7 +37,9 @@
 //!   Allow, one that cannot run. The only count, and it counts agents.
 //! - **To do**: what only the reader can do -- a hand-over, a dated line, a
 //!   line to keep. No count, and it never ages out.
-//! - **News**: what happened (`crate::news`, and a merge's tick). No count.
+//!
+//! News, the third, went in 2.6 (plan e7ba646c34), and the shelves are no
+//! longer tabs: Today shows one list by desk, in the order they give it.
 //!
 //! The tray's cap and its order of cards first are gone with it, and so is
 //! the tray opening itself on arrival: the count is the one signal.
@@ -70,8 +72,6 @@ ALTER TABLE home_state ADD COLUMN arrive_off INTEGER NOT NULL DEFAULT 0;";
 
 /// How long a Not this on a card is said in the brief.
 pub const NOT_SAID_S: i64 = 7 * 86_400;
-/// A thread two weeks still is the older pile: one grey line, never rows.
-pub const OLDER_S: i64 = 14 * 86_400;
 
 /// One row of the list. `kind` is `card` (a turn, which rides inside so
 /// the corner's `turnRow` keeps drawing it), `due` (a dated line), `routine`
@@ -81,7 +81,7 @@ pub const OLDER_S: i64 = 14 * 86_400;
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Row {
     pub kind: &'static str,
-    /// 1.66: `waiting`, `todo` or `news`.
+    /// 1.66: `waiting` or `todo`.
     pub shelf: &'static str,
     pub rank: u8,
     pub desk: i64,
@@ -157,24 +157,18 @@ pub struct OnYou {
     pub sentence: String,
     /// The sentence after its count, for a head that says the count (C2).
     pub clauses: String,
-    /// Waiting first, newest first; then To do, in rank and time; then the
-    /// News rows (a merge's tick); then Waiting's quiet questions.
+    /// Waiting first, newest first; then To do, in rank and time; then
+    /// Waiting's quiet questions.
     pub rows: Vec<Row>,
     /// 1.66: the agents stuck on the reader, quiet ones aside: the pill's
     /// number, and the only count. A card of four questions is one agent.
     pub left: usize,
     /// How many of the rows are quiet (C3), at the end of `rows`.
     pub quiet: usize,
-    /// 1.66: rows on To do, and News lines not seen: said, never a badge.
+    /// 1.66: rows on To do.
     pub todo: usize,
-    pub news_unseen: i64,
-    /// 1.66: News, newest first (`crate::news`).
-    pub news: Vec<crate::news::Item>,
     /// Routines that ran today and wrote nothing for the reader.
     pub ran_quiet: usize,
-    /// Threads two weeks still, and their desks: the pile, one grey line.
-    pub older: usize,
-    pub older_desks: usize,
 }
 
 /// Everything that is the reader's now, ranked, with its counts. The
@@ -215,12 +209,6 @@ pub fn gather_with(conn: &Connection, now: i64, prompts: &[(String, i64)]) -> Re
         params![day, now],
         |r| r.get(0),
     )?;
-    let (older, older_desks): (i64, i64) = conn.query_row(
-        "SELECT COUNT(*), COUNT(DISTINCT t.desk_id) FROM threads t JOIN desks d ON d.id = t.desk_id
-         WHERE t.removed_at = 0 AND t.shipped_at = 0 AND t.moved_at < ?1 AND d.closed_at = 0",
-        params![now - OLDER_S],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
     let mut oy = OnYou {
         sentence: String::new(),
         clauses: String::new(),
@@ -228,11 +216,7 @@ pub fn gather_with(conn: &Connection, now: i64, prompts: &[(String, i64)]) -> Re
         left,
         quiet,
         todo,
-        news_unseen: crate::news::unseen(conn, None, now)?,
-        news: crate::news::list(conn, None, now)?,
         ran_quiet: ran_quiet as usize,
-        older: older as usize,
-        older_desks: older_desks as usize,
     };
     oy.sentence = sentence(&oy, now);
     oy.clauses = clauses(&oy, now);
@@ -259,29 +243,25 @@ pub fn agents(rows: &[Row]) -> usize {
 }
 
 /// The shelves in order (1.66): Waiting, newest first; To do in rank and
-/// time; News's rows, newest first; and Waiting's quiet questions last.
+/// time; and Waiting's quiet questions last.
 fn ordered(rows: Vec<Row>) -> Vec<Row> {
     let (mut quiet, rest): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|r| r.quiet);
     let shelf = |s: &str| -> Vec<Row> { rest.iter().filter(|r| r.shelf == s).cloned().collect() };
     let mut waiting = shelf("waiting");
     let mut todo = shelf("todo");
-    let mut news = shelf("news");
     waiting.sort_by_key(|r| (std::cmp::Reverse(r.at), r.desk));
     todo.sort_by_key(|r| (r.rank, r.at, r.desk));
-    news.sort_by_key(|r| (std::cmp::Reverse(r.at), r.desk));
     quiet.sort_by_key(|r| (std::cmp::Reverse(r.at), r.desk));
     waiting.extend(todo);
-    waiting.extend(news);
     waiting.extend(quiet);
     waiting
 }
 
-/// The shelf a card is on (1.66): a question is an agent stuck, a merge's
-/// tick is News, and every other card is a chore only the reader can do.
+/// The shelf a card is on (1.66): a question is an agent stuck, and every
+/// other card is a chore only the reader can do.
 pub fn shelf_of(kind: &str) -> &'static str {
     match kind {
         "decide" => "waiting",
-        "tell" => "news",
         _ => "todo",
     }
 }

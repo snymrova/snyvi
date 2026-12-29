@@ -8,53 +8,26 @@
 //! a `what`, a section or a flag, and each answers through the handler it
 //! had: nothing a tool does changed, only how it is reached.
 //!
-//! The old names still answer for one release (`TOOLS`): a session that
-//! started before the update has them in its list. They are not listed. So
-//! do the names of a feature that went (1.79), in words that say what to do
-//! instead.
+//! The names it took in answered on their own until 2.6, for a session that
+//! had started before an update. A name that is not a tool now is answered
+//! in words (`super::Session::answer`).
 
 use super::{arg, said, Session};
 use serde_json::{json, Map, Value};
 
-/// The names no longer listed: each answers through the merged tool's way,
-/// or, for a feature that went, says what to use instead.
-pub(super) const AWAY: [&str; 21] = [
-    "read_desk_notes",
-    "read_focus",
-    "read_widgets",
-    "tick_desk_note",
-    "suggest_desk_note",
-    "suggest_launch",
-    "suggest_panel",
-    "suggest_desk",
-    "offer_document",
-    "offer_line",
-    "offer_post",
-    "offer_routine",
-    "clear_card",
-    "pin_link",
-    "frame_look",
-    "board_export",
-    // 1.79: asides are documents (`aside_gone`).
-    "send_aside",
-    "send_note",
-    // 1.79: the desk's page went (`page_gone`); `offer_post` is above.
-    "page_draft",
-    // 1.79: widgets went (`widget_gone`); `read_widgets` is above.
-    "set_widget",
-    "propose_widget",
-];
+/// The parts of a merged tool that have a spec of their own, for their
+/// fields' words, and are not listed as tools.
+pub(super) const PARTS: [&str; 3] = ["frame_look", "board_export", "read_focus"];
 
 /// The sections `read_desk` reads besides the desk's own (1.67): the notes
-/// and where the user is. Read only when named. `widgets` was one until
-/// 1.79; a session from before that names it has it left out.
+/// and where the user is. Read only when named.
 const MORE: [&str; 2] = ["notes", "focus"];
 
 const READ: &str = "Read this snyvi desk before asking the user where things stand. By `sections`: notes (the \
-user's desk notes, with ids and stages), threads, panels, folder (checkouts against main), decisions (open, \
-answered, dropped; `query` finds one by its words), desks (the others, by name), focus (what the user has \
-open: a board's selection, a file and lines). Left out: threads, panels, folder, decisions and desks. \
-Read notes when the user refers to their list; focus before acting on \"this\".";
+user's desk notes, with ids and stages), threads, panels, folder (checkouts against main), decisions \
+(`query` finds one by its words), desks (the others, by name), focus (what the user has open: a board's \
+selection, a file and lines). Left out: threads, panels, folder, decisions and desks. `query` finds a \
+thread two weeks still. Read notes when the user refers to their list; focus before acting on \"this\".";
 
 const MARK: &str = "Say how far you have got with one of the user's desk notes, by `id` (or `ids`), only when \
 the user set you on it: `read` when understood; `planned` when the plan is sent (`about` its id; \
@@ -63,9 +36,8 @@ checked, with the `commit` it went into or the `evidence` URL, and `say`, one li
 to check. A done with neither is claimed, not checked. You can move a note back a stage.";
 
 const SUGGEST: &str = "Suggest something the user decides on, by `what`. note: a line for this desk's notes \
-(`text`, or dated `lines`; `desk` names another desk). launch: after a ship, its dated steps (`lines`, each \
-with `due`; drafts by the skill's grow.md, you never post). panel: a command to open (`name`, `cmd`, `why`, `back`). desk: a folder \
-that deserves one (`folder`, `why`). Nothing happens until they press.";
+(`text`, with `due` when it has a natural day; `desk` names another desk). panel: a command to open (`name`, \
+`cmd`, `why`, `back`). desk: a folder that deserves one (`folder`, `why`). Nothing happens until they press.";
 
 const OFFER: &str = "Offer something the user sends on their own press: this call sends and publishes nothing. \
 By `what`: document, to a friend the desk brief lists (`to`, `id`); line, to \
@@ -151,22 +123,19 @@ fn mark_spec() -> Value {
 }
 
 fn suggest_spec() -> Value {
-    let threads = super::threads::specs();
+    let cards = super::threads::card_specs();
     let parts = [
         super::suggest_spec(),
-        super::launch_spec(),
-        named(&threads, "suggest_panel").clone(),
-        named(&threads, "suggest_desk").clone(),
+        named(&cards, "suggest_panel").clone(),
+        named(&cards, "suggest_desk").clone(),
     ];
     let mut props = Map::new();
     props.insert(
         "what".into(),
-        json!({ "type": "string", "enum": ["note", "launch", "panel", "desk"] }),
+        json!({ "type": "string", "enum": ["note", "panel", "desk"] }),
     );
     props.extend(union(&parts));
-    props.insert("desk".into(), json!({ "type": "string", "description": "With note: another desk, by its name, when the line is for work there (one `text`)." }));
-    props["lines"]["description"] =
-        json!("Dated lines as one set: a launch's steps, each with `due`.");
+    props.insert("desk".into(), json!({ "type": "string", "description": "With note: another desk, by its name, when the line is for work there." }));
     let spec = json!({ "name": "suggest", "title": "Suggest something for the user to decide",
         "inputSchema": { "type": "object", "additionalProperties": false },
         "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false } });
@@ -268,7 +237,6 @@ impl Session {
             .map(|a| {
                 a.iter()
                     .filter_map(Value::as_str)
-                    .filter(|s| *s != "widgets")
                     .map(String::from)
                     .collect()
             })
@@ -310,30 +278,13 @@ impl Session {
         }
     }
 
-    /// `send_aside` and `send_note`, from a session started before 1.79:
-    /// nothing is kept, and the agent is told what does the job now.
-    pub(super) fn aside_gone(&self, _args: &Value) -> Value {
-        said(
-            "Asides are gone: send a short document with send_document instead.",
-            true,
-        )
-    }
-
-    /// `page_draft` and `offer_post`, from a session started before 1.79:
-    /// the desk's page went, so nothing is drafted or offered, and the
-    /// agent is told so rather than shown a bare error.
-    pub(super) fn page_gone(&self, _args: &Value) -> Value {
-        said("snyvi has no page any more.", true)
-    }
-
     pub(super) fn suggest(&self, args: &Value) -> Value {
         match arg(args, "what").as_str() {
             "note" => self.suggest_desk_note(args),
-            "launch" => self.suggest_launch(args),
             "panel" => self.suggest_panel(args),
             "desk" => self.suggest_desk(args),
             w => said(
-                format!("suggest takes `what`: note, launch, panel or desk, not \"{w}\"."),
+                format!("suggest takes `what`: note, panel or desk, not \"{w}\"."),
                 true,
             ),
         }
@@ -415,9 +366,7 @@ mod tests {
         for k in ["commit", "evidence", "say", "ids"] {
             assert!(props("mark_desk_note").get(k).is_some(), "{k}");
         }
-        for k in [
-            "text", "lines", "due", "doc", "desk", "cmd", "back", "folder",
-        ] {
+        for k in ["text", "due", "doc", "desk", "cmd", "back", "folder"] {
             assert!(props("suggest").get(k).is_some(), "{k}");
         }
         for k in ["to", "id", "command", "when", "asked", "tried"] {
@@ -446,102 +395,34 @@ mod tests {
         assert!(out["content"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("note, launch, panel or desk"));
+            .contains("note, panel or desk"));
         let out = s.offer(&json!({}));
         assert_eq!(out["isError"], true);
     }
 
-    /// 1.79: a session from before the update still has `send_aside` (and
-    /// `send_note`) in its list. Each answers in words, reaching no daemon,
-    /// and neither is listed.
+    /// A session from before an update still has the old names in its list.
+    /// Each answers in words an agent can act on, and none is listed.
     #[test]
-    fn an_aside_from_an_old_session_is_told_to_send_a_document() {
-        let s = Session {
+    fn a_tool_that_went_answers_in_words() {
+        let mut s = Session {
             paths: crate::config::paths(),
             cwd: None,
             key: String::new(),
             pane: None,
             sender: None,
         };
-        for name in ["send_aside", "send_note"] {
-            let (_, tool) = super::super::TOOLS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .unwrap();
-            let out = tool(&s, &json!({ "text": "It held." }));
-            assert_eq!(out["isError"], true);
-            let words = out["content"][0]["text"].as_str().unwrap();
-            assert!(words.contains("send_document"), "{words}");
-            assert!(AWAY.contains(&name));
-        }
-        assert!(!super::super::tools(true, Some(true))
-            .iter()
-            .chain(super::super::tools(false, None).iter())
-            .any(|t| t["name"] == "send_aside" || t["name"] == "send_note"));
-    }
-
-    /// 1.79: a session from before the update still has `page_draft` and
-    /// `offer_post` in its list. Each answers in words, reaching no daemon,
-    /// and neither is listed; `offer` post is no way back to it either.
-    #[test]
-    fn the_page_from_an_old_session_is_told_it_went() {
-        let s = Session {
-            paths: crate::config::paths(),
-            cwd: None,
-            key: String::new(),
-            pane: None,
-            sender: None,
-        };
-        for name in ["page_draft", "offer_post"] {
-            let (_, tool) = super::super::TOOLS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .unwrap();
-            let out = tool(&s, &json!({ "title": "1.79", "about": "trim" }));
-            assert_eq!(out["isError"], true);
-            let words = out["content"][0]["text"].as_str().unwrap();
-            assert!(words.contains("no page any more"), "{words}");
-            assert!(AWAY.contains(&name));
-        }
-        assert!(!super::super::tools(true, Some(true))
-            .iter()
-            .chain(super::super::tools(false, None).iter())
-            .any(|t| t["name"] == "page_draft" || t["name"] == "offer_post"));
-        let out = s.offer(&json!({ "what": "post", "title": "x" }));
-        assert_eq!(out["isError"], true);
-    }
-
-    /// 1.79: a session from before the update still has the widget tools.
-    /// Each answers in words, reaching no daemon, and none is listed; a
-    /// `read_desk` that names `widgets` reads the rest.
-    #[test]
-    fn widgets_from_an_old_session_are_told_they_went() {
-        let s = Session {
-            paths: crate::config::paths(),
-            cwd: None,
-            key: String::new(),
-            pane: None,
-            sender: None,
-        };
-        for name in ["set_widget", "propose_widget", "read_widgets"] {
-            let (_, tool) = super::super::TOOLS
-                .iter()
-                .find(|(n, _)| *n == name)
-                .unwrap();
-            let out = tool(&s, &json!({ "name": "ci", "body": "3/5" }));
-            assert_eq!(out["isError"], true);
-            let words = out["content"][0]["text"].as_str().unwrap();
+        for name in ["send_aside", "set_widget", "move_thread", "org_propose"] {
+            let (code, words) = s
+                .answer("tools/call", &json!({ "name": name, "arguments": {} }))
+                .unwrap_err();
+            assert_eq!(code, -32602);
             assert!(
-                words.contains("number on the organization's dashboard"),
+                words.contains(name) && words.contains("new session"),
                 "{words}"
             );
-            assert!(AWAY.contains(&name));
+            assert!(!super::super::tools(true, Some(true))
+                .iter()
+                .any(|t| t["name"] == name));
         }
-        assert!(!super::super::tools(true, Some(true))
-            .iter()
-            .any(|t| t["name"].as_str().is_some_and(|n| n.contains("widget"))));
-        assert!(super::super::tools(true, Some(true))
-            .iter()
-            .any(|t| t["name"] == "add_to_gallery"));
     }
 }

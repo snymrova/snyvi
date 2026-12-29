@@ -49,9 +49,9 @@
 //! The store's side only, as `crate::desk` is for notes: no HTTP, no panes.
 
 pub mod copy;
-pub mod org;
 pub mod outcome;
 pub mod places;
+pub mod said;
 pub mod times;
 pub mod waits;
 
@@ -242,8 +242,6 @@ pub const LINE_CHARS: usize = 120;
 /// What a routine runs (2.5, `kind`).
 pub const COMMAND: &str = "command";
 pub const SKILL: &str = "skill";
-pub const SCRIPT: &str = "script";
-pub const RECORD: &str = "record";
 
 /// `running`: a Claude session is under way in the routine's panel. Any
 /// other non-empty value is the command a run card started there.
@@ -328,11 +326,6 @@ pub struct Routine {
     /// reader allows, saves, resumes or starts it. Empty while it can run.
     pub stuck: String,
     pub stuck_at: i64,
-    /// 2.5: the organization that keeps it; 0 for a desk's own.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub org_id: i64,
-    /// 2.5: `command`, `skill`, `script` or `record`.
-    pub kind: String,
     /// 2.5: its job is over, and when: in History, not on the rail.
     #[serde(skip_serializing_if = "is_zero")]
     pub ended_at: i64,
@@ -386,11 +379,6 @@ impl Routine {
     /// Whether it is the reader's words rather than a command's.
     pub fn words(&self) -> bool {
         self.cmd.is_empty()
-    }
-
-    /// Whether a run of it is a session: a script's and a collector's is not.
-    pub fn session(&self) -> bool {
-        self.kind != SCRIPT
     }
 
     /// The prompt with what woke it (1.63): a time's words, the reader's
@@ -569,10 +557,6 @@ pub fn now_of(root: &Path, r: &Routine) -> Made {
 /// routine allowed before 1.66 has no split yet: its whole hash decides,
 /// and `split_now` gives it one once its file is as it was allowed.
 pub fn file_state(root: &Path, r: &Routine) -> &'static str {
-    // 2.5: an organization's routine is its record, not a file of the desk.
-    if r.org_id != 0 {
-        return "ok";
-    }
     match now_of(root, r) {
         Made::Words => "words",
         Made::NoFile(_) => "gone",
@@ -695,7 +679,7 @@ const COLS: &str =
     suggested_by, suggested_pane, paused_at, created_at, removed_at, started_at, file, slept_s,
     gate, watch, shape, model, effort, slim, dropped, woke,
     may_hash, words_hash, words_text, asked, tried, pending, fast, stuck, stuck_at,
-    org_id, kind, ended_at, copy, retry_at, idle, outcome, declined";
+    ended_at, copy, retry_at, idle, outcome, declined";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Routine> {
     let waits: String = r.get(6)?;
@@ -736,22 +720,22 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Routine> {
         tried: r.get(39)?,
         stuck: r.get(42)?,
         stuck_at: r.get(43)?,
-        org_id: r.get(44)?,
-        kind: r.get(45)?,
-        ended_at: r.get(46)?,
-        copy: r.get(47)?,
-        retry_at: r.get(48)?,
-        idle: r.get(49)?,
-        outcome: r.get(50)?,
-        declined: r.get(51)?,
+        ended_at: r.get(44)?,
+        copy: r.get(45)?,
+        retry_at: r.get(46)?,
+        idle: r.get(47)?,
+        outcome: r.get(48)?,
+        declined: r.get(49)?,
     })
 }
 
-/// A desk's routines on its rail, oldest first: on view, and not ended.
+/// A desk's routines on its rail, oldest first: on view, and not ended. A
+/// row an organization's record mirrored in 2.5 (`org_id`) is in no list
+/// from 2.6: its record is no longer read, so nothing would run it.
 pub fn for_desk(conn: &Connection, desk_id: i64) -> Result<Vec<Routine>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLS} FROM routines
-         WHERE desk_id = ?1 AND removed_at = 0 AND ended_at = 0 ORDER BY id"
+         WHERE desk_id = ?1 AND removed_at = 0 AND ended_at = 0 AND org_id = 0 ORDER BY id"
     ))?;
     let v = st
         .query_map(params![desk_id], row)?
@@ -764,7 +748,7 @@ pub fn for_desk(conn: &Connection, desk_id: i64) -> Result<Vec<Routine>> {
 pub fn ended_of(conn: &Connection, desk_id: i64, limit: i64) -> Result<Vec<Routine>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLS} FROM routines
-         WHERE desk_id = ?1 AND removed_at = 0 AND ended_at != 0
+         WHERE desk_id = ?1 AND removed_at = 0 AND ended_at != 0 AND org_id = 0
          ORDER BY ended_at DESC, id DESC LIMIT ?2"
     ))?;
     let v = st
@@ -1093,7 +1077,7 @@ pub enum Act {
     Restore,
     /// 1.63: the run under way ends, said so (`server::routine_run::stop`).
     Stop,
-    /// 2.5: one that ended runs again, from History or from News's Undo.
+    /// 2.5: one that ended runs again, from History.
     Again,
 }
 
@@ -1318,6 +1302,7 @@ pub fn due(conn: &Connection, now: i64) -> Result<Vec<Routine>> {
          WHERE r.due_at > 0 AND r.due_at <= ?1 AND r.removed_at = 0 AND r.paused_at = 0
            AND r.ended_at = 0 AND r.retry_at <= ?1
            AND r.suggested_by = '' AND r.started_at != 0 AND r.running_since = 0 AND d.closed_at = 0
+           AND r.org_id = 0
          ORDER BY r.due_at, r.id LIMIT 12"
     ))?;
     let v = st
@@ -1720,25 +1705,6 @@ pub fn said(answers: &[(i64, String)]) -> String {
 /// The next session's prompt, for a command whose file reads `continue:`.
 pub fn continue_prompt(r: &Routine, answers: &[(i64, String)]) -> String {
     format!("{} continue: {}", r.prompt(), said(answers))
-}
-
-/// Since `since`: the sessions routines ran, and the cards they raised.
-/// Home's week.
-pub fn week(conn: &Connection, since: i64) -> Result<(i64, i64)> {
-    let ran: i64 = conn.query_row(
-        &format!(
-            "SELECT COUNT(*) FROM routine_runs WHERE started_at >= ?1 AND why != 'card' AND {RAN}"
-        ),
-        params![since],
-        |r| r.get(0),
-    )?;
-    let waited: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM turns t WHERE t.created_at >= ?1 AND t.pane != ''
-         AND t.pane IN (SELECT pane FROM routines WHERE pane != '')",
-        params![since],
-        |r| r.get(0),
-    )?;
-    Ok((ran, waited))
 }
 
 #[cfg(test)]

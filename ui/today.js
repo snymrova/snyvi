@@ -2,24 +2,20 @@
  * wireframe wf-today). On the kit (ui/kit.js).
  *
  * It answers two questions, in this order: what needs me, and where was I.
- * Until 2.0 two pages each answered half: Home (every desk, On you, Claude)
- * and an organization's Today (its records, its proposals), and the window
- * opened on one or the other. This is the one page. For an organization it
- * is narrowed to that organization's desks, and the organization's own
- * shelves follow in the slot under it (ui/org.js draws there).
  *
  * The Stage: a note bar (a line on any desk's list without opening it),
  * after a crash or a stop the offer to bring the conversations back, Needs
  * you (On you's own rows, a friend's lines and an agent's offers, answered
- * where they stand; the rows and their buttons are corner.js's), Your week
- * (Sunday evening to Tuesday morning only: what shipped, and the three lines
- * for the week ahead), Where you left off (a row a desk, with its next step),
- * Parked and Shipped, not told, both folded.
+ * where they stand; the rows and their buttons are corner.js's), Where you
+ * left off (a row a desk, with its next step), and Parked, folded.
  * The Side: the agents working now, what is left of Claude's quota, and
  * This week -- the log, day by day and desk by desk, and the week as a
- * document on a button. Since 2.0 these are all Today's: the Home of 1.x
- * (ui/home.js) is gone, and its friends are a section of Settings
- * (ui/friends.js).
+ * document on a button.
+ *
+ * Needs you is every desk's. The rest is the desks the left side lists, one
+ * organization's when there are several (`cx.scope`). 2.6 (plan e7ba646c34)
+ * took out Your week, Shipped-not-told and the organization's own shelves,
+ * which stood under it.
  *
  * One read (`GET /api/home`), held in a store, drawn from it; asked for
  * again, a moment later, when the daemon says something it shows moved.
@@ -33,10 +29,10 @@
  * name opens in a Peep (ui/peep.js) without leaving the page. The Side is
  * quiet: the quota in grey until a fifth is left, and This week a line a
  * desk a day, its lines a click away in a Peep. */
-let K = null, cx = null, st = null, top = null, slot = null, tail = null, sideEl = null, oyEl = null, off = [], timer = 0, corner = null, shown = true, orgN = null;
+let K = null, cx = null, st = null, top = null, sideEl = null, oyEl = null, off = [], timer = 0, corner = null;
 /** What the page holds between reads: the bar's desk, line and last word;
- *  Restore's Choose… list; the log's open days; Your week's draft. */
-const ui = { nb: false, to: 0, text: "", said: null, rsSaid: "", picks: null, skip: new Set(), allDays: false, wk: null, wkSaid: "", sent: "" };
+ *  Restore's Choose… list; the log's open days. */
+const ui = { nb: false, to: 0, text: "", said: null, rsSaid: "", picks: null, skip: new Set(), allDays: false, sent: "" };
 const DAY = 86400, DAYS_FIRST = 3;
 const startOfDay = t => { const d = new Date(t * 1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000; };
 const clock = t => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -78,7 +74,7 @@ function left(l) {
 
 function drawSide(j) {
   const { html, render, section, row, empty, nothing } = K;
-  if (!shown || !j) { render(nothing, sideEl); return; }
+  if (!j) { render(nothing, sideEl); return; }
   // The page's own redraw of the Side (its contents list) may have taken it.
   if (!sideEl.isConnected) { cx.side.replaceChildren(sideEl); cx.rail.classList.remove("empty"); }
   const ps = mine(j).flatMap(d => d.panes.filter(work).map(p => ({ d, p })));
@@ -101,19 +97,17 @@ function draw() {
   if (!st) return;
   const s = st.state, j = s.j, { html, render, section, empty, button, nothing } = K;
   drawSide(j);
-  if (!shown) return;
   const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   if (s.off && !j) { render(html`<p class="td-date">${date}</p>${empty("Could not reach snyvi", button("Retry", { on: load }))}`, top); return; }
   if (!j) { render(html`<p class="td-date">${date}</p>${empty("Loading…")}`, top); return; }
-  if (!j.desks) { render(html`<p class="td-date">${date}</p>${empty(html`Desks are in the snyvi window; a browser tab cannot see them. What your agents sent is in <a href="/inbox" data-nav="inbox">the Inbox</a>.`)}`, top); return; }
+  if (!j.desks) { render(html`<p class="td-date">${date}</p>${empty(html`Desks are in the snyvi window; a browser tab cannot see them. What your agents sent is in <a href="/inbox" data-nav="inbox">Documents</a>.`)}`, top); return; }
   if (!j.desks.length) {
     render(html`<div class="td-ask"><h2>What are you working on?</h2><p>A desk is one project: its folder, its agents, and what they write.</p>
-      <button type="button" class="k-btn primary" data-w="pick">Choose its folder…</button></div>`, top);
+      <p><button type="button" class="k-btn primary" data-w="pick">Give it a desk…</button></p><p><a href="/help" data-nav="help">How snyvi works</a></p></div>`, top);
     return;
   }
   const ds = mine(j), live = ds.filter(d => !d.parked).sort((a, b) => (b.touched || 0) - (a.touched || 0)), parked = ds.filter(d => d.parked);
-  const untold = (j.threads || []).filter(t => t.stage === "shipped" && !t.told_at && !t.removed_at && ds.some(d => d.id === t.desk_id));
-  const org = !!cx.scope(), o = corner && corner.onyou(), fr = corner ? corner.offerCount?.() || 0 : 0;
+  const o = corner && corner.onyou();
   // A friend's lines and an agent's offers are On you's too: the tray has
   // them under its shelves, and so does this.
   const offers = corner ? corner.offersHtml() : "";
@@ -124,21 +118,15 @@ function draw() {
     // The row the keys were on keeps them across a redraw.
     if (at) oyEl.querySelector(`[data-oy="${window.CSS.escape(at)}"]`)?.focus({ preventScroll: true });
   }
-  const any = fr || (o && (o.left || o.todo || (o.news || []).length || o.older || (o.rows || []).length));
   const fresh = corner?.tdKeys ? corner.tdKeys().fresh.length : 0, busy = ds.reduce((n, d) => n + d.panes.filter(work).length, 0);
   const sum = [o ? (fresh ? `${fresh} since yesterday` : "nothing new since yesterday") : "", busy ? `${busy} ${busy === 1 ? "agent" : "agents"} working` : ""].filter(Boolean).join(" · ");
   render(html`<div class="td-head"><h1 class="td-date">${date}</h1><span class="td-sum">${sum}</span><span class="k-gap"></span>
       ${noteBar(live.length ? live : ds)}</div>
     ${restore(j)}
-    <div class="td-ny" @keydown=${rowKey} @click=${rowClick}>${any ? oyEl : empty(!o || (org && orgN == null) ? "Loading…" : orgN ? `${orgN} ${orgN === 1 ? "thing waits" : "things wait"} for you, just below.` : "Nothing needs you.")}</div>`, top);
-  // 2.2: under an organization its shelves come next (the slot), and the
-  // week and the desks after them, so what waits is never below the fold.
-  render(html`${yourWeek(j)}
+    <div class="td-ny" @keydown=${rowKey} @click=${rowClick}>${rows ? oyEl : empty(o ? "Nothing needs you." : "Loading…")}</div>
     ${section("Where you left off", { count: live.length })}
     <div class="td-list" @click=${go} @keydown=${e => { if (e.key === "Enter") go(e); else if (e.key === " " && e.target.matches(".k-row[data-k]")) { e.preventDefault(); cx.peep?.({ kind: "desk", v: +e.target.dataset.k }, e.target); } }}>${live.length ? deskRows(live) : empty(parked.length ? "Every desk is parked." : "No desk here yet.")}</div>
-    ${parked.length ? html`<details class="td-fold"><summary>Parked · ${parked.length}</summary><div class="td-list" @click=${go}>${deskRows(parked)}</div></details>` : nothing}
-    ${untold.length ? html`<details class="td-fold"><summary>Shipped, not told · ${untold.length}</summary>
-      ${untold.map(t => K.row({ title: t.name, sub: (j.desks.find(d => d.id === t.desk_id) || {}).name || "", end: t.shipped_at ? cx.rel(t.shipped_at) : "", tab: true, attrs: { k: t.desk_id } }))}</details>` : nothing}`, tail);
+    ${parked.length ? html`<details class="td-fold"><summary>Parked · ${parked.length}</summary><div class="td-list" @click=${go}>${deskRows(parked)}</div></details>` : nothing}`, top);
 }
 
 /* ---------- the note bar ----------
@@ -206,7 +194,7 @@ async function undoNote() {
   top?.querySelector(".td-nb-t")?.focus({ preventScroll: true });
 }
 /** The `a` key on Today: the hand in the bar. True when there was one. */
-export function focusBar() { if (!shown || !top || !cx?.post) return false; nbOpen(); return !!top.querySelector(".td-nb-t"); }
+export function focusBar() { if (!top || !cx?.post) return false; nbOpen(); return !!top.querySelector(".td-nb-t"); }
 
 /* ---------- after a crash or a stop ----------
  * What Claude had open when snyvi stopped, on offer once (1.58,
@@ -248,48 +236,6 @@ async function rsDo(b, body) {
   ui.rsH = b.closest(".td-rs")?.offsetHeight || 0;
   try { await cx.post("/api/restore", body); ui.picks = null; soon(); }
   catch (e) { b.disabled = false; cx.toast("Could not restore", { sub: cx.sayErr(e).why }); }
-}
-
-/* ---------- Your week (1.48, `crate::week`) ----------
- * Sunday 20:00 to Tuesday 06:00 only: what shipped and whether it was told,
- * a few numbers, and three lines for the week ahead -- what ships, who
- * hears of it, what is dropped -- each filed on the desk the daemon picked. */
-function yourWeek(j) {
-  const { html, nothing } = K, w = j.week;
-  if (!w) return nothing;
-  const d = ui.wk && ui.wk.at === w.at ? ui.wk : (ui.wk = { at: w.at, ship: w.ship?.text || "", tell: w.tell?.text || "", drop: w.drop?.text || "" });
-  const name = id => (j.desks.find(x => x.id === id) || {}).name || "a desk", n = w.numbers || {};
-  const nums = [
-    n.ticked ? `${n.without_you} of ${cx.plural(n.ticked, "line")} ticked with nothing asked of you` : "",
-    n.shipped ? `told ${n.told} of ${n.shipped} shipped in thirty days` : "",
-    n.routine_runs ? `routines ran ${cx.plural(n.routine_runs, "time")}${n.routine_waits ? `, ${n.routine_waits} waited on you` : ""}` : "",
-  ].filter(Boolean);
-  const field = (k, label, ph, p) => p ? html`<label class="td-wk-f"><span>${label}</span>
-    <input maxlength="200" placeholder=${ph} .value=${d[k]} @input=${e => { d[k] = e.target.value; }}><small>${name(p.desk)}</small></label>` : nothing;
-  const any = w.ship || w.tell || w.drop;
-  return html`${K.section("Your week", { acts: K.button("Hide for good", { kind: "quiet", on: e => wkDo(e.currentTarget, "off") }) })}
-    <div class="td-wk">
-      ${(w.shipped || []).length ? w.shipped.map(t => K.row({ title: t.name, sub: name(t.desk), end: t.told_at ? "told" : "not told" })) : K.empty("Nothing shipped this week.")}
-      ${nums.length ? html`<p class="td-wk-n">${nums.join(" · ")}</p>` : nothing}
-      ${field("ship", "Next week I ship", "what goes out", w.ship)}${field("tell", "I tell", "who hears of what", w.tell)}${field("drop", "I drop", "leave empty to keep it", w.drop)}
-      <div class="td-wk-a">${any ? K.button("File it", { kind: "primary", on: e => wkDo(e.currentTarget, "go") }) : nothing}
-        ${K.button(any ? "Not this week" : "Done", { kind: "quiet", on: e => wkDo(e.currentTarget, "skip") })}
-        ${ui.wkSaid ? html`<span class="td-nb-s err" role="status">${ui.wkSaid}</span>` : nothing}</div>
-    </div>`;
-}
-async function wkDo(b, k) {
-  const w = st?.state.j?.week, d = ui.wk;
-  if (!w) return;
-  b.disabled = true;
-  try {
-    if (k === "go") {
-      const f = (p, text) => p && text.trim() ? { text: text.trim(), desk: p.desk, thread: p.thread } : null;
-      await cx.post("/api/home/week", { ship: f(w.ship, d.ship), tell: f(w.tell, d.tell) });
-      if (w.drop && d.drop.trim()) await cx.post(`/api/desks/${w.drop.desk}/leftoff`, { text: "" });
-    } else await cx.post("/api/home/week", { hide: k === "off" ? "off" : "week" });
-    ui.wkSaid = "";
-  } catch { b.disabled = false; ui.wkSaid = "Could not do that · Try again"; draw(); return; }
-  soon();
 }
 
 /* ---------- This week, in the Side ----------
@@ -395,7 +341,7 @@ function rowClick(e) {
 /** The focus to the next row or the one before; true when there was one. */
 export function step(d) {
   const rows = rowsShown();
-  if (!shown || !rows.length) return false;
+  if (!rows.length) return false;
   const i = rows.indexOf(document.activeElement?.closest?.(ROW));
   rows[Math.max(0, Math.min(rows.length - 1, i < 0 ? 0 : i + d))].focus();
   return true;
@@ -408,7 +354,7 @@ function peepRow(row) {
 /** `w` on Today: the Walk, through the fold if there is one, else the rows
  *  open. False when there is nothing to walk, so the key does its other job. */
 export function walk(which) {
-  if (!shown || !corner?.tdKeys) return false;
+  if (!corner?.tdKeys) return false;
   const t = corner.tdKeys(), keys = which === "old" || (!which && t.old.length) ? t.old : t.fresh;
   if (!keys.length) return false;
   cx.walk?.(keys);
@@ -423,42 +369,25 @@ async function load() {
   st.set(j ? { j, off: false } : { off: true });
 }
 
-/** Draw it in `c.host`. Returns the slot under it, for what follows Today
- *  on the same page (an organization's shelves). `c.scope()` is the desks
- *  it is narrowed to, or null for every desk. */
+/** Draw it in `c.host`. `c.scope()` is the desks the left side lists, or
+ *  null when that is every desk. */
 export async function show(c) {
   hide(false);
   K ||= await import(`/assets/kit.js${new URL(import.meta.url).search}`);
-  if (!c.here()) return null;
+  if (!c.here()) return;
   cx = c;
   top = document.createElement("div"); top.className = "td";
-  slot = document.createElement("div"); slot.className = "td-org";
-  tail = document.createElement("div"); tail.className = "td td-tail"; orgN = null;
   oyEl = document.createElement("div"); oyEl.className = "td-oy";
   oyEl.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (b && corner) corner.act(b.dataset.a, b); });
-  c.host.replaceChildren(top, slot, tail);
+  c.host.replaceChildren(top);
   sideEl = document.createElement("div");
   c.side.replaceChildren(sideEl); c.rail.classList.remove("empty");
   st = K.createStore({ j: null, off: false });
   off = [st.on(null, draw)];
-  shown = true;
   draw();
   c.corner().then(m => { corner = m; if (!m.onyou()) m.refresh?.(); draw(); }, () => {});
   load();
-  return slot;
 }
-/** Only on the organization's Today: its other views have the Stage to themselves. */
-export function only(on) {
-  if (!st || shown === on) return;
-  shown = on; top.hidden = tail.hidden = !on;
-  // Its other views are drawn for the Stage's width, not Today's column.
-  slot.classList.toggle("wide", !on);
-  cx.rail.classList.toggle("empty", !on);
-  draw();
-}
-/** How much waits in the organization's own shelves (org.js counts them),
- *  so the first line never says nothing does while they hold something. */
-export function waits(n) { if (!st || orgN === n) return; orgN = n; draw(); }
 /** Something it shows moved: read again, soon, so a burst is one read. */
 export function soon() { if (!st) return; clearTimeout(timer); timer = setTimeout(load, 400); }
 /** On you's rows changed (corner.js): drawn again from what is held. */
@@ -469,19 +398,14 @@ export function hide(left = true) {
   clearTimeout(timer);
   if (left) { ui.rsSaid = ""; ui.rsH = 0; ui.picks = null; }
   for (const f of off) f();
-  if (st) { K.render(K.nothing, top); K.render(K.nothing, tail); K.render(K.nothing, sideEl); }
-  top?.remove(); slot?.remove(); tail?.remove(); sideEl?.remove();
-  st = cx = top = slot = tail = sideEl = oyEl = null; off = [];
+  if (st) { K.render(K.nothing, top); K.render(K.nothing, sideEl); }
+  top?.remove(); sideEl?.remove();
+  st = cx = top = sideEl = oyEl = null; off = [];
 }
 
 const CSS = `
-.td, .td-org:not(:empty) { box-sizing: border-box; max-width: 880px; margin: 0 auto; padding: 0 var(--sp-9); }
+.td { box-sizing: border-box; max-width: 880px; margin: 0 auto; padding: 0 var(--sp-9); }
 .td { padding-top: var(--sp-6); padding-bottom: var(--sp-7); }
-.td:has(+ .td-org:not(:empty)) { padding-bottom: 0; }
-.td-tail { padding-top: 0; }
-/* 2.2: off Today the organization's screens have the Stage, not the reading column. */
-#doc:has(> .td-org.wide) { max-width: none; }
-.td-org.wide:not(:empty) { max-width: 1088px; padding-top: var(--sp-6); }
 .td-date { margin: 0 0 var(--sp-4); font-size: var(--fs-2); color: var(--fg-3); }
 .td-head { display: flex; align-items: baseline; gap: var(--sp-4); margin: 0 0 var(--sp-5, 12px); }
 .td-head > .td-date { margin: 0; font-size: var(--fs-t1, 18px); font-weight: 650; color: var(--fg); letter-spacing: -.01em; }
@@ -535,12 +459,6 @@ const CSS = `
 .td-rsp-h { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-2); font-weight: 600; color: var(--fg-3); }
 .td-rsp-t { display: flex; align-items: center; gap: var(--sp-3); height: 28px; cursor: pointer; }
 .td-rsp-f { display: flex; justify-content: flex-end; gap: var(--sp-3); margin-top: var(--sp-3); }
-.td-wk { margin: 0 calc(var(--sp-4) * -1); }
-.td-wk-n { margin: var(--sp-3) var(--sp-4); font-size: var(--fs-2); color: var(--fg-3); }
-.td-wk-f { display: grid; grid-template-columns: 140px 1fr auto; align-items: center; gap: var(--sp-4); height: 36px; padding: 0 var(--sp-4); font-size: var(--fs-3); color: var(--fg-2); }
-.td-wk-f > input { height: 28px; padding: 0 var(--sp-3); font: inherit; color: var(--fg); background: var(--bg-raise); border: 1px solid var(--rule-2); border-radius: var(--r-1); }
-.td-wk-f > small { font-size: var(--fs-1); color: var(--fg-3); }
-.td-wk-a { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
 .td-day-h { margin: var(--sp-4) var(--sp-4) var(--sp-1); font-size: var(--fs-2); font-weight: 600; color: var(--fg-2); }
 .td-log { list-style: none; margin: 0; padding: 0; }
 .td-log > li { display: flex; align-items: baseline; gap: var(--sp-3); padding: 2px 0; font-size: var(--fs-2); color: var(--fg-2); }

@@ -50,7 +50,7 @@ let docList = [], docsAt = null;
 let docsOff = null, notesOff = null;
 const noReach = w => `<p class="no-reach" role="alert">Could not reach snyvi<button type="button" data-a="reload" data-w="${w}">Retry</button></p>`;
 /** The rail shows six of those, what waits to be read first and then the
- *  newest, and names the rest: the Inbox lists them all, on this desk's
+ *  newest, and names the rest: Documents lists them all, on this desk's
  *  chip (1.67, #236). No box that scrolls inside the rail: six rows is what
  *  a glance takes in, and the notes under them stay in reach. */
 const DOCS_SHOWN = 6;

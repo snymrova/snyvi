@@ -17,18 +17,14 @@ function firstSteps() {
   quietOpen();
   const ds = ctx.desks && ctx.desks.desks;
   const first = ds && ds.length === 1 && deskId != null;
-  // The dots on new controls start here too (#191): an update's controls
-  // are a desk's, mostly, and first paint pays nothing for them. `dots`
-  // asks once and is quiet with no fresh What's new page.
-  if (guideMod && !first) return;
+  if (!first) return;
   let v = "";
   try { v = JSON.parse(document.getElementById("boot").textContent || "{}").v || ""; } catch { /* unversioned */ }
   import(`/assets/guide.js${v ? `?v=${v}` : ""}`).then(m => {
     guideMod = m;
-    m.dots();
     // Not on the quiet first desk (1.70): its strip and its stage card say
     // the same three moments where they happen, so a ring there says it twice.
-    if (first && deskId != null && !isQuiet(current())) m.steps({ api: ctx.api, say: (t, sub) => ctx.toast(t, sub) });
+    if (deskId != null && !isQuiet(current())) m.steps({ api: ctx.api, say: (t, sub) => ctx.toast(t, sub) });
   }).catch(() => {});
 }
 
@@ -52,14 +48,14 @@ function carryOn() {
 
 // ---------- the quiet first desk (1.70, plan 980648bb8b) ----------
 /*
- * A maker's first desk, made from Welcome, shows three things: the panel,
+ * A maker's first desk shows three things: the panel,
  * the goal they typed, and where the first page lands. No sidebar, no view
  * switcher, no Notes or Routines: each of those is for a second loop, and
  * the first has not closed yet. The rail keeps its whole width, so what
  * arrives later fills room already held and nothing moves.
  *
  * Which desk is quiet is this window's to know (`snyvi.quiet`, the desk's
- * id, set by Welcome): a preference about a page, not a thing in the
+ * id, set as it is made, menu.js): a preference about a page, not a thing in the
  * library. It ends by itself on the first visit after a page has landed --
  * decided when the desk opens, before anything is drawn, so the full desk
  * is never swapped in under the reader -- or at once with a second desk,

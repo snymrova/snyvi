@@ -99,9 +99,6 @@ static WOKE: LazyLock<Mutex<HashMap<i64, Wake>>> = LazyLock::new(|| Mutex::new(H
 
 /// Why a run waits when another routine has the desk: no line in History,
 /// the hour is kept.
-/// How long an organization's routine is held after a start: the shortest
-/// `every N min` its record can say.
-const ORG_HOLD_S: i64 = 300;
 const BUSY: &str = "waiting: another routine is running on this desk";
 
 /// A routine claimed for one start, let go when the start is over. A desk
@@ -231,7 +228,7 @@ pub(crate) fn stuck_kind(no: &str) -> bool {
 
 /// A routine's file as it stands (1.66), with what that settles. A pre-1.66
 /// routine whose file is as it was allowed gets its two hashes; one whose
-/// words alone changed keeps them as allowed, says so in News with the
+/// words alone changed keeps them as allowed, says so on its row with the
 /// diff, and runs on. What is left -- `changed` (what it may run), `gone`,
 /// `two`, `new` -- blocks; `ok` and `words` do not. A file that is back as
 /// allowed takes the routine out of Waiting.
@@ -261,23 +258,9 @@ pub(crate) async fn file_now(app: &App, r: &Routine, root: &std::path::Path) -> 
                 let Some(was) = routine::reworded(c, r.id, &h, &s)? else {
                     return Ok(false);
                 };
-                let detail = crate::news::diff(&was, &s.text, 40);
-                let text = format!(
-                    "{}'s command was reworded. It runs on with the new words.",
-                    r.name
-                );
-                crate::news::add(
-                    c,
-                    r.desk_id,
-                    &crate::news::New {
-                        kind: "reworded",
-                        text: &text,
-                        detail: &detail,
-                        routine_id: r.id,
-                        ..Default::default()
-                    },
-                    now,
-                )?;
+                let detail = routine::said::diff(&was, &s.text, 40);
+                let text = "Its command was reworded. It runs on with the new words.";
+                routine::said::say(c, r, "reworded", text, &detail, "", now)?;
                 Ok(true)
             });
             if matches!(said, Ok(true)) {
@@ -446,18 +429,10 @@ pub(crate) struct Wake {
 /// hour has come has its earliest set of words taken (R3), those times set
 /// to their next first, then started.
 pub(crate) fn ring(app: &Arc<App>) {
-    let mut orgs: Vec<i64> = Vec::new();
     let due = match app.store.clocked(|c, now| {
         routine::pass_closed(c, now)?;
         let mut out = Vec::new();
         for r in routine::due(c, now)? {
-            // 2.5: an organization's routine has no times of its own: its
-            // row is due when its record is (`script_run`'s mirror), and
-            // starting it arms its next.
-            if r.org_id != 0 {
-                orgs.push(r.id);
-                continue;
-            }
             match times::fired(c, r.id, now)? {
                 Some(f) => {
                     routine::rearm(c, &r, &f, now)?;
@@ -487,12 +462,6 @@ pub(crate) fn ring(app: &Arc<App>) {
         };
         tokio::spawn(async move {
             let _ = start_with(&app, id, "clock", None, wake).await;
-        });
-    }
-    for id in orgs {
-        let app = app.clone();
-        tokio::spawn(async move {
-            let _ = start_with(&app, id, "clock", None, Wake::default()).await;
         });
     }
 }
@@ -537,8 +506,7 @@ async fn blocked(
         return Err("desk parked".into());
     }
     let mut from_copy = false;
-    // An organization's routine is a record, not a file of the desk.
-    if !r.words() && r.org_id == 0 {
+    if !r.words() {
         let root = std::path::PathBuf::from(&desk.root);
         let no = match file_now(app, r, &root).await {
             "gone" => Some(format!(
@@ -594,10 +562,7 @@ async fn blocked(
 /// minutes, or after six hours when only the reader can mend it, and their
 /// Allow, Save or Resume lets it through at once.
 fn keep_hour(app: &App, r: &Routine, desk: &crate::desk::Desk, wake: &Wake, no: &str) {
-    // An organization's routine rang by its record, with no times of its
-    // own: it stays due there, and is only held.
-    let org = r.org_id != 0;
-    if wake.ids.is_empty() && !org {
+    if wake.ids.is_empty() {
         return;
     }
     let now = crate::store::now();
@@ -607,8 +572,6 @@ fn keep_hour(app: &App, r: &Routine, desk: &crate::desk::Desk, wake: &Wake, no: 
         now + 60
     } else if wake.once {
         now + if stuck_kind(no) { 6 * 3600 } else { 600 }
-    } else if org {
-        now + ORG_HOLD_S
     } else {
         return;
     };
@@ -780,20 +743,6 @@ async fn start_with(
     if r.removed_at != 0 {
         return Err("removed".into());
     }
-    // 2.5: an organization's script is run by snyvi itself, with no
-    // session, no panel and no turn on the desk to wait for.
-    if r.org_id != 0 && !r.session() {
-        let _claim = Starting::claim(id).ok_or("running")?;
-        return super::script_run::run_row(app, &r, why).await;
-    }
-    // An organization's routine starts with snyvi's own words around its
-    // key; its steps are handed by `org_routine start`.
-    let begin = match begin {
-        None if r.org_id != 0 => Some(Begin::Prompt(
-            routine::org::prompt(&r.cmd).ok_or("its key is not a record's")?,
-        )),
-        b => b,
-    };
     // Another start of it under way reads as a run: it is one, a moment
     // early. Its desk is claimed with it: one routine at a time there.
     let claim = Starting::claim(id);
@@ -850,15 +799,6 @@ async fn start_with(
             let _ = app.store.clocked(|c, now| {
                 let run = routine::began(c, id, why, &what, routine::SESSION, now)?;
                 routine::woke(c, run, &woke, five)?;
-                // 2.5: an organization's run is written for the panel it
-                // is in, so that panel is handed its steps; and it is held
-                // a while, so one that stays due (a message nobody could
-                // draft for) starts no session on the heels of the last.
-                if r.org_id != 0 && !matches!(why, "answer") {
-                    let pane = routine::get(c, id)?.map(|r| r.pane).unwrap_or_default();
-                    crate::record::routine::begin(c, r.org_id, &r.cmd, &pane, now)?;
-                    routine::hold(c, id, now + ORG_HOLD_S)?;
-                }
                 Ok(())
             });
             if let Ok(mut w) = WOKE.lock() {
@@ -1084,7 +1024,7 @@ fn read_for(data: &std::path::Path, root: &std::path::Path, r: &Routine, from_co
 /// what a run is told nor which card's Run is one click; a draft has no
 /// copy, and its file is read where it lies.
 pub(crate) fn waits_of(app: &App, r: &Routine) -> Vec<String> {
-    if r.words() || r.org_id != 0 {
+    if r.words() {
         return r.waits.clone();
     }
     let Ok(Some(d)) = app.store.desk(r.desk_id) else {
@@ -1221,32 +1161,8 @@ pub(crate) fn heard(
             read.outcome,
             routine::Outcome::Did | routine::Outcome::Nothing
         );
-        // An organization's routine ends when its record is switched off,
-        // which is the reader's; no line of a run does that.
-        if r.org_id != 0
-            || !(read.finished || (did && times::spent(c, r.id)?))
-            || !routine::finish(c, r.id, now)?
-        {
-            return Ok(false);
-        }
-        let text = if read.finished {
-            format!("{} said it is finished, and ended: {}", r.name, read.line)
-        } else {
-            format!("{} ran at its one time, and ended.", r.name)
-        };
-        crate::news::add(
-            c,
-            r.desk_id,
-            &crate::news::New {
-                kind: "ended",
-                text: &crate::thread::line(&text, 300),
-                undo: r#"{"again":true}"#,
-                routine_id: r.id,
-                ..Default::default()
-            },
-            now,
-        )?;
-        Ok(true)
+        let spent = read.finished || (did && times::spent(c, r.id)?);
+        Ok(spent && routine::finish(c, r.id, now)?)
     });
     if matches!(over, Ok(true)) {
         log(&format!(

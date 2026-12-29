@@ -1,12 +1,12 @@
   // ---------- 2.0: the list of documents ----------
-  /* ui/app/04a-library.js: a part of app.js. The page's side of the list of
-   * documents (ui/library.js): its two routes, and what the screen is handed.
-   * The Inbox (`/inbox`) and the Library (`/library`) are that one screen,
-   * opened on what waits or on everything. The screen is the first on the
-   * kit; this is all of it that first paint carries. */
-  /* Projects hidden from the Inbox (2.0; 1.x hid a project's row in the
+  /* ui/app/04a-library.js: a part of app.js. The page's side of Documents
+   * (ui/library.js): its route, and what the screen is handed. Until 2.6 the
+   * Inbox and the Library were two rows onto it; it is one place now, which
+   * opens on what waits, and on everything when nothing does. `/inbox` is
+   * its address, `/library` still leads here. */
+  /* Projects hidden from Documents (2.0; 1.x hid a project's row in the
    * sidebar). A view, per reader, kept as the folds are: the project keeps
-   * every document, in search, at its own URL and in the Library's project
+   * every document, in search, at its own URL and in the list's project
    * filter, where choosing it shows it again. What changes is that its
    * documents leave the lists, until something new lands in it: an agent's
    * next document is never hidden by a choice made before it was written. */
@@ -18,20 +18,29 @@
     save("snyvi.away", away);
     if (libOn && state.view === libOn) libMod.hidden(pid, hide);
   }
-  async function listOn(mode, push) {
+  /** Documents. As Recent (`/inbox?recent`) it opens on everything, whatever
+   *  waits. Asked for again in place, the list on screen reads its rows again. */
+  async function showInbox(push = true, recent = push ? false : !!state.recent) {
+    if (!push && libOn && state.view === "inbox") return libMod.refresh();
+    if (push) leave();
+    offDesk();
+    state.recent = recent;
+    state.view = "inbox"; state.doc = null; state.previous = null; state.comparing = null; state.browseRoot = null;
+    document.title = "Documents · snyvi";
+    if (push) history.pushState({ inbox: true }, "", recent ? "/inbox?recent" : "/inbox");
     try { libMod = await chunk("library"); }
     catch (e) { toast("Could not open that page", { sub: e }); return; }
-    if (state.view !== mode) return;
+    if (state.view !== "inbox") return;
     docEl.replaceChildren();
     if (push) { swapIn(); main.scrollTo({ top: 0, behavior: "instant" }); }
     afterRender();
-    libOn = mode;
+    libOn = "inbox";
     // A desk's "Documents" row comes here for that desk's only (read once).
     let desk = 0; try { desk = +sessionStorage.getItem("snyvi.inbox.desk") || 0; sessionStorage.removeItem("snyvi.inbox.desk"); } catch {}
-    await libMod.show({ mode, recent: !!state.recent, desk, host: docEl, main, side: tocEl, rail, here: () => state.view === mode, waiting: waitingRow, rel, plural, kindTag, fetchDoc, toast,
+    await libMod.show({ recent, desk, host: docEl, main, side: tocEl, rail, here: () => state.view === "inbox", waiting: waitingRow, rel, plural, kindTag, fetchDoc, toast,
       // A project's folder and the reader's home, so two of one name are told apart.
       root: id => state.tree.find(p => p.id === id)?.root || "", home: () => state.desks?.home || "",
-      openDoc: id => showDoc(id, true), next: openNext, clear: clearQueue, start: () => showStart(true), pin,
+      openDoc: id => showDoc(id, true), next: openNext, clear: clearQueue, start: () => showHelp(true), pin,
       renameProject: async (id, name) => {
         if (!(await post(`/api/projects/${id}/rename`, { name }))?.ok) return false;
         await applyRename("project", id);
@@ -44,14 +53,6 @@
         if (r.kind === "desk") { await deskApi(r.restore, {}); await loadDesks(); return true; }
         return !!(await post(r.restore, r.kind === "aside" || r.kind === "lately" ? { ids: [Number(r.id)] } : null))?.ok;
       } });
-  }
-  async function showLibrary(push = true) {
-    if (push) leave();
-    offDesk();
-    state.view = "library"; state.doc = null; state.previous = null; state.comparing = null; state.browseRoot = null;
-    document.title = "Library · snyvi";
-    if (push) history.pushState({ library: true }, "", "/library");
-    await listOn("library", push);
   }
   /** Called wherever the page marks where it is (02a-nav.js): the list lets
    *  go of its rows and its preview once the Stage shows something else, and

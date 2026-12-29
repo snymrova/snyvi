@@ -123,7 +123,6 @@ export function close(back = true) {
   el.hidden = true;
   el.querySelector(".pp-body").replaceChildren();
   if (was?.kind === "onyou") c.trayClosed?.();
-  was?.closed?.();
   if (back && opener?.isConnected) opener.focus({ preventScroll: true });
   return true;
 }
@@ -266,9 +265,8 @@ function prose(html) {
 }
 
 const KINDS = {
-  /* 2.2: a screen its own chunk draws and listens to (an organization's
-   * proposal, gap or paste, ui/org.js): the Peep only holds the node, and
-   * says when it was put away (`ref.closed`). */
+  /* What its own chunk draws and listens to (a day of This week's log,
+   * ui/today.js): the Peep only holds the node. */
   node: ref => ({ title: ref.title, node: ref.node }),
   async doc(ref) {
     const j = await get(`/api/docs/${encodeURIComponent(ref.v)}`), d = j.doc || {};

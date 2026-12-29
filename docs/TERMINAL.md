@@ -540,7 +540,7 @@ reader's shape; and bytes reach a PTY's input from the reader's keys alone.
   session's `PATH` and in `SNYVI_ROUTINE_DIR`
 - the last line of a run's last message is read for two words
   (`routine::outcome`): `nothing:` and `finished:`. `finished:` ends the
-  routine, which is undone by one press in News; neither can start,
+  routine, which is undone by one press in its sheet; neither can start,
   widen or change anything
 - a when with no `every` is once: it rings one time and the routine ends
 - one session a desk at a time, eight routines a desk, 25 minutes and the

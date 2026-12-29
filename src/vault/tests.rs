@@ -66,7 +66,7 @@ fn put(s: &Store, name: &str, label: &str, orgs: &[i64]) -> Result<i64> {
 
 fn refused<T: std::fmt::Debug>(r: Result<T>) -> String {
     let e = r.unwrap_err();
-    e.downcast_ref::<crate::record::Refused>()
+    e.downcast_ref::<crate::org::Refused>()
         .unwrap_or_else(|| panic!("not a refusal: {e:#}"))
         .0
         .clone()

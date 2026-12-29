@@ -98,7 +98,7 @@ become 22):
 | mark | 20 px | the sidebar brand |
 | face | 22 px | toasts, the queue bar, ⌘K's "Nothing here yet" |
 | peek | 72 px, tilted | behind the aside card and the sidebar's update card (not Home's copy) |
-| hero | 44 px | Welcome, the empty Inbox, the desktop's first frame (asleep), the daemon's 404 (oops) |
+| hero | 44 px | the empty Documents list, the desktop's first frame (asleep), the daemon's 404 (oops) |
 | icon | 16–512 | app icon, favicon (redrawn per accent) |
 
 **The state machine.** The list of faces is closed:
@@ -106,7 +106,7 @@ become 22):
 ```mermaid
 stateDiagram-v2
   direction LR
-  rest --> glad: something went right<br/>(Welcome, theme chosen, "Connected.",<br/>a desk's last open note ticked)
+  rest --> glad: something went right<br/>(theme chosen, "Connected.",<br/>a desk's last open note ticked)
   rest --> whoa: something arrived
   rest --> oops: snyvi could not do it
   rest --> love: the waiting count reached 0
@@ -131,7 +131,7 @@ Adding a face means adding it to this diagram *and* to `FACES` in
 
 ### 2.3 When the mascot appears, and when it never does
 
-**It appears (earned moments):** empty states; first run and Welcome;
+**It appears (earned moments):** empty states; the first run;
 something arriving; the queue emptying; a small failure snyvi is sorry
 about; the aside card;
 milestones: a desk's last open note ticked, said by the mark in the
@@ -278,7 +278,7 @@ first time it is slightly off.
   in `kbd`; in text, `Label · Ctrl K`. Never "(Esc)", two spaces, or a
   hard-coded ⌘.
 - **Empty state:** **one sentence + one button**, plus the `hero` mascot
-  when the page is otherwise empty (Welcome, the Inbox).
+  when the page is otherwise empty (Documents).
 - **Ask twice:** one `armed(btn, {label, sub})`, one 3 s constant. The
   button reads "Close desk?"; its tip "Ends 3 panels · click again", with
   the real count.
@@ -393,7 +393,7 @@ True in 1.7.2, and the rule:
 - **A failed Undo keeps its Undo** ("Could not bring it back · Retry"). A
   document prune already took (410) settles, with no face.
 - **A failed load says so, never "empty":** "Could not reach snyvi · Retry"
-  in the section's place (rung 3), never Welcome or an empty list.
+  in the section's place (rung 3), never an empty list.
 
 ### 4.4 Undo, and the rare ask
 
@@ -421,7 +421,7 @@ True in 1.7.2, and the rule:
 - **After the window: Removed · Show.** `GET /api/removed` lists, newest
   first until prune, the documents (one row per lineage), desk notes,
   closed panels and dismissed asides that can come back, each with its
-  restore route. The Inbox foot shows "N removed · Show" (like the
+  restore route. The foot of Documents shows "N removed · Show" (like the
   projects' way-back row); the desk rail shows "N removed" under Notes and
   Panels. Both open a list with Undo on each row.
 
@@ -562,7 +562,7 @@ They replace 21 font sizes, 16 radii, 4 raw shadows and 13 z-index values.
 | `--fs-ui` | 13 | **default chrome**: rows, buttons, menus; `body` |
 | `--fs-body-s` | 14 | dialogs, cards |
 | `--fs-h3` | 20 | card and dialog titles |
-| `--fs-h2` | 26 | page titles (Inbox, Desks) |
+| `--fs-h2` | 26 | page titles (Today, Documents) |
 | `--fs-h1` | 34 | document title |
 | `--fs-read` | 17 · 18 · 15 | prose, by `data-font`: Inter 17, serif 18, mono 15 |
 
@@ -598,7 +598,7 @@ menu, tip, toast · `--shadow-3` dialog.
 
 ```
 --z-base 0 · --z-sticky 10 (queue bar, heads) · --z-rail 20 · --z-dialog 30
---z-pop 40 (menus, popovers) · --z-tip 50 · --z-toast 60 · --z-over 70 (fullscreen diagram, game)
+--z-pop 40 (menus, popovers) · --z-tip 50 · --z-toast 60 · --z-over 70 (fullscreen diagram)
 ```
 
 A change: toasts used to sit under dialogs. Now an answer is never hidden
@@ -669,7 +669,6 @@ True in 1.7.2, and the rule:
 - The arrival wash and a jump's `.flash` become an outline. Scrolls are
   instant.
 - The Undo clock pauses on hover and focus in both modes (§4.4).
-- The game's respawn blink is 250 ms or slower, and follows the setting.
 
 ### 7.4 Loading
 
@@ -717,10 +716,10 @@ five kinds plus the icon button.
   `#ctx`, hover is `--rule`, selection `--accent-bg`, and `pointermove`
   moves the selection, so one row lights and Enter acts on it.
 - **Dialogs:** one `.dlg-title` (`--fs-h3`), `--r-md`, `--shadow-3`; Esc
-  closes (the game and the Connect ask too) and focus returns to the
+  closes (the Connect ask too) and focus returns to the
   opener. The diagram's full screen takes focus, makes the page inert, and
-  reads "Exit full screen" with `aria-pressed`. Welcome and Start focus
-  their `h1`.
+  reads "Exit full screen" with `aria-pressed`. Help focuses
+  its `h1`.
 - **Peep** (2.1, `ui/peep.js`): the one overlay that opens a thing where
   the reader is, without leaving the page: a document, a desk, a panel's
   screen, a file in a desk's folder, a note, a PR, a link, a row of Needs

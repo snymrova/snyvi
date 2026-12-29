@@ -17,8 +17,8 @@ const save = () => { try { sessionStorage.setItem("snyvi.nav.places", JSON.strin
 /** What the step on screen is called: a desk is its panels. */
 function name() {
   const p = location.pathname;
-  if (p === "/") return "Home";
-  if (p === "/inbox") return "Inbox";
+  if (p === "/") return "Today";
+  if (p === "/inbox") return "Documents";
   if (p === "/desks") return "Desks";
   const t = document.title.replace(/ · snyvi$/, "");
   return p.startsWith("/desk/") ? t.replace(/ · desk$/, " · panels") : t;

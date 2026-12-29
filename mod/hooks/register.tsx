@@ -18,7 +18,7 @@ const band = atom({ plugin: 'snyvi', key: 'band' } as const, '')
 type Link = { url: string; token: string; pane: string }
 let link: Link | null = null
 /** The pane's thread, as the band last read it: what the CI timer watches. */
-let thread: { pr?: string; ci?: string; merged?: string; pr_state?: string; stage?: string } | null = null
+let thread: { pr?: string; ci?: string; merged?: string; pr_state?: string } | null = null
 let away = false
 
 async function connect($: EngineInterface): Promise<Link | null> {
@@ -196,7 +196,7 @@ export const register: Register = on => {
     if (link) {
       await $.command.register({ name: 'note', description: 'Add a line to this desk’s notes, with no turn spent', argumentHint: '[text]', immediate: true })
       await $.command.register({ name: 'turn', description: 'What is waiting on you on this desk', immediate: true })
-      await $.command.register({ name: 'park', description: 'Park this panel’s thread, with the next step', argumentHint: '[next step]', immediate: true })
+      await $.command.register({ name: 'done', description: 'This panel’s thread is done', immediate: true })
       await $.command.register({ name: 'thread', description: 'This panel’s thread, in a few lines', immediate: true })
       round?.cancel()
       round = $.clock.after(0, () => void bandRound($))
@@ -280,9 +280,9 @@ export const register: Register = on => {
     return {}
   })
 
-  on('command.run', { command: 'park' }, async ($, e) => {
-    const r = await call($, 'thread/move', { stage: 'parked', next: String(e.args || '').trim(), reader: true })
-    if (r?.status === 200) $.ui.toast(`Parked: ${r.json.thread.name}`)
+  on('command.run', { command: 'done' }, async $ => {
+    const r = await call($, 'thread', { done: true })
+    if (r?.status === 200) $.ui.toast(`Done: ${r.json.thread.name}`)
     else $.ui.toast(r?.json?.error || 'snyvi is not reachable')
     void refresh($)
     return {}
@@ -295,10 +295,9 @@ export const register: Register = on => {
       $.ui.log('This panel has no thread yet. Claude starts one with start_thread.')
       return {}
     }
-    $.ui.log(`${t.name} · ${t.stage}${t.notes?.length ? ` · ${t.notes.map((n: number) => `#${n}`).join(' ')}` : ''}`)
+    $.ui.log(`${t.name} · ${t.done ? 'done' : 'open'}${t.notes?.length ? ` · ${t.notes.map((n: number) => `#${n}`).join(' ')}` : ''}`)
     if (t.folder || t.branch) $.ui.log(`${t.folder || ''}${t.folder && t.branch ? ' · ' : ''}${t.branch || ''}${t.commits ? ` · ${t.commits} commits` : ''}`)
     if (t.pr) $.ui.log(`PR ${t.pr}${t.ci ? ` · CI ${t.ci}` : ''}${t.merged ? ` · merged ${t.merged.slice(0, 7)}` : ''}`)
-    if (t.next) $.ui.log(`next: ${t.next}`)
     return {}
   })
 }

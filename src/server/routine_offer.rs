@@ -238,7 +238,7 @@ fn offer_again(
 }
 
 /// A live routine offered again: its line and its times are written now and
-/// said in News, with Undo. What it may run is its files' to say (2.5): if
+/// said on its row, with Undo. What it may run is its files' to say (2.5): if
 /// they changed, it runs on from its allowed copy and one card asks.
 async fn update_live(app: &App, r: &Routine, root: &FsPath, c: &routine::Change, by: &str) -> Done {
     let (root2, rr) = (root.to_path_buf(), r.clone());
@@ -261,20 +261,8 @@ async fn update_live(app: &App, r: &Routine, root: &FsPath, c: &routine::Change,
             return Ok(false);
         }
         if !said_change.is_empty() {
-            let text = format!("{} changed {}: {said_change}", by, r.name);
-            crate::news::add(
-                conn,
-                r.desk_id,
-                &crate::news::New {
-                    kind: "changed",
-                    text: &text,
-                    undo: &undo,
-                    by,
-                    routine_id: r.id,
-                    ..Default::default()
-                },
-                now,
-            )?;
+            let text = format!("{by} changed {said_change}.");
+            routine::said::say(conn, r, "changed", &text, "", &undo, now)?;
         }
         Ok(true)
     });
@@ -291,7 +279,7 @@ async fn update_live(app: &App, r: &Routine, root: &FsPath, c: &routine::Change,
     let mut told = format!("Updated /{}, the one routine for it on this desk.", c.name);
     if !said_change.is_empty() {
         told.push_str(&format!(
-            " Live now: {said_change}. The user sees it in News, with Undo."
+            " Live now: {said_change}. The user sees it on the routine's row, with Undo."
         ));
     }
     if matches!(file, "changed") {
@@ -341,10 +329,4 @@ pub(crate) fn undo_change(app: &App, undo: &serde_json::Value) -> anyhow::Result
     };
     app.store
         .clocked(|conn, now| routine::change(conn, id, &c, now))
-}
-
-/// News's Undo for a routine that ended (2.5): it runs again.
-pub(crate) fn undo_ended(app: &App, id: i64) -> anyhow::Result<bool> {
-    app.store
-        .clocked(|conn, now| routine::act(conn, id, routine::Act::Again, now))
 }

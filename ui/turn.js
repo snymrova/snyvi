@@ -79,8 +79,7 @@ const STILL_S = 2 * 86400, STILL_KINDS = ["do", "merge", "key", "run"];
 function byHtml(env, w, extra = "", lead = "") {
   const { esc } = env, p = env.panel(w);
   const who = /^claude/i.test(w.by || "") ? "Claude" : w.by || "an agent";
-  const where = w.kind === "tell" ? "snyvi · after the merge · a panel drafts it: /snyvi:post"
-    : w.kind === "due" ? "due" : `${who} · ${p ? p.name : "panel closed"}`;
+  const where = w.kind === "due" ? "due" : `${who} · ${p ? p.name : "panel closed"}`;
   const desk = env.off && !env.grouped ? ` · <button type="button" class="tn-dn" data-a="tn-desk" data-w="${w.id}" data-tip="Go to desk" data-tip-sub="${esc(env.deskName(w))}">${esc(env.deskName(w))}</button>` : "";
   const again = w.asked > 1 ? ` · asked ${w.asked} times` : "";
   // 1.67: a hand-over two days old asks whose it is. It never retires by
@@ -130,7 +129,7 @@ function laterMenu(env, key, ds, asked, not) {
 function picks(env, w) {
   const { esc } = env;
   return (w.options || []).map((o, i) => `<button type="button" class="tn-opt${i === w.recommended ? " rec" : ""}" data-a="tn-pick" data-w="${w.id}" data-v="${esc(o)}"${i === w.recommended ? ` aria-label="${esc(o)}, recommended" data-tip="Recommended" data-tip-sub="by ${esc(w.by || "the agent")}"><span class="tn-star" aria-hidden="true">★</span>` : ">"}${esc(o)}</button>`).join("") +
-    (w.kind === "tell" ? "" : `<button type="button" class="tn-opt quiet" data-a="tn-other" data-w="${w.id}">Other…</button>`);
+    `<button type="button" class="tn-opt quiet" data-a="tn-other" data-w="${w.id}">Other…</button>`;
 }
 
 /** The field Other… or Something's off… opens under a turn. */
@@ -154,7 +153,7 @@ export function card(env, w, group = null) {
   if (w.answered_at) return saidRow(env, w);
   if (w.kind === "run") return runRow(env, w);
   const { esc } = env, quiet = w.quiet_at > 0 && w.kind !== "decide";
-  const kind = w.kind === "decide" || w.kind === "tell" ? "" : w.kind;
+  const kind = w.kind === "decide" ? "" : w.kind;
   const answers = ANSWERS[kind] || ["Done"];
   let buttons = !kind ? picks(env, w) : answers.map(o => o.endsWith("…")
     ? `<button type="button" class="tn-opt quiet" data-a="tn-change" data-w="${w.id}">${esc(o)}</button>`

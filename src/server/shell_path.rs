@@ -1,5 +1,5 @@
 //! The reader's shell PATH, and the two pieces of process care every
-//! routine's command shares (`routine_gate::run`, `script_run`).
+//! routine's command shares (`routine_gate::run`).
 //!
 //! A daemon started by systemd or launchd has almost no `PATH`, so a
 //! routine's `npm` or `gh` would not be found on it. The login shell's is

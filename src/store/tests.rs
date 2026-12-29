@@ -185,7 +185,7 @@ const OLD_2_4: &str = "DROP INDEX routines_org; ALTER TABLE routine_times DROP C
   ALTER TABLE routines DROP COLUMN retry_at; ALTER TABLE routines DROP COLUMN idle;
   ALTER TABLE routines DROP COLUMN outcome;";
 
-/// 1.71's step, taken back (step 43, `record::SCHEMA_1_71`): an
+/// 1.71's step, taken back (step 43, `org::past`): an
 /// organization's records, links, search, access table, log and proposals.
 /// With it 1.77's (step 48, `org::SCHEMA_1_77`): the organizations and each
 /// desk's place in one; the renamed columns go with their tables. And
@@ -2258,7 +2258,7 @@ fn a_1_62_routine_opens_with_its_one_hour_as_its_one_time() {
     );
     assert_eq!(r.gate.as_str(), "");
     // 2.5: an older routine is a command that never ended.
-    assert_eq!((r.kind.as_str(), r.ended_at, r.retry_at), ("command", 0, 0));
+    assert_eq!((r.ended_at, r.retry_at), (0, 0));
     let t = crate::routine::times::times_of(&conn, r.id).unwrap();
     assert_eq!(t.len(), 1);
     assert_eq!(
@@ -2386,7 +2386,7 @@ fn a_1_65_database_folds_its_copies_of_a_routine_into_one() {
 
 /// 1.77's step back to 1.76: the organizations gone, every `org_*` table
 /// keyed by the desk again, and no desk tag.
-/// What step 49 (1.78, `record::fields`) added, taken away again, and
+/// What step 49 (1.78, `org::past`) added, taken away again, and
 /// step 51's vault (1.80).
 const OLD_1_77: &str = "DROP TABLE vault_keys; DROP TABLE vault_grants; DROP TABLE vault_desks;
   DROP TABLE org_batches; DROP TABLE org_batch_rows;
@@ -2408,8 +2408,7 @@ const OLD_1_76: &str = "DROP TABLE orgs; DROP TABLE org_desks;
 /// A database 1.76 wrote opens in 1.77 (step 48) with what it had: the desk
 /// whose Organization was opened is an organization of that name with its
 /// records, its access level and its waiting proposal; the desk that never
-/// had one is in Personal; and what an agent files next is under the
-/// organization.
+/// had one is in Personal.
 #[test]
 fn a_1_76_database_opens_with_its_organization_and_the_rest_in_personal() {
     let dir = crate::store::tempdir::Dir::new("snyvi-orgs-1-77");
@@ -2453,27 +2452,16 @@ fn a_1_76_database_opens_with_its_organization_and_the_rest_in_personal() {
         (org.id, org.name.as_str(), org.personal),
         (omd, "OMD", false)
     );
-    assert_eq!(crate::org::waiting(&conn, org.id).unwrap(), 1);
-    assert_eq!(
-        crate::record::access::level(&conn, org.id, "people").unwrap(),
-        crate::record::access::Level::Do
-    );
+    // What it kept is under it still, though nothing reads it from 2.6.
+    let kept: (i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM org_proposals WHERE org_id = ?1),
+                    (SELECT level FROM org_access WHERE org_id = ?1 AND feature = 'people')",
+            [org.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, (1, 3));
     let rest = crate::org::of(&conn, &paths.data_dir, plain, 100).unwrap();
     assert!(rest.personal && rest.id != org.id);
-    // What an agent on the desk files now is the organization's, tagged.
-    crate::record::gap::report(
-        &conn,
-        org.id,
-        "What is the refund rule?",
-        "about",
-        "claude-code",
-        "p1",
-        110,
-    )
-    .unwrap();
-    crate::org::tag(&conn, org.id, "p1", omd, 110).unwrap();
-    assert!(crate::org::tags(&conn, org.id)
-        .unwrap()
-        .iter()
-        .any(|(kind, _, desk)| *kind == "g" && *desk == omd));
 }

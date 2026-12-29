@@ -1,26 +1,18 @@
 //! 1.77: organizations above desks, the window's side (`crate::org`, plan
-//! d97a1140ca).
+//! d97a1140ca; 2.6, plan e7ba646c34).
 //!
-//! Five routes, each behind the desk gate (the capability): the list the
-//! left side draws, making one, naming it or giving it a folder, moving a
-//! desk into it, and taking an empty one out of view. Its keys are the
-//! vault's grants (`api_vault`, 1.80). They are the reader's
-//! alone. No route an agent can reach makes an organization or moves a desk,
-//! because a move hands that desk's agents the organization's records, its
-//! keys by name and how far it may send: that is said to the reader before
-//! the press (`hands` in the list) and written in the organization's log
-//! after it.
-//!
-//! The routes about what an organization holds keep their
-//! `/api/desks/{id}/org/...` paths (`api_org`): a desk names its
-//! organization.
+//! The list the left side draws, making one, naming it, moving a desk into
+//! it, taking an empty one out of view, and its About. Its keys are the
+//! vault's grants (`api_vault`, 1.80). All are the reader's alone, behind
+//! the desk gate (the capability). No route an agent can reach makes an
+//! organization or moves a desk, because a move hands that desk's agents
+//! the organization's keys by name: that is said to the reader before the
+//! press (`keys` in the list).
 
 use super::*;
 use crate::org;
-use crate::record::log;
 
-/// Every organization in view with its desks, what waits in it, and the
-/// names of its keys: what a move into it would hand over.
+/// Every organization in view with its desks and the names of its keys: what a move into it would hand over.
 pub(crate) fn listed(app: &App) -> serde_json::Value {
     let r = app.store.clocked(|c, now| {
         let mut out = Vec::new();
@@ -33,6 +25,14 @@ pub(crate) fn listed(app: &App) -> serde_json::Value {
         Ok(out)
     });
     json!(r.unwrap_or_default())
+}
+
+/// What an organization refused, in its own words, or an error of ours.
+pub(crate) fn org_err(e: anyhow::Error) -> Response {
+    match e.downcast_ref::<org::Refused>() {
+        Some(r) => (StatusCode::CONFLICT, Json(json!({ "error": r.0 }))).into_response(),
+        None => err(e),
+    }
 }
 
 /// The organizations changed: every window draws its left side again.
@@ -63,37 +63,12 @@ pub(crate) struct NewOrgBody {
     pub(crate) desks: Vec<i64>,
 }
 
-/// Put one desk in an organization and write the move in its log, with the
-/// keys it handed over by name. Nothing is written when it was there.
+/// Put one desk in an organization. False when it was there.
 fn move_in(c: &rusqlite::Connection, org: i64, desk: i64, now: i64) -> anyhow::Result<bool> {
-    let Some(d) = crate::desk::get(c, desk)? else {
-        return crate::record::refuse(format!("there is no desk {desk}"));
-    };
-    if !org::place(c, desk, org, now)? {
-        return Ok(false);
+    if crate::desk::get(c, desk)?.is_none() {
+        return org::refuse(format!("there is no desk {desk}"));
     }
-    let keys = org::key_names(c, org)?;
-    let why = if keys.is_empty() {
-        "its agents read this organization's records".to_string()
-    } else {
-        format!(
-            "its agents read this organization's records and can use its keys: {}",
-            keys.join(", ")
-        )
-    };
-    log::add(
-        c,
-        &log::Entry {
-            desk: org,
-            who: "you",
-            act: "moved in",
-            title: &d.name,
-            why: &why,
-            ..Default::default()
-        },
-        now,
-    )?;
-    Ok(true)
+    org::place(c, desk, org, now)
 }
 
 /// Make an organization, with the desks named in it.
@@ -127,16 +102,9 @@ pub(crate) struct OrgBody {
     /// A new name. Naming Personal makes it an organization like any other.
     #[serde(default)]
     pub(crate) name: Option<String>,
-    /// A folder for its records, whole; empty goes back to snyvi's own.
-    #[serde(default)]
-    pub(crate) root: Option<String>,
-    /// The reader was told the folder is inside a git repository and said
-    /// yes: it is written into that repository's exclude file.
-    #[serde(default)]
-    pub(crate) in_repo: bool,
 }
 
-/// Name an organization, or give its records another folder.
+/// Name an organization.
 pub(crate) async fn set_org(
     State(app): S,
     headers: HeaderMap,
@@ -151,15 +119,11 @@ pub(crate) async fn set_org(
         if let Some(name) = &b.name {
             org::rename(c, id, name)?;
         }
-        if let Some(root) = &b.root {
-            org::set_root(c, id, root, b.in_repo)?;
-        }
         org::get(c, &app.paths.data_dir, id)
     });
     match r {
         Ok(Some(o)) => {
             orgs_moved(&app);
-            org_moved(&app, id);
             Json(json!({ "org": o })).into_response()
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
@@ -174,7 +138,7 @@ pub(crate) struct MoveBody {
 }
 
 /// Move a desk into an organization. It leaves the one it was in; its own
-/// files stay where they are, and the organization it left keeps its records.
+/// files stay where they are.
 pub(crate) async fn move_desk(
     State(app): S,
     headers: HeaderMap,
@@ -194,7 +158,6 @@ pub(crate) async fn move_desk(
     match r {
         Ok(Some(moved)) => {
             orgs_moved(&app);
-            org_moved(&app, id);
             Json(json!({ "moved": moved })).into_response()
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
@@ -218,6 +181,66 @@ pub(crate) async fn remove_org(
             orgs_moved(&app);
             Json(json!({ "ok": true })).into_response()
         }
+        Err(e) => org_err(e),
+    }
+}
+
+/// The folder of an organization the reader named, or the answer to give.
+fn root_of(app: &App, id: i64) -> Result<String, Box<Response>> {
+    match app
+        .store
+        .clocked(|c, _| org::get(c, &app.paths.data_dir, id))
+    {
+        Ok(Some(o)) => Ok(o.root),
+        Ok(None) => Err(Box::new(StatusCode::NOT_FOUND.into_response())),
+        Err(e) => Err(Box::new(err(e))),
+    }
+}
+
+/// What an organization is about (`org::about`), and where its file is.
+pub(crate) async fn org_about(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let root = match root_of(&app, id) {
+        Ok(r) => r,
+        Err(no) => return *no,
+    };
+    match org::about::read(&root) {
+        Ok(text) => Json(json!({ "text": text, "file": org::about::file(&root) })).into_response(),
+        Err(e) => err(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(crate) struct AboutBody {
+    text: String,
+    /// The text the reader was shown: what changed since is not written over.
+    was: String,
+}
+
+pub(crate) async fn set_org_about(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    Json(b): Json<AboutBody>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let root = match root_of(&app, id) {
+        Ok(r) => r,
+        Err(no) => return *no,
+    };
+    match org::about::write(&root, &b.text, &b.was) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
         Err(e) => org_err(e),
     }
 }

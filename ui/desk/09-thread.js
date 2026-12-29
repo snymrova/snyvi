@@ -12,20 +12,18 @@
  * here.
  */
 
-/** How long a shipped thread stays on its panel's row, while that panel has
- *  not taken up another; and how long an answer stays with it. */
-const SHIPPED_SHOWN = 12 * 3600;
-
 let filed = { threads: [], turns: [], suggestions: [] }, filedAt = null, filedGet = null, filedOff = null;
-/** A row just put away, holding its Undo: { k: "t" | "w" | "g" | "s", id,
+/** A row just put away, holding its Undo: { k: "t" | "d" | "w" | "g" | "s", id,
  *  text, pane, ids }, a thread's pane when it was that panel's, so its Undo
- *  stays there; for "g", a card's open questions put away as one, by `ids`. */
+ *  stays there; "d" is a thread said Done, and `at` where that was pressed;
+ *  for "g", a card's open questions put away as one, by `ids`. */
 let filedGone = null, filedTimer = 0;
 /* The write a ✕ here is making. Its Undo waits for it: a restore that
  * reached the daemon before its remove would be undone by the remove. */
 let filedWrite = Promise.resolve();
 const filedAway = call => () => (filedWrite = call());
-/** The field open on a thread or a turn: { kind: "rename" | "other" | "change", id }. */
+/** The field open on a thread or a turn: { kind: "rename" | "other" | "change", id }.
+ *  A rename is on the panel's row, or on the change's, in Notes (`at`). */
 let thField = null, thDraft = "";
 /** Answers given here, kept for Send now until sent or the panel moves on. */
 const sendable = new Map();
@@ -38,7 +36,7 @@ function filedNow(d) {
 
 /** Your turn and Suggested are not on the rail any more: they rise in the
  *  corner and wait behind its pill (10-onyou.js), where nothing they do
- *  moves the page. A thread is on its panel's row (`threadChip`); one no
+ *  moves the page. A thread is on its panel's row (`threadDone`); one no
  *  panel is moving is on no list (#109). */
 
 /** A turn this desk shows. Claude's own question dialog is on screen in its
@@ -65,14 +63,10 @@ const goneRow = (k, id, text, esc) => `<li class="dk-note gone" role="status"><s
  *  (src/thread.rs `mark_rest`: a panel holds one thread, its latest); a
  *  panel closed since the list was read is said here too. */
 const restOf = (d, t) => t.rest || (slotOf(d, t.pane) ? "" : "panel closed");
-const shippedFresh = (t, now) => now - (t.shipped_at || t.moved_at) < SHIPPED_SHOWN;
 
-/** The thread a panel holds, for its row: the one it last took up, unless
- *  that one shipped long enough ago to be done with. */
+/** The thread a panel is at: the open one it last took up. */
 function paneThread(d, pane) {
-  if (filedAt !== d.id) return null;
-  const now = Date.now() / 1000;
-  return filed.threads.find(t => t.pane === pane && !restOf(d, t) && (t.stage !== "shipped" || shippedFresh(t, now))) || null;
+  return filedAt !== d.id ? null : filed.threads.find(t => t.pane === pane && !t.done && !restOf(d, t)) || null;
 }
 
 /** A thread in its tip: where it lives, what git and gh were seen to do, its
@@ -90,47 +84,30 @@ function threadSub(t) {
 
 
 /** The field a thread's Rename… opens, in its line. */
-const thInput = t => !thField || thField.id !== t.id ? ""
-  : thField.kind === "rename" ? `<input class="th-in" data-for="rename" placeholder="The thread's name" aria-label="A new name" spellcheck="false">`
-  : thField.kind === "told" ? `<input class="th-in" data-for="told" type="url" placeholder="Where it went out: https://…" aria-label="Where it was told: a URL" spellcheck="false">` : "";
+const thInput = (t, at = "notes") => thField && thField.kind === "rename" && thField.id === t.id && (thField.at || "") === at
+  ? `<input class="th-in" data-for="rename" placeholder="The thread's name" aria-label="A new name" spellcheck="false">` : "";
 
-/** A panel's thread, on the panel's own row: its stage, as a small chip
- *  beside the name, and the rest -- the thread's name, the PR, the checks
- *  or the merge, its notes, where it lives -- in the chip's tip. A line of
- *  its own under the row (1.26) said one bare word, "building", and made
- *  every panel with a thread two rows (#105). Its menu is the chip's
- *  right-click and the panel's own. A thread shipped shows ✓ until its
- *  panel takes up another, or for `SHIPPED_SHOWN`; then it is gone from the
- *  desk, kept, and on Home. */
-function threadChip(d, pane, esc) {
-  const t = paneThread(d, pane);
+const DONE_TIP = "its work is finished; a merge says so by itself";
+/** Done, among a panel's own tools, while a thread is open there (2.6). The
+ *  thread itself is said nowhere on the row: it had a mark for each of
+ *  eight stages, which 24 threads in 435 ever moved through (audit
+ *  d027acc933). It is open until its PR merges, or until this. What it is,
+ *  its PR and its notes are the button's tip, and the row in Notes. */
+function threadDone(d, v, esc) {
+  const t = paneThread(d, v.id);
   if (!t) return "";
-  const shipped = t.stage === "shipped";
-  // Shipped by a merge and not yet told is a hollow ✓; told, with where, is
-  // the solid one (1.48, src/told.rs).
-  const untold = shipped && t.merged_at && !t.told_at;
-  const facts = [
-    t.pr ? `PR ${t.pr}` : "",
-    t.merged ? `merged ${t.merged.slice(0, 7)}` : t.ci ? `CI ${t.ci}` : "",
-    t.notes.length ? t.notes.map(n => `#${n}`).join(" ") : "",
-    t.told_at ? `told${t.told_url ? ` at ${t.told_url}` : t.told_how === "none" ? ": no one needed to know" : ""}` : untold ? "not told yet: Told at… in its menu" : "",
-  ].filter(Boolean);
-  // 1.68: the stage is a mark at the row's end, its word in the tip and for
-  // a screen reader. As a pill it took a third of the row from the panel's
-  // name, the one thing that tells two panels apart.
-  const word = t.told_at ? "✓ told" : shipped ? "✓ shipped" : t.stage;
-  return `<span class="dk-pth${shipped ? " shipped" : ""}${untold ? " untold" : ""}" data-stage="${esc(t.stage)}" data-t="${t.id}" data-tip="${esc(t.name)}" data-tip-sub="${esc([word.replace("✓ ", ""), ...facts, threadSub(t)].filter(Boolean).join(" · "))}">` +
-    `<span class="th-mark" aria-hidden="true">${shipped ? "✓" : ""}</span><span class="th-word vh">${esc(word)}</span></span>`;
+  const facts = [t.pr ? `PR ${t.pr}${t.ci ? `, checks ${t.ci}` : ""}` : "", t.notes.map(n => `#${n}`).join(" "), threadSub(t)].filter(Boolean).join(" · ");
+  return `<button type="button" class="th-ok" data-a="th-done" data-t="${t.id}" data-tip="Done: ${esc(t.name)}" data-tip-sub="${esc(facts)}" aria-label="Done: ${esc(t.name)}">✓ Done</button>`;
 }
 
-/** Under a panel's row, only for a moment: a thread just removed, with its
- *  Undo, or the field its Rename… opened. */
+/** Under a panel's row, only for a moment: a thread just said done or
+ *  removed, with its Undo, or the field its Rename… opened. */
 function threadLine(d, pane, esc) {
-  const gone = filedGone && filedGone.k === "t" && filedGone.pane === pane ? filedGone : null;
-  if (gone) return goneRow("t", gone.id, gone.text, esc);
+  const gone = filedGone && (filedGone.k === "t" || filedGone.k === "d") && !filedGone.at && filedGone.pane === pane ? filedGone : null;
+  if (gone) return goneRow(gone.k, gone.id, gone.text, esc);
   const t = paneThread(d, pane);
   if (!t) return "";
-  const field = thInput(t);
+  const field = thInput(t, "");
   return (field ? `<li class="th-edit" data-t="${t.id}">${field}</li>` : "") + errLine(`t${t.id}`, esc);
 }
 
@@ -216,7 +193,7 @@ function turnCard(d, f, w, esc) {
 function asksOf(pane) {
   const d = current();
   if (!d || filedAt !== d.id) return 0;
-  const ws = filed.turns.filter(w => w.pane === pane && shown(w) && fresh(d, w) && !(w.quiet_at > 0) && w.kind !== "due" && w.kind !== "tell");
+  const ws = filed.turns.filter(w => w.pane === pane && shown(w) && fresh(d, w) && !(w.quiet_at > 0) && w.kind !== "due");
   return new Set(ws.map(w => w.ask_group || w.id)).size;
 }
 /** The chip's click: the tray, at that panel's newest card, lit. */
@@ -236,23 +213,23 @@ function trayOf(d, f, w) {
   return open.every(x => x.quiet_at > 0) ? "quiet" : "older";
 }
 
-/** The shelf a card is on, as the daemon has it (`onyou::shelf_of`): a
- *  question is an agent waiting, a merge's tick is News, the rest To do. */
-const shelfOf = w => w.kind === "decide" ? "waiting" : w.kind === "tell" ? "news" : "todo";
+/** Whether a card is an agent stuck on the reader, or a thing only the
+ *  reader can do (`onyou::shelf_of`): the first come first. */
+const waits = w => w.kind === "decide";
 
 /** The tray's cards of one list, newest first, so the one that just rang
  *  is at the top (U6); by when each was asked, so an answer keeps its card's
  *  place. `open` is every card not gone quiet, whole, whatever its age
  *  (1.67: half an hour old it was one dimmed line under "Older"); a quiet
- *  one is one line until opened. `shelf` keeps the cards of one tab. */
-function turnRows(d, f, esc, which, shelf = "") {
+ *  one is one line until opened. */
+function turnRows(d, f, esc, which) {
   const drawn = new Set(), env = T && tEnv(d, esc);
   return f.turns.filter(w => shown(w) && (!w.answered_at || sendable.has(w.id) || changing.has(w.id) || w.ask_group))
-    .sort((a, b) => b.id - a.id)
+    .sort((a, b) => waits(b) - waits(a) || b.id - a.id)
     .map(w => {
       const k = w.ask_group || w.id;
       const tray = trayOf(d, f, w);
-      if (drawn.has(k) || (which === "open" ? tray !== "fresh" && tray !== "older" : tray !== which) || (shelf && shelfOf(w) !== shelf)) return "";
+      if (drawn.has(k) || (which === "open" ? tray !== "fresh" && tray !== "older" : tray !== which)) return "";
       drawn.add(k);
       if (which === "quiet" && qClamp && !oldOpen.has(k) && T) {
         const n = w.ask_group ? groupOf(f, k).filter(x => !x.answered_at).length : 1;
@@ -350,7 +327,7 @@ const threadOf = x => (x.thread && filedAt === deskId && filed.threads.find(y =>
  *  the note, whose text has the row (#95). */
 function threadWords(x) {
   const t = threadOf(x);
-  return t ? `in the thread ${t.name} (${t.stage})` : "";
+  return t ? `in the thread ${t.name}${t.done ? " (done)" : ""}` : "";
 }
 
 /** This desk's threads, turns and suggestions, asked for once unless a
@@ -383,50 +360,43 @@ function forgetFiled() {
 
 /** A ✕ here: the row goes at once and holds its Undo for as long as a
  *  note's does. */
-function putAway(k, id, text, pane = "", ids = null) {
+function putAway(k, id, text, pane = "", ids = null, at = "") {
   clearTimeout(filedTimer);
-  filedGone = { k, id, text, pane, ids };
+  filedGone = { k, id, text, pane, ids, at };
   filedTimer = setTimeout(() => { filedGone = null; if (current()) rail(); }, BACK_MS);
 }
 
-const PATH = { t: "threads", w: "turns", g: "turns", s: "suggestions" };
+const PATH = { t: "threads", d: "threads", w: "turns", g: "turns", s: "suggestions" };
 
-/** The menu on a thread, on its panel's row: right-click, or its ⋯. What a
- *  reader does to a thread, not the agent's stages: Done, for work that
- *  shipped where the panel did not see it, which the panel hears at its next
- *  prompt. No Park: a thread no panel is moving is on no list (#109). */
+/** The menu on a thread, on its row in Notes: Done, for work whose end the
+ *  panel did not see; the panel hears it at its next prompt. */
 function threadMenu(card) {
-  const t = filed.threads.find(x => x.id === +card.dataset.t), d = current();
+  const t = filed.threads.find(x => x.id === +card.dataset.t), d = current(), at = card.dataset.at ?? "notes";
   if (!t || !d) return null;
   return { head: t.name, items: [
-    t.stage !== "shipped" && { label: "Done", run: () => act({ dataset: { a: "th-move", t: String(t.id), stage: "shipped" } }) },
-    // Where the world heard of it: a release, a post (1.48, src/told.rs).
-    t.stage === "shipped" && { label: t.told_at ? "Told at… (change)" : "Told at…", moves: 1, run: () => { thField = { kind: "told", id: t.id }; thDraft = t.told_url || ""; rail(); } },
-    { label: "Rename…", moves: 1, run: () => { thField = { kind: "rename", id: t.id }; thDraft = t.name; rail(); } },
+    !t.done && { label: "Done", run: () => act({ dataset: { a: "th-done", t: String(t.id), v: at } }) },
+    { label: "Rename…", moves: 1, run: () => { thField = { kind: "rename", id: t.id, at }; thDraft = t.name; rail(); } },
     "rule",
     { label: "Remove", danger: true, run: () => act({ dataset: { a: "th-x", t: String(t.id) } }) },
   ] };
 }
 
 /** The panel's own menu carries its thread's entries, named as the
- *  thread's, since a panel's "Done" or "Rename…" would say the panel: the
- *  chip has no ⋯ of its own, and the keyboard reaches the row, not the chip. */
+ *  thread's, since a panel's "Done" or "Rename…" would say the panel. */
 function threadItems(v) {
   const d = current(), t = d && paneThread(d, v.id);
-  const m = t && threadMenu({ dataset: { t: String(t.id) } });
+  const m = t && threadMenu({ dataset: { t: String(t.id), at: "" } });
   if (!m) return [];
   const say = { "Done": "Thread done", "Rename…": "Rename thread…", "Remove": "Remove thread" };
   return ["rule", ...m.items.filter(Boolean).map(x => x === "rule" ? x : { ...x, label: say[x.label] || x.label }), "rule"];
 }
 
-async function moveThread(d, t, body, again = { a: "th-move", t: String(t.id), stage: body.stage || "" }) {
-  const was = { ...t };
-  // Told is a move, not a stage: the thread stays shipped, with where.
-  const stage = body.stage === "told" ? { stage: "shipped", told_at: Date.now() / 1000, told_url: body.url } : body.stage ? { stage: body.stage } : {};
-  Object.assign(t, stage, body.name ? { name: body.name } : {}, body.next != null ? { next: body.next } : {});
+async function renameThread(d, t, name) {
+  const was = t.name;
+  t.name = name;
   rail();
-  if (await told(again, `t${t.id}`, "Could not move it", () => Object.assign(t, was),
-    () => ctx.api(`/api/desks/${d.id}/threads/${t.id}/move`, body))) await getFiled(d.id, true);
+  if (await told({ a: "ch-rename", t: String(t.id) }, `t${t.id}`, "Could not rename it", () => { t.name = was; },
+    () => ctx.api(`/api/desks/${d.id}/threads/${t.id}/rename`, { name }))) await getFiled(d.id, true);
 }
 
 async function answer(d, w, text, again = { a: "tn-pick", w: String(w.id), v: text }, send = true) {
@@ -442,8 +412,8 @@ async function answer(d, w, text, again = { a: "tn-pick", w: String(w.id), v: te
   // unanswered card has no `answered_at`) are taken off again too, or the
   // card stayed answered here and left On you with nothing on the daemon.
   const back = () => { for (const k of Object.keys(w)) if (!(k in was)) delete w[k]; Object.assign(w, was); sendable.delete(w.id); };
-  // `quiet`: nothing is to be typed for this one -- a command Run typed, a
-  // tell's line -- so the daemon, which types now (1.67), leaves it too.
+  // `quiet`: nothing is to be typed for this one -- a command Run typed --
+  // so the daemon, which types now (1.67), leaves it too.
   const typable = sendable.has(w.id);
   let j = null;
   if (!await told(again, `w${w.id}`, "Could not answer", back,
@@ -609,13 +579,18 @@ async function filedAct(a, b, d) {
   const t = filed.threads.find(x => x.id === +b.dataset.t);
   const w = filed.turns.find(x => x.id === +b.dataset.w);
   const s = filed.suggestions.find(x => x.id === +b.dataset.s);
-  if (a === "th-move" && t) { if (b.dataset.stage) await moveThread(d, t, { stage: b.dataset.stage }); }
+  if (a === "th-done" && t) {
+    t.done = true;
+    putAway("d", t.id, `${t.name} · done`, t.pane, null, b.dataset.v || ""); rail();
+    await told({ ...b.dataset }, `t${t.id}`, "Could not say it is done", () => { t.done = false; filedGone = null; },
+      filedAway(() => ctx.api(`/api/desks/${d.id}/threads/${t.id}/done`, {})));
+  }
   else if (a === "th-x" && t) {
     filed.threads = filed.threads.filter(x => x !== t);
     putAway("t", t.id, t.name, restOf(d, t) ? "" : t.pane); rail();
     await told({ ...b.dataset }, `t${t.id}`, "Could not remove it", () => { filed.threads.push(t); filedGone = null; },
       filedAway(() => ctx.api(`/api/desks/${d.id}/threads/${t.id}/remove`, {})));
-  } else if (a === "tn-pick" && w) { changing.delete(w.id); await answer(d, w, b.dataset.v, undefined, w.kind !== "tell"); }
+  } else if (a === "tn-pick" && w) { changing.delete(w.id); await answer(d, w, b.dataset.v); }
   else if (a === "tn-rechange" && w) { changing.add(w.id); rail(); }
   else if (a === "tn-keep" && w) {
     // Still to do (C3): back in amber, and it does not go quiet again.
@@ -653,7 +628,7 @@ async function filedAct(a, b, d) {
     const ids = k === "g" && filedGone?.ids || [id];
     clearTimeout(filedTimer); filedGone = null; rail();
     if (await told({ ...b.dataset }, `${k}${id}`, "Could not put it back", () => {},
-      () => filedWrite.catch(() => {}).then(() => Promise.all(ids.map(x => ctx.api(`/api/desks/${d.id}/${PATH[k]}/${x}/restore`, {})))))) await getFiled(d.id, true);
+      () => filedWrite.catch(() => {}).then(() => Promise.all(ids.map(x => ctx.api(`/api/desks/${d.id}/${PATH[k]}/${x}/${k === "d" ? "undone" : "restore"}`, {})))))) await getFiled(d.id, true);
   }
   return true;
 }
@@ -711,10 +686,7 @@ async function saveField() {
   if (!d || !f) return;
   if (f.kind === "rename") {
     const t = filed.threads.find(x => x.id === f.id);
-    if (t && text) await moveThread(d, t, { name: text }); else rail();
-  } else if (f.kind === "told") {
-    const t = filed.threads.find(x => x.id === f.id);
-    if (t && text) await moveThread(d, t, { stage: "told", url: text }); else rail();
+    if (t && text) await renameThread(d, t, text); else rail();
   } else {
     const w = filed.turns.find(x => x.id === f.id);
     if (f.kind === "not") await laterGo(d, f.id, "not", text);
@@ -762,23 +734,10 @@ const THREAD_CSS = `
 .dk-sugcard { position: relative; padding: 7px 8px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--bg-raise); font-size: var(--fs-ui); }
 .sg-what { margin: 0; color: var(--fg); }
 .th-in { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 3px 6px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-micro); }
-/* A panel's thread: its stage, a mark at the end of the panel's row, before
-   the context (1.68; a pill with the word until then). Sixteen pixels,
-   whatever the stage, so the name has the row. A diamond, so it is never
-   taken for the panel's own dot: filled while the work moves (building in
-   the accent, review in amber, waiting grey), hollow before it starts or
-   while it is parked; shipped is a ✓. */
-.dk-pth { position: relative; flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: auto; color: var(--fg-3); font-size: var(--fs-micro); font-weight: 600; line-height: 16px; }
-.th-mark:empty { width: 7px; height: 7px; transform: rotate(45deg); background: currentColor; box-shadow: inset 0 0 0 1.5px currentColor; }
-.dk-pth:is([data-stage="idea"], [data-stage="planned"], [data-stage="parked"]) .th-mark { background: none; }
-.dk-pth[data-stage="planned"] { color: var(--fg-2); }
-.dk-pth[data-stage="parked"] { opacity: .6; }
-.dk-pth[data-stage="building"] { color: var(--accent); }
-.dk-pth[data-stage="review"] { color: var(--warn); }
-.dk-pth.shipped { color: var(--ok); }
-/* Shipped, not told: the same ✓, fainter until it is told. */
-.dk-pth.untold { opacity: .6; }
-.dk-focus .dk-pth + .ctx { margin-left: 0; padding-left: 0; }
+/* Done, among the panel's tools: a word, since a ✓ alone beside Stop and
+   Close is not read as the work's. */
+.dk-tools button.th-ok { width: auto; padding: 0 6px; margin-right: 2px; border: 1px solid var(--rule-2); font-size: var(--fs-micro); font-weight: 600; line-height: 1; white-space: nowrap; color: var(--fg-2); }
+.dk-tools button.th-ok:hover { color: var(--ok); }
 .th-edit { padding: 0 3px 2px 51px; }
 .th-edit .th-in { margin: 0; }
 .sg-cmd { display: block; margin-top: 4px; padding: 2px 5px; border-radius: var(--r-xs); background: var(--bg); font-family: var(--mono); font-size: var(--fs-micro); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
