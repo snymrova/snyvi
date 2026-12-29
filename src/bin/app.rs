@@ -218,29 +218,28 @@ fn main() {
             std::process::exit(1);
         }
     };
-    app.run(|_app, _event| {
+    app.run(|app, event| match event {
         // A `snyvi://` link on macOS arrives here, from the desktop, whether
         // the app was running or was started for it -- there is no argv for
         // a link on macOS. Anything else on the run loop is Tauri's own.
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Opened { urls } = _event {
-            match urls.into_iter().find(|u| u.scheme() == SCHEME) {
-                Some(u) => go(_app, u),
-                None => reveal_all(_app),
-            }
-        }
+        tauri::RunEvent::Opened { urls } => match urls.into_iter().find(|u| u.scheme() == SCHEME) {
+            Some(u) => go(app, u),
+            None => reveal_all(app),
+        },
         // The plugin saves every window on the way out, before this runs;
         // what it wrote is put inside the work area if it covers a monitor
         // (`keep_inside`).
-        if matches!(_event, tauri::RunEvent::Exit) {
+        tauri::RunEvent::Exit => {
             #[cfg(target_os = "linux")]
-            keep_inside(_app, None);
+            keep_inside(app, None);
             // In the order they were used in, which is not written as it
             // changes: the last is the one in front at the next start.
-            if let Some(open) = _app.try_state::<Open>() {
+            if let Some(open) = app.try_state::<Open>() {
                 open.save();
             }
         }
+        _ => {}
     });
 }
 
@@ -689,7 +688,9 @@ fn window(
     // its own while it asks the main thread for the monitors, and the main
     // thread takes the same lock as a new window is ready: from a command's
     // thread, the second window stopped the whole program (2.7).
-    let (handle, made) = (app.clone(), w.clone());
+    let made = w.clone();
+    #[cfg(target_os = "linux")]
+    let handle = app.clone();
     app.run_on_main_thread(move || {
         // Size and position from the last run, saved by the plugin on close.
         let _ = made.restore_state(REMEMBERED);
