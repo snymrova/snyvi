@@ -29,9 +29,17 @@
     const oy = !capability ? 0 : cornerMod?.onyou() ? cornerMod.tdCount() : boot.on_you || 0;
     if (n2Org.firstElementChild.textContent !== name) n2Org.firstElementChild.textContent = name;
     n2Org.disabled = !capability || !o;
-    const row = (view, href, key, ico, title, n) => `<a class="s-row${v === view ? ' active" aria-current="page' : ""}" href="${href}" data-nav="${view}" data-key="${key}">${icon(ico)}<span class="title">${title}</span>${n ? `<span class="n${view === "home" ? " hot" : ""}">${n}</span>` : ""}</a>`;
+    const row = (view, href, key, ico, title, n) => `<a class="s-row" href="${href}" data-nav="${view}" data-key="${key}">${icon(ico)}<span class="title">${title}</span>${n ? `<span class="n${view === "home" ? " hot" : ""}">${n}</span>` : ""}</a>`;
     const top = row("home", "/", "h", "today", "Today", oy) + row("inbox", "/inbox", "i", "doc", "Documents", state.waiting);
     if (top !== n2Was) n2Top.innerHTML = n2Was = top;
+    // Which row you are on is the row's state, not new rows, so a document
+    // opened from Documents rebuilds nothing before its paint.
+    for (const a of n2Top.children) {
+      const on = a.dataset.nav === v;
+      if (a.classList.contains("active") === on) continue;
+      a.classList.toggle("active", on);
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    }
     const title = v === "home" ? "Today" : v === "inbox" ? "Documents" : "";
     if (title !== hdWas) { hdWas = title; hdEl.hidden = !title; hdEl.firstElementChild.textContent = title; }
   }
