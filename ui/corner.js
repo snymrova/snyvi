@@ -406,6 +406,7 @@ async function offersLoad() {
  *  the first read too, so a line that came while no page was open is the
  *  first thing seen when one opens (#196). A muted friend's do not. */
 function linesIn() {
+  if (!c.toSay()) return;   // the window used last says it, and marks it said
   let at = 0;
   try { at = +c.store.get("snyvi.lines.at") || 0; } catch {}
   const novel = L.lines.filter(n => n.arrived_at > at);
@@ -423,7 +424,7 @@ function turnsIn(turns) {
   L.turns = turns;
   const fresh = turns.filter(w => !w.stale && !w.answered_at);
   if (!L.turnsSeen) { L.turnsSeen = new Set(fresh.map(w => w.id)); return; }
-  const novel = fresh.filter(w => !L.turnsSeen.has(w.id));
+  const novel = fresh.filter(w => !L.turnsSeen.has(w.id) && c.toSay(w.desk_id));
   for (const w of fresh) L.turnsSeen.add(w.id);
   // A desk hears its own in its tray; another desk's ask goes to the desk's
   // head line (1.70, ui/desk/10-onyou.js `elseLine`), with the chime, and
@@ -469,7 +470,7 @@ function ownRows() {
 }
 function says(key) {
   const { store } = c;
-  if (!OWN[key] || store.get(`snyvi.seen.${key}`)) return;
+  if (!OWN[key] || store.get(`snyvi.seen.${key}`) || !c.toSay()) return;
   const quiet = 600e3 - (Date.now() - (+store.get("snyvi.seen.at") || 0));
   if (quiet > 0) {
     const h = held();
@@ -499,8 +500,10 @@ function sayHeld() {
 /** A card rises: `kind` is doc, version, first, aside, friend, offer or
  *  turn. A burst is one card that counts the rest; a turn or an offer,
  *  which waits on the reader, rings. In an open tray nothing rises: it is
- *  drawn there already. */
+ *  drawn there already. With two windows open one of them says it (2.7):
+ *  `desk` is where it came from, and `here` is about what this page shows. */
 function rise(card) {
+  if (!card.here && !c.toSay(card.desk ?? card.turn?.desk_id ?? card.offer?.desk)) return redraw();
   const burst = L.card && Date.now() - L.card.since < BURST_MS;
   if (card.ring && Date.now() - L.rang >= BURST_MS) ring(card.turn ? `${card.turn.desk_name || "A desk"}: ${card.turn.text}` : card.line ? `A line from ${card.line.from}: ${card.line.text}` : `An offer to ${card.offer?.to || "a friend"}: ${card.offer?.title || card.offer?.text || ""}`);
   if (card.ring) L.rang = Date.now();
@@ -1598,7 +1601,7 @@ async function lineUndo(id) {
 function ring(what) {
   if (what && chimeOn()) chimedLast = { what, at: Date.now() };
   chime();
-  if (!document.hasFocus()) window.__TAURI_INTERNALS__?.invoke("plugin:window|request_user_attention", { label: "main", value: { type: "Informational" } }).catch(() => {});
+  if (!document.hasFocus()) window.__TAURI_INTERNALS__?.invoke("plugin:window|request_user_attention", { value: { type: "Informational" } }).catch(() => {});
 }
 
 let chimedLast = null;

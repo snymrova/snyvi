@@ -37,6 +37,12 @@
     online: boot.online || {},  // agent name -> how many of it hold a stream on the daemon now
     desks: null,                // what /api/desks said, for a window; a tab never has any
     deskId: null,               // the desk on screen, or null for the list of them
+    // The organization on the left side (11-orgs.js): the one a new window was
+    // opened on, else this window's own, else the last picked anywhere.
+    org: (() => { try { return +(new URLSearchParams(location.search).get("org") || sessionStorage.getItem("snyvi.org") || localStorage.getItem("snyvi.org")); } catch { return 0; } })(),
+    // The other windows (2.7, ui/frame.js `windows`): the organizations they
+    // show, and whether this one was used last. A tab has none.
+    win: { others: [], lead: true },
   };
 
   // ---------- helpers ----------

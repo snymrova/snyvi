@@ -696,18 +696,32 @@ The native window is worth having if you would rather not keep a browser
 on the machine, or you want the window to remember where you left it:
 size and position are restored on the next run.
 
-It also puts snyvi in the tray. Closing the window hides it rather than
-quitting — showing it again is instant, where starting a browser engine
+**Two organizations, two windows.** A window shows one organization: its
+desks and its Today. Click the organization's name at the top left, and
+press the two small windows at the end of another one's row (or Ctrl+click
+the row) to open that one beside it; ⌘K has it too, by its name. Each has
+its own desk, document, Back and Forward, size and place. An organization
+has one window, so opening one of its desks from the other window brings
+its own forward. A link or a notification goes to the window of the
+organization it belongs to, and to the one used last when that has none
+open. The windows you had open come back at the next start, and after an
+update. Documents, and Today's *Needs you*, are every organization's in
+both. A second window is a second page of the browser engine, about 105 to
+130 MB on Linux, and closing it gives that back.
+
+It also puts snyvi in the tray. Closing one of two windows closes it; its
+agents run on, since they are the daemon's. Closing the last one hides it
+rather than quitting — showing it again is instant, where starting a browser engine
 is the ~150 ms below — and the tray icon brings it back. Its menu has
 two items, show and quit, because everything about the library and the
 daemon belongs to `snyvi` itself. On Windows a left click on the tray
-toggles the window and a right click opens the menu; Linux's tray
+toggles the windows and a right click opens the menu; Linux's tray
 protocol sends no clicks, so there the menu answers both. Running
-`snyvi app` again also just shows the window you already have.
+`snyvi app` again also just shows the windows you already have.
 
 And from anywhere, without finding the tray: ⌘⇧Space on a Mac,
-Ctrl+Shift+Space on Windows and Linux, shows the window — or hides it,
-when it is the one in front. The key is a default and not a decision,
+Ctrl+Shift+Space on Windows and Linux, shows snyvi's windows — or hides
+them, when one is in front. The key is a default and not a decision,
 because a global shortcut wins over any program's own use of the same
 chord, and some have one (a spreadsheet selects its sheet with it):
 `SNYVI_SHORTCUT=Alt+F9` names another, in the usual spelling, and
@@ -715,7 +729,7 @@ chord, and some have one (a spreadsheet selects its sheet with it):
 is reported on the terminal and left with it. On a Wayland session
 there is no shortcut, since the interface it needs is X11's; the
 desktop's own keyboard settings do the same job there — bind a key to
-`snyvi app`, which shows the window that is already up rather than
+`snyvi app`, which shows the windows that are already up rather than
 opening another.
 
 The window has no title bar of the system's. The page is the frame: the
@@ -1376,6 +1390,9 @@ things of its own, both in that menu:
 - **About.** One plain file, `about.md` in the organization's folder, that
   says what it is. Edit it in the sheet or in your editor. A new session on
   one of its desks is handed the first lines of it.
+
+Two organizations can be open at once, each in a window of its own
+([Desktop](#desktop)).
 
 A desk moves to another organization from its ⋯ menu, which says first which
 keys that gives and takes. Its own files stay where they are.

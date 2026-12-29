@@ -697,4 +697,5 @@ relabels it, one the reader hid stays hidden), and the reader's ✕ and Undo are
 - **No IME composition.** Keys arrive as `keydown`, so dead keys and input
   methods that compose do not work yet.
 - **A pane is sized by the last window to ask**, as in tmux. Two windows on
-  one pane at different sizes take turns.
+  one pane at different sizes take turns, which is why an organization has
+  one window (2.7): two of snyvi's windows never show one desk.

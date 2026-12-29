@@ -62,8 +62,17 @@ impl ureq::unversioned::resolver::Resolver for Loopback {
 }
 
 pub fn health() -> Option<Value> {
+    health_of(None)
+}
+
+/// The daemon's health, and with `path` the organization the page there
+/// belongs to (`for_org`, 2.7).
+fn health_of(path: Option<&str>) -> Option<Value> {
+    let ask = path.map_or(String::new(), |p| {
+        format!("?for={}", crate::browse::urlencode(p))
+    });
     agent()
-        .get(&format!("{}/api/health", config::base_url()))
+        .get(&format!("{}/api/health{ask}", config::base_url()))
         .config()
         .timeout_global(Some(Duration::from_millis(400)))
         .build()
@@ -1452,7 +1461,8 @@ pub fn open_in_browser(url: &str) {
 /// window's page is connected; the window's own single-instance handling does
 /// the rest -- it navigates and comes forward.
 pub fn open_where_the_reader_is(url: &str) {
-    if window_is_up() && crate::desktop::hand_to_window(url) {
+    let (up, org) = window_for(url);
+    if up && crate::desktop::hand_to_window(url, org) {
         return;
     }
     open_in_browser(url);
@@ -1534,10 +1544,16 @@ pub fn mint_capability(paths: &Paths) -> Option<String> {
 /// Whether the daemon has a window's page connected. False when there is no
 /// daemon to ask, or when it is old enough not to answer -- both of which mean
 /// a browser, which is what the caller then does.
-pub fn window_is_up() -> bool {
-    health()
-        .and_then(|h| h.get("window").and_then(Value::as_bool))
-        .unwrap_or(false)
+///
+/// With it, the organization the page at `url` belongs to, so the link goes
+/// to that organization's window when there are two (2.7).
+pub fn window_for(url: &str) -> (bool, Option<i64>) {
+    let path = url.strip_prefix(&config::base_url());
+    let Some(h) = health_of(path) else {
+        return (false, None);
+    };
+    let up = h.get("window").and_then(Value::as_bool).unwrap_or(false);
+    (up, h.get("for_org").and_then(Value::as_i64))
 }
 
 /// Add an output to a desk's gallery (`snyvi gallery add`): inside a snyvi

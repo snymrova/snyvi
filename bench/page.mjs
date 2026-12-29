@@ -147,7 +147,11 @@ export async function leaveAndReturn() {
   document.querySelector("#side [data-nav=inbox]").click();
   await new Promise(r => setTimeout(r, 200));
   const leftBehind = document.querySelectorAll(".mmd").length;
-  const link = document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
+  // The list is a chunk of its own and its rows are fetched: on a busy machine
+  // they come after the 200 ms, so the link is waited for.
+  const row = () => document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
+  await until(row);
+  const link = row();
   if (!link) return { ok: false, why: "no link back to the document" };
   link.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));   // 2.0: a list row opens on a double click
   await new Promise(r => setTimeout(r, 100));
@@ -216,7 +220,9 @@ export async function revisitUsesCache() {
   try {
     document.querySelector("#side [data-nav=inbox]").click();
     await new Promise(r => setTimeout(r, 200));
-    const link = document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
+    const row = () => document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
+    for (let i = 0; i < 200 && !row(); i++) await new Promise(r => setTimeout(r, 25));
+    const link = row();
     if (!link) return { ok: false, why: "no link back to the document" };
     const t0 = performance.now();
     link.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));   // 2.0: a list row opens on a double click

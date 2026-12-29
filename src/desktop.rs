@@ -57,6 +57,21 @@ fn with_capability(url: &str, cap: &str) -> String {
     }
 }
 
+/// The key a link says its organization under, for the window program alone:
+/// it hands the link to that organization's window and takes the key off
+/// (`src/bin/app/windows.rs` `heading`, 2.7). A page never sees it.
+const TO_KEY: &str = "to";
+
+/// A URL saying whose window it belongs in, when that is known.
+fn headed(url: &str, org: Option<i64>) -> String {
+    let Some(org) = org else {
+        return url.to_string();
+    };
+    let (head, frag) = split_fragment(url);
+    let sep = if head.contains('?') { '&' } else { '?' };
+    format!("{head}{sep}{TO_KEY}={org}{frag}")
+}
+
 /// The scheme of a link that opens in the window rather than a browser:
 /// `snyvi://d/<id>` is the document at `/d/<id>`, and `snyvi://` alone is
 /// the viewer. The desktop hands such a link to `snyvi-app` (registered by
@@ -129,7 +144,9 @@ fn window_binary() -> Option<PathBuf> {
         .find(|c| c.is_file())
 }
 
-/// Hand a URL to a window that is already up, and raise it.
+/// Hand a URL to a window that is already up, and raise it: the window of
+/// `org`, the organization it belongs to, when there is one, and else the one
+/// used last.
 ///
 /// The window's own single-instance plugin does both: a second `snyvi-app`
 /// passes its argument to the first and exits, and the first navigates and
@@ -138,7 +155,7 @@ fn window_binary() -> Option<PathBuf> {
 ///
 /// Only ever called when the daemon says a window is connected. False means
 /// there is no window binary to hand it to, and the caller falls back.
-pub fn hand_to_window(url: &str) -> bool {
+pub fn hand_to_window(url: &str, org: Option<i64>) -> bool {
     if !crate::platform::has_display() {
         return false;
     }
@@ -146,7 +163,7 @@ pub fn hand_to_window(url: &str) -> bool {
         return false;
     };
     Command::new(&bin)
-        .arg(url)
+        .arg(headed(url, org))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -154,23 +171,26 @@ pub fn hand_to_window(url: &str) -> bool {
         .is_ok()
 }
 
-/// Open the viewer, with the capability this launch was given if it got one.
+/// Open the viewer, with the capability this launch was given if it got one,
+/// and the organization the page belongs to: the windows of last time come
+/// back too, and it goes in the one that is its own.
 ///
 /// The capability rides the native window's rung and no other: the rungs below
 /// it are browsers, and a browser is not the window panes are allowed in. A
 /// `None` here is a launch that could not mint one -- no daemon to ask, or one
 /// too old to know how -- and it opens a window that reads exactly as it always
 /// did and has no panes.
-pub fn open(url: &str, capability: Option<&str>) -> anyhow::Result<()> {
+pub fn open(url: &str, org: Option<i64>, capability: Option<&str>) -> anyhow::Result<()> {
     if crate::platform::has_display() {
         if let Some(bin) = window_binary() {
             // The mark rides on the first page only: the page keeps it for
             // the session, and the rungs below it are not windows anything
             // can raise, so they are opened unmarked. The capability rides
             // with it, for the same one page and the same reason.
+            let marked = marked(&headed(url, org));
             let marked = match capability {
-                Some(cap) => with_capability(&marked(url), cap),
-                None => marked(url),
+                Some(cap) => with_capability(&marked, cap),
+                None => marked,
             };
             // Replace this process: the window is the foreground program from
             // here on, and `snyvi app` should live exactly as long as it does.
@@ -278,6 +298,19 @@ mod tests {
         assert_eq!(
             marked("http://h:1/d/x?v=2#L4-L9"),
             "http://h:1/d/x?v=2&window=1#L4-L9"
+        );
+    }
+
+    #[test]
+    fn a_link_says_whose_window_it_belongs_in() {
+        assert_eq!(headed("http://h:1/d/x#L4", None), "http://h:1/d/x#L4");
+        assert_eq!(
+            headed("http://h:1/d/x#L4", Some(5)),
+            "http://h:1/d/x?to=5#L4"
+        );
+        assert_eq!(
+            marked(&headed("http://h:1/d/x?v=2", Some(5))),
+            "http://h:1/d/x?v=2&to=5&window=1"
         );
     }
 

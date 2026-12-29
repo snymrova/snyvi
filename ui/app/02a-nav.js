@@ -24,6 +24,7 @@
   function renderNav() {
     libLeft(); tdLeft();
     const o = orgNow(), v = state.view, name = o ? o.name : "snyvi";
+    state.win.say?.(o);
     // What Today's list holds: corner.js counts it once it has read it, and
     // until then it is the daemon's own count, in the first paint.
     const oy = !capability ? 0 : cornerMod?.onyou() ? cornerMod.tdCount() : boot.on_you || 0;

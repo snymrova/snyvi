@@ -183,10 +183,34 @@
           "markdownDescription": "Enables the allow_foreground command without any pre-configured scope."
         },
         {
+          "description": "Enables the org_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-org-window",
+          "markdownDescription": "Enables the org_window command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the showing command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-showing",
+          "markdownDescription": "Enables the showing command without any pre-configured scope."
+        },
+        {
           "description": "Denies the allow_foreground command without any pre-configured scope.",
           "type": "string",
           "const": "deny-allow-foreground",
           "markdownDescription": "Denies the allow_foreground command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the org_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-org-window",
+          "markdownDescription": "Denies the org_window command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the showing command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-showing",
+          "markdownDescription": "Denies the showing command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

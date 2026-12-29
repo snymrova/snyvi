@@ -225,8 +225,10 @@
         sessionStorage.setItem("snyvi.window", p.get("window") || "1");
         // Out of the address bar at once, and out of the history entry, so
         // Back never returns to a marked URL and no copied link carries it.
-        // Only the mark: a friend's code (`?pair=`) is the page's to read.
-        p.delete("window");
+        // Only the mark, and the organization this window was opened on, read
+        // already (01-shell.js): a friend's code (`?pair=`) is still to come.
+        if (p.has("org")) sessionStorage.setItem("snyvi.org", p.get("org"));
+        p.delete("window"); p.delete("org");
         history.replaceState(history.state, "", location.pathname + (p.size ? `?${p}` : "") + location.hash);
       }
       return sessionStorage.getItem("snyvi.window") || "";
@@ -240,4 +242,4 @@
    * fetched only where there is a window to ask, so a tab never carries it.
    * The chunk asks the window whether the page may -- an older window refuses
    * and keeps its own bar -- and draws nothing until it says yes. */
-  if (window.__TAURI_INTERNALS__) chunk("frame").then(m => m.frame(root, $), () => {});
+  if (window.__TAURI_INTERNALS__) chunk("frame").then(m => { m.frame(root, $); m.windows({ state, orgNow, pickOrg, showDesk }); }, () => {});

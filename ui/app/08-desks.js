@@ -220,6 +220,9 @@
     // desk what a list here said less of -- name, a count and a path with
     // nothing between them (A1) -- and a second board would drift from it.
     if (id == null) return showHome(push);
+    // A desk of an organization another window shows opens there (2.7). Back
+    // onto one leaves this window on its own Today, so Back is not stuck.
+    if (await inOther(orgOf(id)?.id, id)) { if (!push) { history.replaceState({ home: true }, "", "/"); showHome(false); } return; }
     if (push) leave();
     const was = state.view === "desk";
     state.view = "desk"; state.deskId = id; state.deskBehind = null; state.doc = null; state.previous = null; state.comparing = null; state.browseRoot = null;
@@ -505,7 +508,7 @@
     // state exists to be filled, and a reader there has nothing to lose.
     // Over a list, which since 2.6 is where a reader with nothing waiting
     // browses all of them, the arrival is a row.
-    const opens = state.view === "inbox" && !state.waiting && !docEl.querySelector(".k-row");
+    const opens = state.view === "inbox" && !state.waiting && !docEl.querySelector(".k-row") && toSay(d.desk?.id);
     // The document on screen has just been sent again. The page stays where
     // it is -- a reader mid-paragraph did not ask to be moved -- and the
     // arrival is offered instead of taken.
@@ -542,7 +545,7 @@
       await showDoc(d.id, true);
       // Nobody pressed anything: this one came in on its own, so it rises
       // in the corner, and settles there, in Lately.
-      corner(m => m.rise({ kind: "doc", key: `d${d.id}`, from: esc(`${d.sender || d.project} · just now`), title: d.title }));
+      corner(m => m.rise({ kind: "doc", key: `d${d.id}`, desk: d.desk?.id, from: esc(`${d.sender || d.project} · just now`), title: d.title }));
     }
     else if (superseded) {
       // The rail picks it up either way: a reader who misses the card finds
@@ -552,7 +555,7 @@
       // (#171).
       renderHistory();
       const over = overDesk() ? state.deskBehind : null;
-      corner(m => m.rise({ kind: "version", key: `d${d.id}`, from: "A newer version arrived", title: d.title, label: "Read it", go: () => showDoc(d.id, true, false, over != null && overDesk() && (state.deskBehind ?? state.deskId) === over) }));
+      corner(m => m.rise({ kind: "version", key: `d${d.id}`, here: 1, from: "A newer version arrived", title: d.title, label: "Read it", go: () => showDoc(d.id, true, false, over != null && overDesk() && (state.deskBehind ?? state.deskId) === over) }));
     }
     else listAgain();
   
