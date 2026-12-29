@@ -125,6 +125,23 @@ pub(crate) fn focus_age(app: &App) -> std::time::Duration {
 /// How long a page's last word that it was in front is good for on its own.
 const FOCUS_FOR: std::time::Duration = std::time::Duration::from_secs(4);
 
+/// The organization a page of the viewer belongs to, by its path: a desk's,
+/// or that of the desk a document came from. None for what is every
+/// organization's -- Today, Documents, a document no desk sent. A link says
+/// it on its way to the window program, which has a window for each (2.7).
+pub(crate) fn org_of(app: &App, path: &str) -> Option<i64> {
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let desk = match path.strip_prefix("/desk/") {
+        Some(id) => id.parse().ok()?,
+        None => {
+            let id = path.strip_prefix("/d/")?;
+            app.store.get(id).ok()??.desk?.id
+        }
+    };
+    let org = app.store.clocked(|c, _| crate::org::id_of(c, desk));
+    org.ok().filter(|o| *o > 0)
+}
+
 pub(crate) fn notify_desktop(app: &App, doc: &Doc) {
     if std::env::var("SNYVI_NOTIFY")
         .map(|v| v == "0")
@@ -139,13 +156,14 @@ pub(crate) fn notify_desktop(app: &App, doc: &Doc) {
     // belongs to, raised, or a browser when there is no window. The daemon is
     // the one process that knows which, so it decides here rather than handing
     // a URL to the desktop and hoping.
-    let url = format!("{}/d/{}", config::base_url(), doc.id);
-    let has_window = app.has_window();
+    let path = format!("/d/{}", doc.id);
+    let url = format!("{}{path}", config::base_url());
+    let (has_window, org) = (app.has_window(), org_of(app, &path));
     crate::platform::notify_open(
         &doc.title,
         &format!("{} · {}", doc.project, doc.workflow_title),
         move || {
-            if has_window && crate::desktop::hand_to_window(&url) {
+            if has_window && crate::desktop::hand_to_window(&url, org) {
                 return;
             }
             platform::open_url(&url);
@@ -205,9 +223,9 @@ fn notify_burst(
     }
     last.store(now, Ordering::Relaxed);
     let url = format!("{}{path}", config::base_url());
-    let has_window = app.has_window();
+    let (has_window, org) = (app.has_window(), org_of(app, path));
     crate::platform::notify_open(title, body, move || {
-        if has_window && crate::desktop::hand_to_window(&url) {
+        if has_window && crate::desktop::hand_to_window(&url, org) {
             return;
         }
         platform::open_url(&url);

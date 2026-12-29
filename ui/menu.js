@@ -546,6 +546,11 @@ function entries(ctx, el, byKey = false) {
 export const orgOpen = (ctx, which, o) => import(`/assets/org.js${new URL(import.meta.url).search}`)
   .then(m => m[which === "about" ? "aboutSheet" : "keysSheet"](ctx, o), e => ctx.toast("Could not open that", { sub: e }));
 
+/** Organization `o` in a window of its own (2.7), or the one it has. */
+export async function orgWindow(ctx, o) {
+  if (!await ctx.state.win.open(o.id, true).catch(() => false)) ctx.toast("Could not open a window", { sub: "snyvi opens up to eight" });
+}
+
 /** The organization's name at the head of the left side (1.77): every
  *  organization, the one on screen's keys and About, and the ways to make
  *  and name one. */
@@ -553,7 +558,9 @@ function orgEntries(ctx) {
   const os = ctx.state.desks?.orgs || [], now = ctx.orgNow();
   const open = o => ctx.state.desks.desks.filter(d => o.desks.includes(d.id)).length;
   return { head: "Organizations", items: [
-    ...os.map(o => ({ label: o.name, hint: `${open(o)} ${open(o) === 1 ? "desk" : "desks"}`, on: !!now && o.id === now.id, moves: 1, run: () => ctx.pickOrg(o.id) })),
+    ...os.map(o => ({ label: o.name, hint: `${open(o)} ${open(o) === 1 ? "desk" : "desks"}`, on: !!now && o.id === now.id, moves: 1, run: () => ctx.pickOrg(o.id),
+      // Not in a tab, nor in a window program from before 2.7 (`win.can`).
+      side: ctx.state.win.can && o.id !== now?.id && { label: ctx.state.win.others.includes(o.id) ? `Show ${o.name}'s window` : `Open ${o.name} in a new window`, run: () => orgWindow(ctx, o) } })),
     RULE,
     { label: "New organization…", about: "a name above some of your desks", run: () => orgSheet(ctx, "new") },
     now && { label: "Keys…", about: "every key, and which desks get it", run: () => orgOpen(ctx, "keys", now) },
@@ -718,6 +725,16 @@ export function dragDesk(ctx, a, e) {
   addEventListener("keydown", key, true);
 }
 
+/** Two windows, one behind the other: a row's other thing to do. */
+const WINDOWS = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8V5.5A1.5 1.5 0 0 1 9.5 4h9A1.5 1.5 0 0 1 20 5.5v7a1.5 1.5 0 0 1-1.5 1.5H16"/><rect x="4" y="9" width="12" height="11" rx="1.5"/><path d="M4 13h12"/></svg>`;
+/** One entry of a menu. `on`, where there is one: a choice of several, the
+ *  one in use ticked. `side`: a second thing the row can do, a button at its
+ *  end (2.7), which → or Ctrl reach from the row. */
+function entryHtml(esc, e, i) {
+  const b = `<button type="button" role="${e.on == null ? "menuitem" : `menuitemradio" aria-checked="${e.on}`}" data-i="${i}"${e.danger ? ' class="danger"' : ""}><span>${esc(e.label)}</span>${e.hint ? `<small>${esc(e.hint)}</small>` : ""}${e.key || e.on ? `<kbd>${esc(e.on ? "✓" : e.key)}</kbd>` : ""}${e.about ? `<i class="ctx-about">${esc(e.about)}</i>` : ""}</button>`;
+  return e.side ? `<div class="ctx-row" role="none">${b}<button type="button" class="ctx-side" role="menuitem" data-i="${i}" data-side data-tip="${esc(e.side.label)}" aria-label="${esc(e.side.label)}">${WINDOWS}</button></div>` : b;
+}
+
 /** The menu for `el`, at a point -- the pointer's, or the element's corner
  *  when a key asked. Returns false when `el` has nothing to offer, so the
  *  caller can leave the browser's own menu alone. */
@@ -742,8 +759,7 @@ export function open(ctx, el, x, y, byKey = false) {
   menu.innerHTML = `<div class="ctx-head">${ctx.esc(m.head)}</div>` + items.map((e, i) => e === RULE ? `<hr role="separator">`
     // A few entries of one kind under a name: what they are, said once.
     : e.section ? `<div class="ctx-sec" role="presentation">${ctx.esc(e.section)}</div>`
-    // `on`, where there is one: a choice of several, the one in use ticked.
-    : `<button type="button" role="${e.on == null ? "menuitem" : `menuitemradio" aria-checked="${e.on}`}" data-i="${i}"${e.danger ? ' class="danger"' : ""}><span>${ctx.esc(e.label)}</span>${e.hint ? `<small>${ctx.esc(e.hint)}</small>` : ""}${e.key || e.on ? `<kbd>${ctx.esc(e.on ? "✓" : e.key)}</kbd>` : ""}${e.about ? `<i class="ctx-about">${ctx.esc(e.about)}</i>` : ""}</button>`).join("");
+    : entryHtml(ctx.esc, e, i)).join("");
   menu.hidden = false;
   // Below the point when it fits, above it when it does not, and scrolled
   // when the window is shorter than the menu.
@@ -820,6 +836,10 @@ const CSS = `
 #ctx button:focus { background: var(--accent-bg); color: var(--accent); outline: none; }
 #ctx button.danger { color: var(--danger); }
 #ctx button.danger:hover, #ctx button.danger:focus, #ctx button[data-armed] { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+/* A row with a second thing to do, at its end. */
+#ctx .ctx-row { display: flex; align-items: stretch; gap: 2px; }
+#ctx .ctx-row > :first-child { flex: 1; min-width: 0; }
+#ctx .ctx-side { flex: none; width: 28px; padding: 0; align-items: center; justify-content: center; color: var(--fg-3); }
 #ctx .ctx-sec { padding: 4px 10px 2px; font-size: var(--fs-small); font-weight: 600; color: var(--fg-3); }
 /* The line on what an entry is: its own row under the label, the key kept on the first. */
 #ctx button:has(.ctx-about) { flex-wrap: wrap; row-gap: 1px; }
@@ -864,8 +884,10 @@ function install(ctx) {
   menu.id = "ctx"; menu.hidden = true; menu.setAttribute("role", "menu");
   document.body.append(menu);
   menu.addEventListener("click", e => {
-    const b = e.target.closest("[data-i]"), it = b && shown[+b.dataset.i];
-    if (!it) return;
+    const b = e.target.closest("[data-i]"), row = b && shown[+b.dataset.i];
+    if (!row) return;
+    // The row's end, or Ctrl with the row, as a link's new tab is asked for.
+    const it = row.side && ("side" in b.dataset || e.ctrlKey || e.metaKey) ? row.side : row;
     // Ending a process asks twice, in its own place: the entry says what the
     // next click does, and goes back after three seconds.
     if (it.sure && !ctx.armed(b, { label: `${it.label}?`, sub: it.sure, text: b.firstElementChild })) return;
@@ -881,10 +903,13 @@ function install(ctx) {
   // Enter acts on it.
   menu.addEventListener("pointermove", e => { const b = e.target.closest("button"); if (b && b !== document.activeElement) b.focus({ preventScroll: true }); });
   menu.addEventListener("keydown", e => {
-    const bs = [...menu.querySelectorAll("button")], at = bs.indexOf(document.activeElement);
+    // Up and down go by row; → is the button at a row's end, ← the row again.
+    const on = document.activeElement, end = on.closest?.(".ctx-row");
+    const bs = [...menu.querySelectorAll("button:not(.ctx-side)")], at = bs.indexOf(end ? end.firstElementChild : on);
     const go = i => bs[(i + bs.length) % bs.length].focus();
     if (e.key === "ArrowDown") go(at + 1);
     else if (e.key === "ArrowUp") go(at - 1);
+    else if (end && (e.key === "ArrowRight" || e.key === "ArrowLeft")) end[e.key === "ArrowRight" ? "lastElementChild" : "firstElementChild"].focus();
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(-1);
     else if (e.key === "Escape") close(true);

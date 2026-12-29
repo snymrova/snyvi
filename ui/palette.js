@@ -204,10 +204,20 @@ function commandItems(q) {
   const raw = m[1].trim(), l = raw.toLowerCase(), verbs = verbItems(raw);
   // Words after a verb are the reader's, not a search: only the verb's row.
   if (verbs.some(v => v.words)) return verbs.filter(v => v.words);
-  return verbs.concat(offered().filter(c => !l || `${c.t} ${c.k || ""}`.toLowerCase().includes(l)));
+  return verbs.concat(orgItems(l), offered().filter(c => !l || `${c.t} ${c.k || ""}`.toLowerCase().includes(l)));
 }
 /** The commands this window has. */
 const offered = () => COMMANDS.filter(c => !c.window || d.capability);
+
+/** An organization in a window of its own (2.7): "> OhMyDog" or "> window",
+ *  and by its name without the `>`. Every one but this window's; none in a
+ *  tab, or a window program from before there were two. */
+function orgItems(l) {
+  const { state } = d, os = (state.desks && state.desks.orgs) || [];
+  if (!state.win.can || !l) return [];
+  return os.filter(o => o.id !== state.org && `${o.name} in a new window organization`.toLowerCase().includes(l))
+    .map(o => ({ orgWin: o, t: state.win.others.includes(o.id) ? `${o.name}'s window` : `${o.name} in a new window`, s: "Its desks and its Today, beside this one" }));
+}
 
 /** Pairing without the `>`: a search for a friend, a code or pairing finds
  *  the two ways into it as well as any document that says so. */
@@ -299,7 +309,7 @@ async function search(q) {
   if (mine !== seq || pal.hidden) return;
   const desks = q.trim() ? deskItems(q) : await emptyDesks();
   if (mine !== seq || pal.hidden) return;
-  items = fm ? [] : themeItems(q).concat(desks, friends, pairItems(q), found); sel = 0;
+  items = fm ? [] : themeItems(q).concat(desks, orgItems(q.trim().toLowerCase()), friends, pairItems(q), found); sel = 0;
   const reach = off ? `<li class="no-reach" role="alert">Could not reach snyvi<button type="button" data-retry>Retry</button></li>` : "";
   // While files are still coming, an empty list says nothing yet: "Nothing
   // for" and then a file in its place would be a line that came and went.
@@ -337,6 +347,7 @@ function pick(it) {
   if (it.cmd === "chime") { chimeFlip(d.peerCtx.toast); return; }
   if (it.cmd === "orgs") { d.act("orgList"); return; }
   if (it.cmd === "orgnew") { d.act("orgSheet", "new"); return; }
+  if (it.orgWin) { d.act("orgWindow", it.orgWin); return; }
   if (it.friend) { d.peerCtx.friend(it.friend); return; }
   if (it.cmd === "pair" || it.cmd === "join") { const p = d.peerCtx, m = it.cmd === "join" ? "join" : ""; p.peer().then(x => x.pair(p, "", m), () => p.toast("Could not open the pairing sheet")); return; }
   if (it.cmd) {

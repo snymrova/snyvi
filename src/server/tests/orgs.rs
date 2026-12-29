@@ -62,3 +62,38 @@ async fn about_is_written_by_the_reader_and_never_over_a_newer_file() {
         "Written in an editor.\n"
     );
 }
+
+/// A link is told whose it is (2.7), so the window program can hand it to
+/// that organization's window: a desk's, a document's by the desk it came
+/// from, and nobody's for what every window has.
+#[tokio::test]
+async fn a_link_says_which_organizations_window_it_belongs_in() {
+    let (_tmp, router, l) = gated_router("org-link");
+    let desk = serde_json::json!({ "name": "walks" });
+    let (s, made) = call(&router, &l, Some(desk), "/api/desks").await;
+    assert!(s.is_success(), "{s} {made}");
+    let desk = made["desk"]["id"].as_i64().unwrap();
+    let org = serde_json::json!({ "name": "OhMyDog", "desks": [desk] });
+    let (s, made) = call(&router, &l, Some(org), "/api/orgs").await;
+    assert!(s.is_success(), "{s} {made}");
+    let org = made["org"]["id"].as_i64().unwrap();
+
+    let of = |path: String| {
+        let (router, l) = (&router, &l);
+        async move {
+            let (s, h) = call(router, l, None, &format!("/api/health?for={path}")).await;
+            assert_eq!(s, StatusCode::OK);
+            h["for_org"].as_i64()
+        }
+    };
+    assert_eq!(of(format!("/desk/{desk}")).await, Some(org));
+    assert_eq!(of(format!("/desk/{desk}%23onyou")).await, Some(org));
+    for none in ["/", "/desk/99999", "/desk/x", "/d/nosuch", "/inbox", ""] {
+        assert_eq!(of(none.into()).await, None, "{none}");
+    }
+    let (s, h) = call(&router, &l, None, "/api/health").await;
+    assert_eq!(
+        (s, &h["for_org"]),
+        (StatusCode::OK, &serde_json::Value::Null)
+    );
+}

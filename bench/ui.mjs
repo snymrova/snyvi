@@ -4610,10 +4610,67 @@ async function orgRows(cdp, base, token) {
     const few = await p.ev(`[...document.querySelectorAll("#nav-top a[data-nav]")].map(e => e.dataset.nav).join(" ")`);
     rows.push(["a desk in no named organization shows Personal, and the Nav is Today and Documents", personal && few === "home inbox",
       personal && few === "home inbox" ? "Personal ▾ · Today · Documents · org-b" : `the name is "${await p.ev(name)}", the rows "${few}", the desks "${await p.ev(desks)}"`]);
+    // A tab has no window program, so nothing offers it a window.
+    await p.clickOn("#nav-org");
+    const inTab = await until(`!!document.querySelector("#ctx:not([hidden]) button")`, 30) && await p.ev(`document.querySelectorAll("#ctx .ctx-side").length`);
+    rows.push(["2.7: a browser tab is offered no second window", inTab === 0, inTab === 0 ? "no button at a row's end" : `${inTab} of them`]);
+    rows.push(...await twoWindows(cdp, base, { cap, a, b, org }));
   } finally {
     for (const desk of [a, b]) await post(`/api/desks/${desk}/delete`).catch(() => {});
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
   }
+  return rows;
+}
+
+/** 2.7: a page in a window, with the window program played here: what it says
+ *  of itself, where a desk of the other window's organization opens, and that
+ *  a reload keeps its own organization. The program itself is tested in
+ *  src/bin/app/windows.rs. */
+async function twoWindows(cdp, base, { cap, a, b, org }) {
+  const rows = [], { targetId, sessionId } = await tab(cdp);
+  // The program's answers: another window shows `__others`, and one it does
+  // not know refuses, as a program from before 2.7 does for both.
+  const program = `window.__TAURI_INTERNALS__ = { invoke: (cmd, args) => {
+    (window.__asked ||= []).push([cmd, args]);
+    if (cmd === "showing") return Promise.resolve({ taken: false, others: window.__others || [], lead: true });
+    if (cmd === "org_window") return Promise.resolve(args.make || (window.__others || []).includes(args.org));
+    return cmd.endsWith("is_maximized") ? Promise.resolve(false) : Promise.reject(new Error("no " + cmd));
+  } };`;
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${prelude})(); ${program}` }, sessionId);
+  const p = new Driver(cdp, sessionId);
+  const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
+  const name = `(document.querySelector("#nav-org")?.textContent || "")`;
+  const asked = (cmd, test) => `(window.__asked || []).some(([c, x]) => c === "${cmd}" && (${test}))`;
+  try {
+    await p.goto(`${base}/?window=2.7.0&org=${org}#cap=${cap}`);
+    const opened = await until(`/Bench Co/.test(${name})`), said = await until(asked("showing", `x.org === ${org} && x.name === "Bench Co"`));
+    const clean = await p.ev(`location.search + location.hash`);
+    rows.push(["2.7: a window opens on the organization it was opened for, and says so to the program", opened && said && clean === "",
+      opened && said && clean === "" ? "Bench Co, and nothing of it in the address" : `the name is "${await p.ev(name)}", said: ${said}, address "${clean}"`]);
+    // Another page picks another organization: a reload keeps this one's.
+    await p.ev(`localStorage.setItem("snyvi.org", "999999"), location.reload(), 1`);
+    await sleep(500);
+    const kept = await until(`/Bench Co/.test(${name})`);
+    rows.push(["2.7: a reload keeps the window's own organization, whatever another window picked", kept, kept ? "Bench Co still" : `the name is "${await p.ev(name)}"`]);
+    // The ⧉ at the end of the other organization's row.
+    await p.clickOn("#nav-org");
+    const sides = `[...document.querySelectorAll("#ctx:not([hidden]) .ctx-side")]`;
+    const there = await until(`${sides}.length > 0`, 30), own = await p.ev(`${sides}.some(b => /Bench Co/.test(b.ariaLabel || b.getAttribute("aria-label")))`);
+    await p.ev(`${sides}.find(b => /Personal/.test(b.getAttribute("aria-label")))?.click(), 1`);
+    const made = await until(asked("org_window", `x.make === true && x.name === "Personal" && x.desk === null`), 20);
+    rows.push(["2.7: another organization's row opens it in a window, and this window's own row does not", there && !own && made && await p.ev(`/Bench Co/.test(${name})`),
+      there && !own && made ? "asked for Personal by its number, and this window stayed" : `buttons ${there}, one on its own row ${own}, asked ${made}`]);
+    // With that window open: its desk opens there, and this page stays.
+    await p.ev(`(async () => { const d = await (await fetch("/api/desks", { headers: { "x-snyvi-capability": "${cap}" } })).json(); const o = d.orgs.find(o => o.desks.includes(${b})); window.__others = [o.id]; dispatchEvent(new CustomEvent("snyvi-windows", { detail: { others: [o.id], lead: true } })); })(), 1`);
+    await until(`(window.__others || []).length === 1`, 20);
+    await p.ev(`history.pushState({ desk: ${b} }, "", "/desk/${b}"), history.pushState({ home: true }, "", "/"), history.back(), 1`);
+    const back = await until(asked("org_window", `x.make === false && x.desk === ${b}`), 30) && await until(`location.pathname === "/"`, 30);
+    rows.push(["2.7: Back onto a desk of the other window's organization opens it there, and this one is on Today", back && await p.ev(`/Bench Co/.test(${name})`),
+      back ? "its window was asked for the desk" : `at ${await p.ev("location.pathname")}`]);
+    await p.ev(`dispatchEvent(new CustomEvent("snyvi-go", { detail: ${a} })), 1`);
+    const went = await until(`location.pathname === "/desk/${a}"`, 40);
+    rows.push(["2.7: a desk the program sends this window opens in it", went, went ? "on org-a" : `at ${await p.ev("location.pathname")}`]);
+  } finally { await cdp.send("Target.closeTarget", { targetId }).catch(() => {}); }
   return rows;
 }
 

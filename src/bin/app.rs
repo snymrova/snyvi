@@ -25,7 +25,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::Once;
+use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use std::time::Duration;
 
 use tauri::{
@@ -34,9 +34,15 @@ use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     webview::PageLoadEvent,
-    Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+// Named by its path: a file beside this one in src/bin/ is a program of its
+// own to cargo.
+#[path = "app/windows.rs"]
+mod windows;
+use windows::Windows;
 
 /// The mark at 256px for the window, and at 32 for the tray -- the largest
 /// size still drawn on the pixel grid, and so the crispest thing to hand a
@@ -87,9 +93,12 @@ const WINDOW_MARK: &str = concat!("window=", env!("CARGO_PKG_VERSION"));
 /// is put on the reader while the window is behind another (#116); the tenth
 /// is printing, for Save as PDF (#182) -- `window.print` is the page's own on
 /// Linux and Windows, and on macOS Tauri answers it with this command, so
-/// without it the button did nothing on a Mac; and the last is this window's
-/// own command, `allow_foreground`, declared to the ACL in build.rs.
-const PAGE_WINDOW_COMMANDS: [&str; 11] = [
+/// without it the button did nothing on a Mac; and the last three are this
+/// program's own commands, declared to the ACL in build.rs: `allow_foreground`,
+/// and the two a page speaks of organizations with (2.7), `org_window` and
+/// `showing`. Those name an organization by its number and never an address,
+/// so no page can have a window opened on whatever it likes.
+const PAGE_WINDOW_COMMANDS: [&str; 13] = [
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-minimize",
@@ -101,6 +110,8 @@ const PAGE_WINDOW_COMMANDS: [&str; 11] = [
     "core:window:allow-request-user-attention",
     "core:webview:allow-print",
     "allow-allow-foreground",
+    "allow-org-window",
+    "allow-showing",
 ];
 
 /// Let the folder dialog the daemon is about to show come to the front.
@@ -159,22 +170,22 @@ fn main() {
             if quit {
                 std::process::exit(0);
             }
-            let w = window(app, parsed, &home)?;
+            let handle = app.handle();
+            app.manage(Open::new(handle, home, &parsed));
+            allow_page(app);
+            open_windows(handle, parsed)?;
             // A tray is an addition, not a precondition. On Linux it is loaded
             // at runtime rather than linked, so a machine without
             // libayatana-appindicator has none -- and a window is still worth
             // far more than no window.
-            let tray = match tray(app.handle(), &w) {
-                Ok(()) => true,
-                Err(e) => {
-                    eprintln!("snyvi-app: no tray icon ({e})");
-                    false
-                }
-            };
+            match tray(handle) {
+                Ok(()) => drop(app.state::<Open>().tray.set(())),
+                Err(e) => eprintln!("snyvi-app: no tray icon ({e})"),
+            }
 
             if let Some(key) = &shortcut {
                 match app.global_shortcut().register(key.as_str()) {
-                    Ok(()) => eprintln!("snyvi-app: {key} shows or hides the window from anywhere"),
+                    Ok(()) => eprintln!("snyvi-app: {key} shows or hides snyvi from anywhere"),
                     // Another program holds the key, or the display has no
                     // way to grant one. The tray still shows the window, and
                     // so does running `snyvi app` again.
@@ -192,10 +203,13 @@ fn main() {
                 std::thread::spawn(move || claim_scheme(&handle));
             }
 
-            hide_on_close(app.handle(), &w, tray);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![allow_foreground])
+        .invoke_handler(tauri::generate_handler![
+            allow_foreground,
+            org_window,
+            showing
+        ])
         .build(tauri::generate_context!());
     let app = match run {
         Ok(app) => app,
@@ -204,27 +218,28 @@ fn main() {
             std::process::exit(1);
         }
     };
-    app.run(|_app, _event| {
+    app.run(|app, event| match event {
         // A `snyvi://` link on macOS arrives here, from the desktop, whether
         // the app was running or was started for it -- there is no argv for
         // a link on macOS. Anything else on the run loop is Tauri's own.
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Opened { urls } = _event {
-            let Some(w) = _app.get_webview_window("main") else {
-                return;
-            };
-            if let Some(u) = urls.into_iter().find(|u| u.scheme() == SCHEME) {
-                open_in(&w, u);
-            }
-            reveal(&w);
-        }
+        tauri::RunEvent::Opened { urls } => match urls.into_iter().find(|u| u.scheme() == SCHEME) {
+            Some(u) => go(app, u),
+            None => reveal_all(app),
+        },
         // The plugin saves every window on the way out, before this runs;
         // what it wrote is put inside the work area if it covers a monitor
         // (`keep_inside`).
-        #[cfg(target_os = "linux")]
-        if matches!(_event, tauri::RunEvent::Exit) {
-            keep_inside(_app, None);
+        tauri::RunEvent::Exit => {
+            #[cfg(target_os = "linux")]
+            keep_inside(app, None);
+            // In the order they were used in, which is not written as it
+            // changes: the last is the one in front at the next start.
+            if let Some(open) = app.try_state::<Open>() {
+                open.save();
+            }
         }
+        _ => {}
     });
 }
 
@@ -285,7 +300,7 @@ fn target() -> (tauri::Url, bool) {
     (parsed, quit)
 }
 
-/// The runtime with its plugins: one window per user, the remembered
+/// The runtime with its plugins: one program per user, the remembered
 /// geometry, `snyvi://` links, and the global key when one is wanted.
 fn plugins(shortcut: bool) -> tauri::Builder<tauri::Wry> {
     let builder = tauri::Builder::default()
@@ -300,13 +315,10 @@ fn plugins(shortcut: bool) -> tauri::Builder<tauri::Wry> {
                 app.exit(0);
                 return;
             }
-            let Some(w) = app.get_webview_window("main") else {
-                return;
-            };
-            if let Some(u) = argv.get(1).and_then(|u| u.parse::<tauri::Url>().ok()) {
-                open_in(&w, u);
+            match argv.get(1).and_then(|u| u.parse::<tauri::Url>().ok()) {
+                Some(u) => go(app, u),
+                None => reveal_all(app),
             }
-            reveal(&w);
         }))
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -325,9 +337,7 @@ fn plugins(shortcut: bool) -> tauri::Builder<tauri::Wry> {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
-                    if let Some(w) = app.get_webview_window("main") {
-                        toggle(&w);
-                    }
+                    toggle(app);
                 })
                 .build(),
         ),
@@ -335,31 +345,277 @@ fn plugins(shortcut: bool) -> tauri::Builder<tauri::Wry> {
     }
 }
 
-/// The one window: allowed the page's window commands from the daemon's
-/// origin, kept on that origin, framed or not as asked, and back at the size
-/// and place it had.
-fn window(app: &tauri::App, parsed: tauri::Url, home: &str) -> tauri::Result<WebviewWindow> {
-    use tauri_plugin_window_state::WindowExt;
-    let at_home = home.to_string();
-    let frame = frame_wanted();
-    // The page may run the window commands above, and only from the
-    // daemon's origin -- the one place the window ever shows, as the
-    // navigation rule says. Granted here, at run time, because that
-    // origin is only known once the window is given its URL; a
-    // capability file would have to guess the port. Before the window
-    // exists, so no page is ever ahead of its permission.
+/// The windows this program has open, and what a new one needs: kept by the
+/// runtime, reached from every event and command.
+struct Open {
+    list: Mutex<Windows>,
+    /// Held while a window is looked for and made, so two asks for one
+    /// organization at once are one window.
+    making: Mutex<()>,
+    /// The capability this program was opened with, for its later windows. A
+    /// link that brings a newer one -- the daemon had lost sight of the
+    /// window -- replaces it.
+    cap: Mutex<Option<String>>,
+    /// The daemon's origin.
+    home: String,
+    /// Where the list is kept between runs.
+    file: Option<PathBuf>,
+    /// Set once there is a tray to hide a window in.
+    tray: OnceLock<()>,
+}
+
+/// A lock whose holder panicked still guards a list that can be read.
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Open {
+    fn new(app: &AppHandle, home: String, first: &tauri::Url) -> Open {
+        // By port, since an organization's number is one daemon's: a window
+        // tried on another daemon must not say what this one opens on.
+        let port = first.port().unwrap_or(DEFAULT_PORT);
+        let name = match port {
+            DEFAULT_PORT => "windows.json".to_string(),
+            p => format!("windows-{p}.json"),
+        };
+        let file = app.path().app_config_dir().ok().map(|d| d.join(name));
+        let saved = file.as_ref().and_then(|f| std::fs::read(f).ok());
+        Open {
+            list: Mutex::new(Windows::read(&saved.unwrap_or_default())),
+            making: Mutex::new(()),
+            cap: Mutex::new(windows::capability(first)),
+            home,
+            file,
+            tray: OnceLock::new(),
+        }
+    }
+
+    /// The list on disk, whole or not at all. A failure costs the next start
+    /// its windows and is not worth more than a line.
+    fn save(&self) {
+        let Some(file) = &self.file else { return };
+        let json = held(&self.list).json();
+        let tmp = file.with_extension("tmp");
+        let write = || {
+            file.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+            std::fs::write(&tmp, json)?;
+            std::fs::rename(&tmp, file)
+        };
+        if let Err(e) = write() {
+            eprintln!("snyvi-app: could not keep which windows are open ({e})");
+        }
+    }
+
+    /// The address of a window's first page: Today, on its organization.
+    fn address(&self, org: Option<i64>) -> tauri::Url {
+        let cap = match held(&self.cap).as_deref() {
+            Some(c) => format!("#cap={c}"),
+            None => String::new(),
+        };
+        let url = format!("{}/?{WINDOW_MARK}{cap}", self.home);
+        windows::on_org(url.parse().expect("the daemon's address"), org)
+    }
+}
+
+/// The windows there were, and the page `first` in the one it belongs in: the
+/// one showing its organization, else the one used last, which is also the
+/// one that comes to the front. With none saved, one window, as ever.
+fn open_windows(app: &AppHandle, first: tauri::Url) -> tauri::Result<()> {
+    let open = app.state::<Open>();
+    let (first, to) = windows::heading(first);
+    let (all, target) = {
+        let mut list = held(&open.list);
+        if list.all().is_empty() {
+            list.add(None, "");
+        }
+        let target = list.for_link(to).unwrap_or(windows::FIRST).to_string();
+        (list.all().to_vec(), target)
+    };
+    for w in &all {
+        let url = if w.label == target {
+            windows::on_org(first.clone(), w.org)
+        } else {
+            open.address(w.org)
+        };
+        if let Err(e) = window(app, &w.label, &w.name, url) {
+            // The one asked for is what this run is for; another is not.
+            if w.label == target {
+                return Err(e);
+            }
+            eprintln!("snyvi-app: {}: {e}", w.label);
+            held(&open.list).remove(&w.label);
+        }
+    }
+    if all.len() > 1 {
+        if let Some(w) = app.get_webview_window(&target) {
+            reveal(&w);
+        }
+    }
+    Ok(())
+}
+
+/// A page asks for an organization's window (2.7). One that is open comes
+/// forward, on `desk` when one is named; with none open, one is made when
+/// `make` says so. True when another window has it now, so the page has
+/// nothing left to do; false when it is this page's own to show.
+///
+/// Async, so it does not run on the main thread: making a window from a
+/// command that does waits on itself on Windows.
+#[tauri::command]
+async fn org_window(
+    app: AppHandle,
+    window: WebviewWindow,
+    org: i64,
+    name: String,
+    desk: Option<i64>,
+    make: bool,
+) -> bool {
+    let open = app.state::<Open>();
+    let _one = held(&open.making);
+    let there = held(&open.list).of(org).map(str::to_string);
+    if let Some(label) = there {
+        if label == window.label() {
+            return false;
+        }
+        if let Some(w) = app.get_webview_window(&label) {
+            if let Some(d) = desk {
+                let _ = w.eval(format!(
+                    "dispatchEvent(new CustomEvent('snyvi-go',{{detail:{d}}}))"
+                ));
+            }
+            reveal(&w);
+            return true;
+        }
+        // Listed and not there: a window that went without closing.
+        held(&open.list).remove(&label);
+    }
+    if !make {
+        return false;
+    }
+    let Some(label) = held(&open.list).add(Some(org), &name) else {
+        return false;
+    };
+    let fresh = !has_place(&app, &label);
+    match self::window(&app, &label, &name, open.address(Some(org))) {
+        Ok(w) => {
+            if fresh {
+                beside(&w, &window);
+            }
+            reveal(&w);
+            open.save();
+            tell(&app);
+            true
+        }
+        Err(e) => {
+            eprintln!("snyvi-app: no window for {name} ({e})");
+            held(&open.list).remove(&label);
+            false
+        }
+    }
+}
+
+/// A page says which organization its window shows, by number and by the name
+/// for its title. It hears back whether another window has that one already
+/// (`taken`), what the others show, and whether this is the window used last
+/// (`lead`), which is the one that says what belongs to no window.
+#[tauri::command]
+fn showing(app: AppHandle, window: WebviewWindow, org: i64, name: String) -> serde_json::Value {
+    let open = app.state::<Open>();
+    let label = window.label();
+    let (ok, moved) = {
+        let mut list = held(&open.list);
+        let was = list.clone();
+        let ok = list.show(label, org, &name);
+        (ok, *list != was)
+    };
+    if ok {
+        let _ = window.set_title(&windows::title(&name));
+    }
+    if moved {
+        open.save();
+        tell(&app);
+    }
+    let mut said = heard(&held(&open.list), label);
+    said["taken"] = (!ok).into();
+    said
+}
+
+/// What a window's page is told of the others.
+fn heard(list: &Windows, label: &str) -> serde_json::Value {
+    serde_json::json!({ "others": list.others(label), "lead": list.last() == Some(label) })
+}
+
+/// Every page told how the windows stand now, after one opened, closed,
+/// changed organization or came to the front.
+fn tell(app: &AppHandle) {
+    let list = held(&app.state::<Open>().list).clone();
+    for w in list.all() {
+        if let Some(there) = app.get_webview_window(&w.label) {
+            let _ = there.eval(format!(
+                "dispatchEvent(new CustomEvent('snyvi-windows',{{detail:{}}}))",
+                heard(&list, &w.label)
+            ));
+        }
+    }
+}
+
+/// Whether a window of this label has a place saved from another day.
+fn has_place(app: &AppHandle, label: &str) -> bool {
+    use tauri_plugin_window_state::AppHandleExt;
+    app.path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| std::fs::read(d.join(app.filename())).ok())
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|all| all.get(label).is_some())
+}
+
+/// A window with no place of its own yet goes a step down and right of the
+/// one it was opened from: put exactly over it, as a desktop that centres new
+/// windows does, two windows look like one that changed.
+fn beside(w: &WebviewWindow, from: &WebviewWindow) {
+    if from.is_maximized().unwrap_or(true) {
+        return;
+    }
+    if let (Ok(at), Ok(scale)) = (from.outer_position(), from.scale_factor()) {
+        let step = (48.0 * scale) as i32;
+        let _ = w.set_position(tauri::PhysicalPosition::new(at.x + step, at.y + step));
+    }
+}
+
+/// The page may run the window commands above, in any of the windows, and
+/// only from the daemon's origin -- the one place a window ever shows, as the
+/// navigation rule says. Granted here, at run time, because that origin is
+/// only known once the program is given its URL; a capability file would have
+/// to guess the port. Before any window exists, so no page is ever ahead of
+/// its permission.
+fn allow_page(app: &tauri::App) {
     let mut cap = CapabilityBuilder::new("page-frame")
         .local(false)
-        .remote(home.to_string())
-        .window("main");
+        .remote(app.state::<Open>().home.clone())
+        .windows([windows::FIRST, "w*"]);
     for permission in PAGE_WINDOW_COMMANDS {
         cap = cap.permission(permission);
     }
     if let Err(e) = app.add_capability(cap) {
         eprintln!("snyvi-app: the page cannot drag or close the window ({e})");
     }
-    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(parsed))
-        .title("snyvi")
+}
+
+/// A window: kept on the daemon's origin, framed or not as asked, titled with
+/// its organization, and back at the size and place its label had.
+fn window(
+    app: &AppHandle,
+    label: &str,
+    name: &str,
+    url: tauri::Url,
+) -> tauri::Result<WebviewWindow> {
+    use tauri_plugin_window_state::WindowExt;
+    let home = app.state::<Open>().home.clone();
+    let at_home = home.clone();
+    let frame = frame_wanted();
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .title(windows::title(name))
         .inner_size(1280.0, 860.0)
         .min_inner_size(480.0, 320.0)
         // No title bar of the system's: the page's own header row is
@@ -401,7 +657,8 @@ fn window(app: &tauri::App, parsed: tauri::Url, home: &str) -> tauri::Result<Web
         })
         // `window.open` and `target="_blank"`, which the engine treats
         // as a request for a second window rather than a navigation.
-        // snyvi has one window, so these go to the desktop too --
+        // A window of snyvi's is an organization's (`org_window`), and a
+        // page cannot ask for one this way, so these go to the desktop too --
         // including the viewer's own "Open source", whose raw text is
         // a thing to read beside snyvi rather than inside it.
         .on_new_window(|url, _features| {
@@ -413,7 +670,7 @@ fn window(app: &tauri::App, parsed: tauri::Url, home: &str) -> tauri::Result<Web
         // browser has its own downloads; this window had none of its own:
         // macOS's engine drops a download no handler is there to take, and
         // WebKitGTK saved it wherever its default said and told nobody.
-        .on_download(downloads(home.to_string()))
+        .on_download(downloads(home))
         // Every page, not only the first: the window navigates, and
         // each page it lands on is asked the same question. Not on
         // macOS, where the frame is never taken away.
@@ -427,12 +684,22 @@ fn window(app: &tauri::App, parsed: tauri::Url, home: &str) -> tauri::Result<Web
         })
         .icon(Image::from_bytes(WINDOW_ICON)?)?
         .build()?;
-    // Size and position from the last run, saved by the plugin on close.
-    let _ = w.restore_state(REMEMBERED);
+    // On the main thread, whichever thread made it. The plugin holds a lock of
+    // its own while it asks the main thread for the monitors, and the main
+    // thread takes the same lock as a new window is ready: from a command's
+    // thread, the second window stopped the whole program (2.7).
+    let made = w.clone();
     #[cfg(target_os = "linux")]
-    keep_inside(app.handle(), Some(&w));
-    #[cfg(target_os = "linux")]
-    paste_pictures(&w);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        // Size and position from the last run, saved by the plugin on close.
+        let _ = made.restore_state(REMEMBERED);
+        #[cfg(target_os = "linux")]
+        keep_inside(&handle, Some(&made));
+        #[cfg(target_os = "linux")]
+        paste_pictures(&made);
+        watch(&made);
+    })?;
     Ok(w)
 }
 
@@ -461,8 +728,8 @@ fn window(app: &tauri::App, parsed: tauri::Url, home: &str) -> tauri::Result<Web
 /// Read from the file and not from the window: on Linux a size asked for a
 /// moment ago arrives later, with the window manager's answer, and right
 /// after the restore the window still reports the size it opened at.
-/// `w` is the window to move as well, on the way in; on the way out the
-/// file is enough.
+/// `w` is the window to move as well, on the way in, and the only one looked
+/// at; on the way out the file is enough, for every window in it.
 ///
 /// Not the work area itself: on a monitor with no panel of GNOME's -- the
 /// one that is not primary, where the top bar is not -- the work area is the
@@ -482,30 +749,22 @@ fn keep_inside(handle: &tauri::AppHandle, w: Option<&WebviewWindow>) {
     else {
         return;
     };
-    let Some(saved) = all.get_mut("main") else {
+    let mut moved = Vec::new();
+    for (label, saved) in all.as_object_mut().into_iter().flatten() {
+        if w.is_none_or(|w| w.label() == label) {
+            moved.extend(put_inside(handle, saved));
+        }
+    }
+    if moved.is_empty() {
         return;
-    };
-    let Some(m) = monitor_of(handle, saved) else {
-        return;
-    };
-    let (size, area) = (m.size(), m.work_area());
-    let rect = (
-        area.position.x,
-        area.position.y,
-        area.size.width,
-        area.size.height,
-    );
-    let Some((x, y, width, height)) = uncover(saved, (size.width, size.height), rect) else {
-        return;
-    };
-    let maximized = saved.get("maximized").and_then(serde_json::Value::as_bool) == Some(true);
+    }
     if let Ok(bytes) = serde_json::to_vec_pretty(&all) {
         let _ = std::fs::write(&path, bytes);
     }
     // Out of the maximised state first, or the window manager keeps the
     // geometry it had and ignores the new one; back into it after, if that
     // is how the reader left it.
-    if let Some(w) = w {
+    if let (Some(w), Some((x, y, width, height, maximized))) = (w, moved.pop()) {
         let _ = w.unmaximize();
         let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
         let _ = w.set_size(tauri::PhysicalSize::new(width, height));
@@ -513,6 +772,26 @@ fn keep_inside(handle: &tauri::AppHandle, w: Option<&WebviewWindow>) {
             let _ = w.maximize();
         }
     }
+}
+
+/// One window's saved state moved inside the work area of the monitor it is
+/// on, when it covers it: where it went, how big, and whether it is maximised.
+#[cfg(target_os = "linux")]
+fn put_inside(
+    handle: &tauri::AppHandle,
+    saved: &mut serde_json::Value,
+) -> Option<(i32, i32, u32, u32, bool)> {
+    let m = monitor_of(handle, saved)?;
+    let (size, area) = (m.size(), m.work_area());
+    let rect = (
+        area.position.x,
+        area.position.y,
+        area.size.width,
+        area.size.height,
+    );
+    let (x, y, width, height) = uncover(saved, (size.width, size.height), rect)?;
+    let maximized = saved.get("maximized").and_then(serde_json::Value::as_bool) == Some(true);
+    Some((x, y, width, height, maximized))
 }
 
 /// The monitor a saved window sits on: the one holding its middle, or the
@@ -583,34 +862,81 @@ fn uncover(
 #[cfg(any(target_os = "linux", test))]
 const FIRST_SIZE: (u32, u32) = (1280, 860);
 
-/// Closing the window hides it when there is a tray to bring it back.
-fn hide_on_close(handle: &tauri::AppHandle, w: &WebviewWindow, tray: bool) {
-    use tauri_plugin_window_state::AppHandleExt;
+/// What a window's events mean: one that comes to the front is the one used
+/// last, and one that is closed goes, or is hidden when it is the only one.
+fn watch(w: &WebviewWindow) {
     let window = w.clone();
-    let handle = handle.clone();
-    w.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
-            // Closing puts snyvi away rather than ending it. Showing a
-            // hidden window is instant; starting a browser engine is
-            // the ~150 ms this avoids paying again, and the tray is
-            // there to bring it back.
-            //
-            // Only when there is a tray, though: hiding the window
-            // with nothing to click would leave snyvi running with no
-            // way back to it.
-            if !tray {
-                return;
+    w.on_window_event(move |event| match event {
+        WindowEvent::Focused(true) => {
+            let app = window.app_handle();
+            if held(&app.state::<Open>().list).used(window.label()) {
+                tell(app);
             }
-            api.prevent_close();
-            // Written now rather than on exit, because by then the
-            // window has been hidden and has no geometry worth saving.
-            let _ = handle.save_window_state(REMEMBERED);
-            #[cfg(target_os = "linux")]
-            keep_inside(&handle, None);
-            let _ = window.hide();
-            said_where_it_went();
         }
+        WindowEvent::CloseRequested { api, .. } => closing(&window, api),
+        _ => {}
     });
+}
+
+/// Closing one of several closes it, and its web process gives its memory
+/// back; its agents are the daemon's and run on. Closing the only one hides
+/// it when there is a tray to bring it back.
+fn closing(window: &WebviewWindow, api: &tauri::CloseRequestApi) {
+    use tauri_plugin_window_state::AppHandleExt;
+    let app = window.app_handle();
+    let open = app.state::<Open>();
+    let more = held(&open.list)
+        .all()
+        .iter()
+        .any(|w| w.label != window.label() && app.get_webview_window(&w.label).is_some());
+    // The last one stays listed either way: it is what the next start opens.
+    if !more && open.tray.get().is_none() {
+        return;
+    }
+    // Written now rather than on exit, because by then the window is gone, or
+    // hidden and with no geometry worth saving.
+    let _ = app.save_window_state(REMEMBERED);
+    #[cfg(target_os = "linux")]
+    keep_inside(app, None);
+    if more {
+        held(&open.list).remove(window.label());
+        open.save();
+        tell(app);
+        return;
+    }
+    // Closing the last puts snyvi away rather than ending it. Showing a
+    // hidden window is instant; starting a browser engine is the ~150 ms this
+    // avoids paying again, and the tray is there to bring it back.
+    //
+    // Only when there is a tray, though: hiding the window with nothing to
+    // click would leave snyvi running with no way back to it.
+    api.prevent_close();
+    let _ = window.hide();
+    said_where_it_went();
+}
+
+/// A link from outside -- `snyvi open`, a notification, a `snyvi://` link --
+/// in the window it belongs in, which comes to the front.
+fn go(app: &AppHandle, url: tauri::Url) {
+    // Asked before there is a window: this run opens on its own address.
+    let Some(open) = app.try_state::<Open>() else {
+        return;
+    };
+    let (url, to) = windows::heading(url);
+    if let Some(cap) = windows::capability(&url) {
+        *held(&open.cap) = Some(cap);
+    }
+    // Plain `snyvi app` asks for snyvi and not for a page: every window that
+    // was put away comes back, the one used last in front.
+    if to.is_none() && url.path() == "/" && url.query().is_none() {
+        reveal_all(app);
+    }
+    let label = held(&open.list).for_link(to).map(str::to_string);
+    let there = label.and_then(|l| app.get_webview_window(&l));
+    if let Some(w) = there.or_else(|| app.webview_windows().into_values().next()) {
+        open_in(&w, url);
+        reveal(&w);
+    }
 }
 
 /// Show a URL in the window: a `snyvi://` link as the daemon's address for
@@ -620,6 +946,10 @@ fn open_in(w: &WebviewWindow, url: tauri::Url) {
         resolve(&url, &base_url(Some(w)))
     } else {
         url
+    };
+    let url = match w.url() {
+        Ok(now) => windows::catching(url, &now),
+        Err(_) => url,
     };
     let _ = w.navigate(url);
 }
@@ -890,22 +1220,17 @@ fn hand_to_desktop(url: &str) {
 ///
 /// Two items, because there is nothing else a tray should decide. The library,
 /// the daemon and everything about them belong to `snyvi` itself.
-fn tray(app: &tauri::AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+fn tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show snyvi", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit snyvi", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &PredefinedMenuItem::separator(app)?, &quit])?;
-    let _ = window;
 
     let builder = TrayIconBuilder::with_id("snyvi")
         .icon(Image::from_bytes(TRAY_ICON)?)
         .tooltip("snyvi")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    reveal(&w);
-                }
-            }
+            "show" => reveal_all(app),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -926,12 +1251,14 @@ fn tray(app: &tauri::AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
                     ..
                 } = event
                 {
-                    if let Some(w) = tray.app_handle().get_webview_window("main") {
-                        if w.is_visible().unwrap_or(false) {
-                            let _ = w.hide();
-                        } else {
-                            reveal(&w);
-                        }
+                    let app = tray.app_handle();
+                    if in_order(app)
+                        .iter()
+                        .any(|w| w.is_visible().unwrap_or(false))
+                    {
+                        hide_all(app);
+                    } else {
+                        reveal_all(app);
                     }
                 }
             })
@@ -948,14 +1275,42 @@ fn reveal(w: &WebviewWindow) {
     let _ = w.set_focus();
 }
 
-/// What the shortcut does: a window the reader is looking at goes away, and
-/// any other -- hidden, minimised, behind the editor -- comes to the front.
-/// The same key both ways, so there is one thing to remember.
-fn toggle(w: &WebviewWindow) {
-    if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
+/// The windows there are, the one used last at the end.
+fn in_order(app: &AppHandle) -> Vec<WebviewWindow> {
+    let Some(open) = app.try_state::<Open>() else {
+        return Vec::new();
+    };
+    let list = held(&open.list).clone();
+    list.all()
+        .iter()
+        .filter_map(|w| app.get_webview_window(&w.label))
+        .collect()
+}
+
+/// Every window shown, the one used last in front of the others.
+fn reveal_all(app: &AppHandle) {
+    for w in in_order(app) {
+        reveal(&w);
+    }
+}
+
+fn hide_all(app: &AppHandle) {
+    for w in in_order(app) {
         let _ = w.hide();
+    }
+}
+
+/// What the shortcut does: with a window of snyvi's in front they all go
+/// away, and otherwise -- hidden, minimised, behind the editor -- they all
+/// come to the front. The same key both ways, so there is one thing to
+/// remember.
+fn toggle(app: &AppHandle) {
+    let looking =
+        |w: &WebviewWindow| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false);
+    if in_order(app).iter().any(looking) {
+        hide_all(app);
     } else {
-        reveal(w);
+        reveal_all(app);
     }
 }
 

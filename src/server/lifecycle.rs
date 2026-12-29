@@ -541,7 +541,14 @@ pub(crate) fn came_up(me: u32, exe: &std::path::Path) -> CameUp {
     }
 }
 
-pub(crate) async fn health(State(app): S) -> Json<serde_json::Value> {
+/// `for=<path>`: the caller has a link to open, and is told whose it is.
+#[derive(Deserialize)]
+pub(crate) struct HealthQ {
+    #[serde(rename = "for")]
+    path: Option<String>,
+}
+
+pub(crate) async fn health(State(app): S, Query(q): Query<HealthQ>) -> Json<serde_json::Value> {
     Json(json!({
         "ok": true,
         "version": VERSION,
@@ -556,6 +563,8 @@ pub(crate) async fn health(State(app): S) -> Json<serde_json::Value> {
         // Whether a link should be handed to a window or opened in a browser.
         // `snyvi open`, `snyvi browse` and the MCP server all ask here.
         "window": app.has_window(),
+        // Which organization's window, when the caller said what it opens.
+        "for_org": q.path.and_then(|p| super::events::org_of(&app, &p)),
         "streams": app.streams.load(Ordering::Relaxed),
         // How many pane processes are running, so `snyvi bench` and a person
         // with curl can see what a desk is costing without a window open.

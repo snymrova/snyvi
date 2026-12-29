@@ -569,10 +569,11 @@ fn app(paths: &config::Paths, target: Option<String>) -> Result<()> {
     // no starting another. Without one, this becomes the window --
     // and a new window is the only thing a capability is minted for,
     // since the one already up has held its own since it opened.
-    if client::window_is_up() && desktop::hand_to_window(&url) {
+    let (up, org) = client::window_for(&url);
+    if up && desktop::hand_to_window(&url, org) {
         return Ok(());
     }
-    desktop::open(&url, client::mint_capability(paths).as_deref())
+    desktop::open(&url, org, client::mint_capability(paths).as_deref())
 }
 
 fn init(id: &str, auto: bool, instructions: bool) -> Result<()> {

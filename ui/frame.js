@@ -114,3 +114,37 @@ export function frame(root, $) {
     window.addEventListener("resize", refresh);
   }, () => {});
 }
+
+/** The other windows (2.7). A window shows one organization, and the window
+ *  program knows which one each has: this page says its own, hears the
+ *  others', and asks for one by its number. A program from before 2.7 refuses
+ *  the first word, and then `win.can` is never set and nothing offers a new
+ *  window. */
+export function windows({ state, orgNow, pickOrg, showDesk }) {
+  const { invoke } = window.__TAURI_INTERNALS__, w = state.win, all = () => (state.desks && state.desks.orgs) || [];
+  let said = "", own = 0;
+  const hear = j => { w.others = j.others; w.lead = j.lead; };
+  const tell = async o => {
+    // The name is the title's, and with one organization there is nothing to
+    // tell apart: the window stays "snyvi".
+    const name = all().length > 1 ? o.name : "", key = `${o.id} ${name}`;
+    if (key === said) return;
+    said = key;
+    const j = await invoke("showing", { org: o.id, name });
+    w.can = true;
+    hear(j);
+    if (!j.taken) { own = o.id; return; }
+    // Another window has it: this one's desk was moved there, or the
+    // organization it was opened on is gone. It goes back to its own, or to
+    // one no window shows; with neither, two windows show the same.
+    const back = all().find(x => x.id === own && x.id !== o.id) || all().find(x => x.id !== o.id && !j.others.includes(x.id));
+    if (back) { said = ""; pickOrg(back.id); }
+  };
+  w.say = o => { if (o) tell(o).catch(() => {}); };
+  /** Organization `id`'s window, come forward on `desk`; with `make`, made
+   *  when there is none. False when it is this window's own to show. */
+  w.open = (id, make, desk = null) => invoke("org_window", { org: id, name: all().find(o => o.id === id)?.name || "", desk, make });
+  addEventListener("snyvi-windows", e => hear(e.detail));
+  addEventListener("snyvi-go", e => showDesk(e.detail, true));
+  w.say(orgNow());
+}

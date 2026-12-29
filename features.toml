@@ -24,6 +24,12 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "two-windows"
+since = "2.7.0"
+title = "Two organizations, two windows"
+line = "Click the organization's name at the top left, then the two small windows at the end of another one's row: it opens beside this one, with its own desk, document and place on the screen. Links and notifications go to the window they belong to, and the windows you had open come back at the next start."
+
+[[feature]]
 id = "trim26"
 since = "2.6.0"
 title = "snyvi is smaller: Today and Documents"

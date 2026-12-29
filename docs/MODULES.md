@@ -111,11 +111,12 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 |---|---|---|
 | `src/update.rs` | 2920 | **over.** check, stage, verify (minisign), apply, roll back |
 | `src/platform.rs` | 962 | open URL, notify, kill, autostart, per OS |
-| `src/desktop.rs` | 284 | which face opens the viewer |
+| `src/desktop.rs` | 334 | which face opens the viewer |
 | `src/reset.rs` | 301 | back to a fresh install |
 | `src/bench.rs` | 1044 | `snyvi bench`: the budgets as tests |
 | `src/strip.rs` | 500 | comments and indentation out of `ui/` on the way into the binary; `source` joins a script kept as parts |
-| `src/bin/app.rs` | 866 | the native window; nothing else |
+| `src/bin/app.rs` | 1545 | the native windows, one an organization (2.7); nothing else |
+| `src/bin/app/windows.rs` | 370 | 2.7: which windows there are and which organization each shows: where a link goes, what comes back at the next start |
 | `build.rs` | 105 | runs the strip; records commit and target |
 
 ## Page
