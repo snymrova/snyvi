@@ -80,14 +80,13 @@ pub(crate) fn reply(app: &App, desk: i64, pane: &str, lines: &[String]) -> serde
 /// The reader answered `turn` in snyvi. Typed into the panel that asked: a
 /// card of one at once, a card of several once its last question is answered,
 /// numbered as the agent asked them. `None` for what is never typed: a
-/// question the mod holds (its answer is already with Claude), a due line or
-/// a "who should know" card (snyvi's own), and a press the window says is
+/// question the mod holds (its answer is already with Claude), a due line
+/// (snyvi's own), and a press the window says is
 /// quiet (a command Run typed, "answered in the chat").
 pub(crate) fn answered(app: &App, turn: &Turn, quiet: bool) -> Option<serde_json::Value> {
     if quiet
         || turn.via == "dialog"
         || turn.kind == crate::due::KIND
-        || turn.kind == crate::told::KIND
         || turn.answered_in != "snyvi"
         || turn.told_at != 0
     {

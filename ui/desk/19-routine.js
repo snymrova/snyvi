@@ -3,8 +3,7 @@
 // ---------- routines ----------
 
 /* A routine is a line that comes back (src/routine.rs; the field and the
- * draft, 1.53, plan f30461f2c1). Its own section under Notes, always there:
- * one line when empty, the field, so the way in is in sight on every desk.
+ * draft, 1.53, plan f30461f2c1). Its field takes a line, as a note's does.
  *
  * The field takes what runs, and only that (1.63, U1): `/newsroom`, a
  * skill, or the reader's own words. `/` lists the project's and the
@@ -17,9 +16,13 @@
  * did, nothing to do, needs you, failed -- with the line it left and when
  * it is next. One whose file has a new version runs on as allowed and says
  * so. One whose job is over has ended: it leaves the rail for the list a
- * quiet line under it opens, where Again brings it back. An organization's
- * routine that runs on this desk is a row here too, mirrored from its
- * record: Run now and History here, its switch and its when on its page.
+ * quiet line under it opens, where Again brings it back.
+ *
+ * 2.6 (plan e7ba646c34): the section is a tab of the desk's right side, there
+ * only while the desk has a routine or one is being made (`hasRoutines`); the
+ * first is made from the desk's ⋯ menu. A routine changed by anyone but the
+ * reader says so on its own row for a week, in the place of its last run,
+ * with Undo where it can be put back: it was a line in News.
  *
  * A row is drawn like a note's with a clock ring in the circle's place, the
  * ⋯ menu every row has, and arrives at the list's foot, so nothing above it
@@ -69,7 +72,13 @@ async function rtCmdsGet(id) {
 /** The routine a panel runs for, on this desk. */
 const rtPane = pane => rtsAt === deskId && pane ? rts.find(r => r.pane === pane) : undefined;
 
-/** The section, under Notes: always drawn, one line when empty. */
+/** Whether this desk shows a Routines tab: one of its own, live or ended,
+ *  one just removed with its Undo, or the field open for its first. */
+const hasRoutines = () => !!rtField || (rtsAt === deskId && !!(rts.length || rtsEnded.length)) || (!!rtGone && rtGone.at === deskId);
+/** The desk's ⋯ menu: the field for a new routine, its tab shown. */
+export function newRoutine() { const d = current(); if (d) act({ dataset: { a: "rt-new" } }); }
+
+/** The section: the desk's routines, and the field. */
 function routineSec(d) {
   const { esc } = ctx;
   rtStyle();
@@ -328,8 +337,8 @@ function rtMetaTone(r) {
   // apart, and does not use them up (#198, `server::routine_run::over`).
   if (r.running_since) return [`running ${Math.max(1, (now - r.running_since - (r.slept_s || 0)) / 60 | 0)} min${r.slept_s ? ` · slept ${rtLong(r.slept_s)}` : ""}${r.running !== "session" ? ` · ${r.running}` : ""}${wait}`, mine ? "accent" : ""];
   // 2.5: a new version of its file runs on as allowed, and asks once.
-  if (r.health === "new") return [`a new version waits · runs on as you allowed it${r.due_at ? ` · next ${rtNext(r.next_at || r.due_at)}` : ""}`, ""];
-  if (r.file === "gone" && !r.org_id) return ["command gone", "warn"];
+  if (r.health === "new") return [`its file changed · runs on as you allowed it${r.due_at ? ` · next ${rtNext(r.next_at || r.due_at)}` : ""}`, ""];
+  if (r.file === "gone") return ["command gone", "warn"];
   if (r.file === "two") return ["two files hold it: rename one", "warn"];
   if (r.file === "changed" && r.health === "stopped") return ["changed since you allowed it", "warn"];
   if (r.paused_at) return [`off · ${rtWhen(r)}`, ""];
@@ -342,7 +351,7 @@ function rtMetaTone(r) {
   const at = r.last_at ? (now - r.last_at < 72000 ? rtHour(r.last_at) : rtAgo(now - r.last_at)) : "";
   const late = r.late_s ? ` · ${rtLong(r.late_s)} late` : "";
   const nextAt = r.next_at || r.due_at;
-  const next = nextAt ? ` · next ${rtNext(nextAt)}` : r.org_id ? "" : " · no time left: set its when";
+  const next = nextAt ? ` · next ${rtNext(nextAt)}` : " · no time left: set its when";
   const limit = /limit|quota|overloaded|billing/i.test(r.last_state) && r.outcome !== "did";
   if (limit) return [`stopped at Claude's limit ${at}${nextAt ? ` · runs again ${rtNext(nextAt)}` : ""}${wait}`, mine ? "accent" : "warn"];
   const line = (r.last_line || "").replace(/^(nothing|finished):\s*/i, "");
@@ -360,7 +369,7 @@ function rtMetaTone(r) {
 }
 
 /** What a row is called in a tip: `/newsroom`, or the words themselves. */
-const rtSaid = r => r.cmd && !r.org_id ? `/${r.name}` : r.name;
+const rtSaid = r => r.cmd ? `/${r.name}` : r.name;
 
 function rtRow(r, esc) {
   const offer = r.state === "offer", [meta, tone] = rtMetaTone(r);
@@ -370,12 +379,17 @@ function rtRow(r, esc) {
     : `<span class="dk-tail"><span class="dk-tools"><button type="button" data-a="rt-menu" data-r="${r.id}" aria-haspopup="menu" aria-expanded="${rtMenu === r.id}" data-tip="More" aria-label="More for ${esc(r.name)}">⋯</button></span></span>`;
   const fresh = (r.health === "new" || (r.health === "stopped" && r.file === "changed")) && r.state !== "draft" && !offer;
   const allow = fresh ? `<button type="button" class="dk-keep rt-allow" data-a="rt-sheet" data-r="${r.id}" data-tip="See what changed" data-tip-sub="${esc(r.path || r.name)} has a new version: allow it, or keep the old one">Allow…</button>` : "";
+  // Changed since the reader last looked, and not by them: said in the line's
+  // own place, so the row keeps its height.
+  const ch = !fresh && !offer && r.change, chg = ch ? `<span class="rt-meta rt-chg" data-tip="${esc(ch.text)}" data-tip-sub="${esc(ctx.relShort(ch.at))}${ch.detail ? ` · ${esc(ch.detail)}` : ""}">${esc(ch.text)}</span>` +
+    (ch.undo ? `<button type="button" class="dk-keep rt-allow" data-a="rt-undo" data-r="${r.id}" data-tip="Undo" data-tip-sub="put it back as it was">Undo</button>` : "") +
+    `<button type="button" class="dk-keep rt-allow" data-a="rt-ok" data-r="${r.id}" data-tip="OK" data-tip-sub="keep the change; the row goes back to its last run">OK</button>` : "";
   return `<li class="dk-note dk-rt${offer ? " dk-sug" : ""}${r.state === "draft" ? " draft" : ""}${r.running_since ? " on" : ""}${r.paused_at ? " paused" : ""}">` +
     `<span class="dk-lead"><span class="dk-tick dk-ring" aria-hidden="true">${RT_HANDS}</span></span>` +
     `<button type="button" class="nm" data-a="rt-sheet" data-r="${r.id}" data-tip="${esc(rtSaid(r))}" data-tip-sub="${esc(meta)} · click for its sheet"><span class="nm-t" data-tip-cut>${esc(r.name)}</span></button>` +
     tools +
     // What waits on the reader opens On you, where it is (U5).
-    `<span class="dk-meta">${tone === "accent" ? `<button type="button" class="rt-meta accent" data-a="rt-onyou" data-r="${r.id}" data-tip="On you" data-tip-sub="its questions and commands, on this desk">${esc(meta)}</button>` : r.last_at && !offer && r.state !== "draft" ? `<button type="button" class="rt-meta${tone ? ` ${tone}` : ""}" data-a="rt-history" data-r="${r.id}" data-tip="Open result" data-tip-sub="${esc(meta)} · its runs, newest first">${esc(meta)}</button>` : `<span class="rt-meta${tone ? ` ${tone}` : ""}">${esc(meta)}</span>`}${allow}</span>` +
+    `<span class="dk-meta">${chg ? chg : tone === "accent" ? `<button type="button" class="rt-meta accent" data-a="rt-onyou" data-r="${r.id}" data-tip="On you" data-tip-sub="its questions and commands, on this desk">${esc(meta)}</button>` : r.last_at && !offer && r.state !== "draft" ? `<button type="button" class="rt-meta${tone ? ` ${tone}` : ""}" data-a="rt-history" data-r="${r.id}" data-tip="Open result" data-tip-sub="${esc(meta)} · its runs, newest first">${esc(meta)}</button>` : `<span class="rt-meta${tone ? ` ${tone}` : ""}">${esc(meta)}</span>`}${allow}</span>` +
     (rtMenu === r.id ? rtPop(r, esc) : "") + `</li>` + errLine(`r${r.id}`, esc);
 }
 
@@ -384,7 +398,7 @@ const RT_HANDS = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" st
 
 /** The ⋯ menu. A draft's: Open · Try once now (or Stop) · Start it ·
  *  Remove. A live one's: Run now or Stop · Pause or Resume · Open… ·
- *  History · Remove. An organization's: Run now or Stop · History. Stop
+ *  History · Remove. Stop
  *  ends the run under way, as its minutes would (1.63, U6). */
 function rtPop(r, esc) {
   const item = (a, l, tip = "") => `<button type="button" role="menuitem" data-a="${a}" data-r="${r.id}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${l}</button>`;
@@ -394,8 +408,7 @@ function rtPop(r, esc) {
       (r.running_since ? item("rt-stop", "Stop", "ends the try under way") : item("rt-try", "Try once now", "one run in its panel in the back, while you watch")) +
       item("rt-start", "Start it", "allows the file as it is now; it runs on its own from its next hour") + x + `</span>`;
   }
-  const run = r.running_since ? item("rt-stop", "Stop", "ends the run under way, as its minutes would") : item("rt-run", "Run now", r.org_id ? "the organization's routine, on this desk" : `${rtSaid(r)} in its panel in the back`);
-  if (r.org_id) return `<span class="dk-due-pop rt-pop" role="menu" aria-label="${esc(r.name)}">` + run + item("rt-history", "History", "its switch and its when are on its page, under the organization's Routines") + `</span>`;
+  const run = r.running_since ? item("rt-stop", "Stop", "ends the run under way, as its minutes would") : item("rt-run", "Run now", `${rtSaid(r)} in its panel in the back`);
   return `<span class="dk-due-pop rt-pop" role="menu" aria-label="${esc(r.name)}">` + run +
     item(r.paused_at ? "rt-resume" : "rt-pause", r.paused_at ? "Resume" : "Pause") +
     item("rt-sheet", "Open…") + item("rt-history", "History") + x + `</span>`;
@@ -428,12 +441,14 @@ async function routineAct(a, b, d) {
   if (a === "rt-back") { rtGone = null; rail(); if (await call("restore", "Could not bring it back")) routinesGet(d.id); return true; }
   if (!r) return true;
   if (a === "rt-x") { rtRemove(d, r, b.dataset); return true; }
-  const act = { "rt-run": "run", "rt-try": "try", "rt-start": "start", "rt-pause": "pause", "rt-resume": "resume", "rt-stop": "stop" }[a];
+  const act = { "rt-run": "run", "rt-try": "try", "rt-start": "start", "rt-pause": "pause", "rt-resume": "resume", "rt-stop": "stop", "rt-undo": "undo", "rt-ok": "ok" }[a];
   if (act) {
-    const why = { run: "Could not run it", try: "Could not try it", start: "Could not start it", pause: "Could not pause it", resume: "Could not resume it", stop: "Could not stop it" }[act];
+    const why = { run: "Could not run it", try: "Could not try it", start: "Could not start it", pause: "Could not pause it", resume: "Could not resume it", stop: "Could not stop it", undo: "Could not put it back", ok: "Could not say so" }[act];
+    const was = r.change;
     if (act === "run" || act === "try") r.running_since = Date.now() / 1000;
+    if (act === "undo" || act === "ok") r.change = null;
     rail();
-    if (await call(act, why, () => { r.running_since = 0; }) && act === "start") rtSaidStarted(id);
+    if (await call(act, why, () => { if (act === "run" || act === "try") r.running_since = 0; r.change = was; }) && act === "start") rtSaidStarted(id);
     routinesGet(d.id);
   }
   return true;

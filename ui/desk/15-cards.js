@@ -89,8 +89,8 @@ const cardsShut = new Set(), cardUndo = new Map();
  *  reader closed -- unless it is still holding its Undo. The PR card is
  *  there only while the PR is open (1.43): a merged one said "merged" for
  *  twelve hours, and once said it before the merge it named (#167). The
- *  merge is told where it belongs -- the notes tick, the thread's row says
- *  it -- and a closed PR is not news for the foot. */
+ *  merge is told where it belongs -- the notes tick, the thread is done --
+ *  and a closed PR is not news for the foot. */
 function cardsOf(d, v, onCard = false) {
   if (!v) return [];
   const out = [], now = Date.now() / 1000, t = paneThread(d, v.id), url = repoOf(d);

@@ -3,8 +3,8 @@
 use super::{
     desk_key, desk_refusal, dir_of, hello_allows, in_downloads, opens, parse_range, Span, Ui,
     ABOUT_JS, APP_CSS, APP_JS, BOOT_JS, BROWSE_JS, COPY_JS, CORNER_JS, DESK_JS, DIFF_JS, FIND_JS,
-    FRAME_JS, GAME_JS, INDEX_HTML, KEYS_JS, LOOK_JS, MENU_JS, MMD_JS, NAV_JS, PALETTE_JS, PATHS_JS,
-    PEER_JS, TIP_JS, TOAST_JS,
+    FRAME_JS, INDEX_HTML, KEYS_JS, LOOK_JS, MENU_JS, MMD_JS, NAV_JS, PALETTE_JS, PATHS_JS, PEER_JS,
+    TIP_JS, TOAST_JS,
 };
 use super::{
     new_app, router, App, Body, Paths, Router, StatusCode, Store, CAPABILITY_HEADER, NOT_THIS_HOST,
@@ -611,27 +611,7 @@ fn the_page_asks_for_the_desk_view_only_in_a_window_opening_a_desk() {
     }
 }
 
-/// The game is the fourth chunk, and the smallest bargain of them: one
-/// import, in the rocket's click handler and nowhere else, so a page
-/// whose rocket is never pressed never fetches a game.
-#[test]
-fn the_page_asks_for_the_game_only_when_the_rocket_is_pressed() {
-    assert_eq!(APP_JS.matches(r#"chunk("game")"#).count(), 1);
-    let import = APP_JS.find(r#"chunk("game")"#).unwrap();
-    let press = APP_JS
-        .find(r##"$("#btn-game")"##)
-        .expect("the rocket is the button the game is behind");
-    assert!(press < import, "the import sits inside the rocket's press");
-    for seam in [
-        "export function open(",
-        "export function close(",
-        "export function isOpen(",
-    ] {
-        assert!(GAME_JS.contains(seam), "game.js should export `{seam}`");
-    }
-}
-
-/// The fifth chunk, and the one the budget was over by: the about panel
+/// The fourth chunk, and the one the budget was over by: the about panel
 /// and the reset dialog. Two buttons, one import, and a page that opens
 /// neither never fetches either. `bench/bytes.mjs` is what noticed they
 /// were being carried by every first paint.
@@ -739,7 +719,7 @@ fn a_live_ui_serves_the_file_on_disk_and_a_shipped_one_cannot() {
 /// boot and takes the whole UI with it, so every id the script uses without checking
 /// first must exist in the markup. A guarded `const x = $("#id"); if (x)` is fine.
 ///
-/// Every chunk and not only `app.js`: the panels, the find bar and the game
+/// Every chunk and not only `app.js`: the panels and the find bar
 /// were moved out of the first paint, and an id one of them reaches for is
 /// no longer caught at boot -- it throws when the chunk loads, which is
 /// later, and in front of someone.
@@ -750,7 +730,6 @@ fn every_id_the_script_uses_unguarded_is_in_the_page() {
         ("app.js", APP_JS),
         ("desk.js", DESK_JS),
         ("frame.js", FRAME_JS),
-        ("game.js", GAME_JS),
         ("about.js", ABOUT_JS),
         ("find.js", FIND_JS),
         ("keys.js", KEYS_JS),
@@ -1868,6 +1847,7 @@ mod desk_names;
 mod first_desk;
 mod friends;
 mod keys;
+mod orgs;
 mod pastes;
 mod peep;
 mod routes;

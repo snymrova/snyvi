@@ -1,6 +1,6 @@
 /* What this is, and the one thing that cannot be undone.
  *
- * A chunk, like the desk view, the diagram driver and the game -- fetched the
+ * A chunk, like the desk view, the diagram driver -- fetched the
  * first time the reader opens either panel and never before. Neither is on the
  * way to reading a document: one says which build is answering, the other
  * empties the library, and a first paint that has never been asked for either
@@ -327,8 +327,7 @@ const helpRows = map => COLS.map((groups, n) => `<div class="help-col"${n ? ' id
 const HELP_BOX = `<header class="k-sheet-h"><h2 id="help-title">Keyboard shortcuts</h2><button type="button" class="icon" id="help-close" data-tip="Close" aria-label="Close" data-key="esc"><svg class="g-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
     <div class="help-body"></div>
     <div class="help-foot">
-      <button class="text" id="btn-welcome">Welcome</button>
-      <button class="text" id="btn-start">How snyvi works</button>
+      <button class="text" id="btn-guide">How snyvi works</button>
       <button class="text" id="btn-connect">Agents…</button>
       <button class="text" id="btn-about">About snyvi</button>
       <span class="help-gap"></span>
@@ -347,8 +346,7 @@ async function fillHelp(d) {
     on("#btn-about", () => d.panel("about"));
     on("#btn-reset", () => d.panel("reset"));
     on("#btn-connect", () => { closeDialog(help); d.showConnect(); });
-    on("#btn-start", () => { closeDialog(help); d.showStart(true, ""); });
-    on("#btn-welcome", () => { closeDialog(help); d.showWelcome(true); });
+    on("#btn-guide", () => { closeDialog(help); d.showHelp(true, ""); });
   }
   help.querySelector(".help-body").innerHTML = helpRows(KEYMAP);
   // The native window adds its own rows (ui/frame.js) once these are in.
@@ -391,124 +389,6 @@ pre.cmd code { background: none; padding: 0; font-size: inherit; }
 .agents-more > summary::-webkit-details-marker { display: none; }
 .agents-more > summary > .s-chev { opacity: 1; margin-left: 6px; transform: translateY(-1px) rotate(-45deg); }
 .agents-more[open] > summary > .s-chev { transform: translateY(-1.5px) rotate(45deg); }
-/* Welcome: the story in two lines, one question, one button. */
-.welcome { max-width: 560px; padding-top: 6vh; }
-.welcome .w-mark .mk { width: 44px; height: 44px; }
-.welcome .doc-title { margin: 14px 0 12px; }
-.w-lede { font-size: 16px; line-height: 1.55; color: var(--fg-2); margin: 0 0 36px; }
-.w-lede b { color: var(--fg); font-weight: 600; }
-.w-q { font-size: var(--fs-h3); font-weight: 600; margin: 0 0 14px; }
-.w-or { margin: 26px 0 8px; font-size: var(--fs-ui); color: var(--fg-3); }
-.w-places { list-style: none; margin: 0; padding: 0; }
-.w-places button { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; font: inherit; padding: 7px 10px; margin: 0 -10px; border-radius: var(--r-sm); color: var(--fg); }
-.w-places button:hover { background: var(--rule); }
-.w-places b { font-weight: 600; font-size: 14.5px; }
-.w-places span { font-family: var(--mono); font-size: var(--fs-small); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w-tab { font-size: var(--fs-body-s); color: var(--fg-2); }
-.w-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.w-btns .btn { border-color: var(--rule-2); }
-.w-priv { margin: 16px 0 0; font-size: var(--fs-ui); color: var(--fg-3); }
-/* A first run's Welcome is the whole window: the sidebar has nothing to say
-   until there is a desk, and comes back with the view that has one. \\ still
-   brings its rail. */
-:root:not([data-side="0"]) #app:has(.w-first) { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
-:root:not([data-side="0"]) #app:has(.w-first) #side { display: none; }
-.w-tour { margin-top: 28px; }
-.w-trow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.w-watch { font: inherit; font-size: var(--fs-ui); color: var(--fg-2); background: none; border: 1px solid var(--rule-2); border-radius: var(--r-pill); padding: 2px 10px; cursor: pointer; transition: color var(--t), border-color var(--t); }
-.w-watch span { font-size: var(--fs-micro); margin-right: 2px; }
-.w-watch:hover { color: var(--fg); border-color: var(--fg-3); }
-.w-watch[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
-.w-wbox { margin-top: 14px; }
-.w-wpic { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg-raise); cursor: pointer; }
-.w-wpic img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; transition: opacity var(--dur-moment) var(--ease-out); }
-.w-wpic img.on { opacity: 1; }
-.w-wcap { display: flex; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; font-size: var(--fs-small); color: var(--fg-3); }
-.w-wcap li { flex: 1; padding-top: 6px; border-top: 2px solid var(--rule-2); transition: color var(--t), border-color var(--t); }
-.w-wcap li.on { color: var(--fg); border-color: var(--accent); }
-@media (prefers-reduced-motion: reduce) {
-  .w-wpic { aspect-ratio: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border: 0; background: none; cursor: default; }
-  .w-wpic img { position: static; height: auto; opacity: 1; border: 1px solid var(--rule-2); border-radius: var(--r-sm); }
-  .w-wcap li { color: var(--fg); border-color: var(--accent); }
-}
-.w-more { font: inherit; font-size: var(--fs-ui); color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
-.w-more span { display: inline-block; margin-left: 4px; transition: transform var(--t); }
-.w-more[aria-expanded="true"] span { transform: rotate(90deg); }
-.w-tbox { margin-top: 14px; }
-/* The tour's picture plays once, on one clock: every part below runs for
-   --w-play and is staged by its keyframes' percentages. The pointer reaches
-   the thing at 40%, presses at 42%, and the view leans in from there; with
-   a second frame, the view leans in first and settles back as the result
-   fades in. The zoom's origin is the pointer's point, so the thing stays
-   under it. */
-.w-tpic { --w-play: 4200ms; position: relative; overflow: hidden; aspect-ratio: 16 / 9; margin: 0; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg-raise); }
-.w-tz { position: absolute; inset: 0; transform-origin: var(--x) var(--y); animation: w-zoom var(--w-play) var(--ease-out) both; }
-.w-tpic.two .w-tz { animation-name: w-zoom2; }
-.w-tz img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-.w-tz .w-tf2 { opacity: 0; animation: w-then var(--w-play) linear both; }
-.w-tptr { position: absolute; left: var(--x); top: var(--y); margin: -1px 0 0 -1px; animation: w-ptr var(--w-play) var(--ease-out) both; }
-.w-tpic.two .w-tptr { animation-name: w-ptr2; }
-.w-tptr svg { display: block; fill: var(--fg); stroke: var(--bg); stroke-width: 1.2; stroke-linejoin: round; filter: drop-shadow(0 1px 1px var(--scrim)); }
-.w-tclick { position: absolute; left: var(--x); top: var(--y); width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 2px solid var(--accent); border-radius: 50%; opacity: 0; animation: w-click var(--w-play) var(--ease-out) both; }
-@keyframes w-ptr { 0% { left: var(--fx); top: var(--fy); opacity: 0; } 10% { left: var(--fx); top: var(--fy); opacity: 1; } 40% { left: var(--x); top: var(--y); transform: none; } 43% { transform: scale(.85); } 47%, 100% { left: var(--x); top: var(--y); transform: none; opacity: 1; } }
-@keyframes w-ptr2 { 0% { left: var(--fx); top: var(--fy); opacity: 0; } 10% { left: var(--fx); top: var(--fy); opacity: 1; } 40% { left: var(--x); top: var(--y); transform: none; } 43% { transform: scale(.85); } 47% { left: var(--x); top: var(--y); transform: none; opacity: 1; } 62%, 100% { left: var(--x); top: var(--y); opacity: 0; } }
-@keyframes w-click { 0%, 41% { opacity: 0; transform: scale(.4); } 43% { opacity: .8; transform: scale(.4); } 62%, 100% { opacity: 0; transform: scale(1.7); } }
-@keyframes w-zoom { 0%, 42% { transform: none; } 100% { transform: scale(1.1); } }
-@keyframes w-zoom2 { 0% { transform: none; } 40%, 52% { transform: scale(1.12); } 78%, 100% { transform: none; } }
-@keyframes w-then { 0%, 50% { opacity: 0; } 66%, 100% { opacity: 1; } }
-.w-tv { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; background: var(--bg-raise); transition: opacity var(--dur-quick) var(--ease-out); }
-.w-tpic.wait .w-tz, .w-tpic.wait .w-tptr, .w-tpic.wait .w-tclick { visibility: hidden; animation-play-state: paused; }
-.w-tpic.vid { cursor: pointer; }
-.w-tpic.vid .w-tv { opacity: 1; }
-.w-tpic.vid .w-tptr, .w-tpic.vid .w-tclick, .w-tpic.calm .w-tptr, .w-tpic.calm .w-tclick { display: none; }
-@media (prefers-reduced-motion: reduce) { .w-tz, .w-tz .w-tf2, .w-tptr, .w-tclick { animation: none !important; } .w-tz .w-tf2 { opacity: 1; } .w-tptr, .w-tclick { display: none; } }
-/* The words come first and the clip under them. The bubble keeps one height
-   for every step (see tourStep), so Next stays where it was pressed and the
-   clip never moves. */
-.w-tstep { display: flex; gap: 14px; align-items: flex-start; margin: 0 0 14px; }
-.w-tstack { display: grid; }
-.w-tstack > * { grid-area: 1 / 1; min-width: 0; }
-.w-tghost { visibility: hidden; }
-.w-tface .mk { width: 44px; height: 44px; flex: none; }
-.w-tsay { position: relative; flex: 1; min-width: 0; padding: 14px 16px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg-raise); }
-.w-tsay::before { content: ""; position: absolute; left: -6px; top: 16px; width: 10px; height: 10px; background: var(--bg-raise); border-left: 1px solid var(--rule-2); border-bottom: 1px solid var(--rule-2); transform: rotate(45deg); }
-.w-tsay .w-tprob { margin: 0 0 6px; font-size: var(--fs-small); font-style: italic; color: var(--fg-3); }
-.w-tsay h3 { margin: 0 0 6px; font-size: var(--fs-body); font-weight: 600; }
-.w-tsay p { margin: 0; line-height: 1.5; color: var(--fg-2); }
-.w-tnav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 12px; }
-.w-tnav .btn { border-color: var(--rule-2); }
-.w-tcount { flex: 1; font-size: var(--fs-small); color: var(--fg-3); }
-.w-tall { font-size: var(--fs-ui); }
-.w-root { margin: -4px 0 18px; font-family: var(--mono); font-size: var(--fs-small); color: var(--fg-3); }
-.w-goal { max-width: 440px; }
-.w-goal label { display: block; margin: 0 0 6px; font-size: var(--fs-ui); font-weight: 600; }
-.w-goal label i { font-style: normal; font-weight: 400; color: var(--fg-3); }
-.w-goal input { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; color: var(--fg); background: var(--bg-raise); border: 1px solid var(--rule-2); border-radius: var(--r-sm); padding: 8px 10px; }
-.w-go { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 22px; }
-.w-go .w-fine { margin: 0; }
-.w-new { padding: 14px 16px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg-raise); max-width: 440px; }
-.w-new h3 { margin: 0 0 10px; font-size: 15px; }
-.w-new label { display: block; font-size: var(--fs-ui); color: var(--fg-2); margin: 10px 0 4px; }
-.w-new input { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--rule-2); border-radius: var(--r-sm); padding: 6px 8px; }
-.w-where { display: flex; gap: 10px; align-items: baseline; font: var(--fs-small) var(--mono); color: var(--fg-2); }
-.w-where span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w-fine { margin: 10px 0 12px; font-size: var(--fs-ui); color: var(--fg-3); line-height: 1.45; }
-.w-new .w-btns { justify-content: flex-end; }
-.w-err { color: var(--danger); font-size: var(--fs-ui); margin: 8px 0 0; }
-.w-done { color: var(--ok); font-size: var(--fs-body-s); font-weight: 400; margin: 0 0 14px; }
-/* The desks just made, as one card: the newest first, its Open the page's
-   one accent button. Adding another is the quiet line under it. */
-.w-added { list-style: none; margin: 0 0 28px; padding: 0 16px; max-width: 440px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg-raise); }
-.w-added li { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--rule); }
-.w-added li:first-child { border-top: 0; }
-.w-added li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.w-added b { font-weight: 600; }
-.w-added span { font: var(--fs-small) var(--mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w-again-q { font-size: var(--fs-body-s); font-weight: 500; color: var(--fg-2); margin: 0 0 4px; }
-.w-again .w-btns { gap: 2px; }
-.w-again .w-btns > button.text { margin-left: -8px; }
-.w-again .w-btns > button.text ~ button.text { margin-left: 0; }
-.w-dot { color: var(--fg-3); }
 .w-connect { margin-top: 10px; }
 .w-ask-box { padding: 12px 14px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--bg-raise); }
 .w-ask-box p { margin: 0 0 10px; font-size: var(--fs-ui); line-height: 1.5; color: var(--fg-2); }
@@ -927,7 +807,7 @@ export function connect(a, { esc, rel, cap }) {
     `<ul class="agents">${shown.map(row).join("")}</ul>` +
     (rest.length ? `<details class="agents-more"><summary>Using a different agent?<span class="s-chev" aria-hidden="true"></span></summary><ul class="agents">${rest.map(row).join("")}</ul>` +
       (line ? `<div class="connect-line"><p>The line that makes an agent send what it writes, for its instructions file or its rules setting:</p>${cmd(line)}</div>` : "") + `</details>` : "") +
-    `<p class="connect-foot">From a terminal, <code>${esc(a ? a.program : "snyvi")} send PLAN.md</code> sends a file by hand. <a href="/start" data-nav="start">How snyvi works</a>.</p></div>`;
+    `<p class="connect-foot">From a terminal, <code>${esc(a ? a.program : "snyvi")} send PLAN.md</code> sends a file by hand. <a href="/help" data-nav="help">How snyvi works</a>.</p></div>`;
 }
 
 /** Connect Claude Code from the window, after saying what that writes. The
@@ -964,337 +844,31 @@ export function connectAsk(b, { api, done, sayErr, mascotHead }) {
   };
 }
 
-// ---------- /welcome ----------
-/* What snyvi is, in the README's words, and one question: which project
- * first. The answer is a folder, from the desktop's own dialog or from the
- * projects snyvi already knows -- it never looks through folders itself.
- * Nothing about agents is here: that is asked inside the desk, if at all. */
-export function welcome({ cap, places, tilde, mascot, esc, first }) {
-  const ask = cap ? `<h2 class="w-q">What are you working on?</h2><div class="w-ask">${askBtns()}</div>` +
-    (places.length ? `<p class="w-or">Or one snyvi already knows:</p><ul class="w-places">${places.map((f, i) =>
-      `<li><button type="button" data-w="place" data-i="${i}"><b>${esc(f.name)}</b><span>${esc(tilde(f.abs))}</span></button></li>`).join("")}</ul>` : "")
-    : `<p class="w-tab">Desks live in the snyvi window: <code>snyvi app</code>.</p>`;
-  return `<div class="connect welcome${first ? " w-first" : ""}"><div class="w-mark">${mascot}</div>` +
-    `<h1 class="doc-title">All your passion projects, in one calm place.</h1>` +
-    `<p class="w-lede">Agents make it easy to start. <b>snyvi helps you finish.</b> Give each project a desk: its folder, its agents side by side, and everything they write kept.</p>` +
-    ask + `<p class="w-priv">No account. Nothing leaves this machine. Nothing is ever deleted.</p>` +
-    `<div class="w-tour"><div class="w-trow"><button type="button" class="w-more" data-w="w-tour" aria-expanded="false" aria-controls="w-tbox">How snyvi works <span aria-hidden="true">▸</span></button>` +
-    `<button type="button" class="w-watch" data-w="w-watch" aria-expanded="false" aria-controls="w-wbox"><span aria-hidden="true">▶</span> Watch it · 20 s</button></div>` +
-    `<div id="w-wbox" class="w-wbox" hidden></div><div id="w-tbox" class="w-tbox" hidden></div></div></div>`;
-}
-
-/* How snyvi works, told by the mascot, in place under the question: one
- * step at a time, told as a story: first the problem anyone working with
- * agents knows, then each step one part of it, said the way the reader
- * would say it, and what snyvi does about it. The problem is told in
- * words over snyvi at its calmest, Home, so the first thing seen is snyvi
- * itself; each step after it is a few seconds of the real window doing
- * that one thing. The clips are on snyvi.com, not in the binary: the
- * twenty-four of them are about 5 MB against its 19. They are fetched
- * only when the reader opens the tour, and they ask for nothing
- * but themselves. Under each is its picture (ui/tour/, compiled in and
- * served from /assets/tour/), which is the step wherever the clip can't
- * play: offline, with motion turned off, or in a Linux window whose
- * GStreamer has no H.264. Played that way, a drawn pointer goes to the
- * thing and presses it, the view leans in, and where the press has a
- * result -- Connect, a panel given the window -- the next frame fades in.
- * Opened by the reader, never on its own; /start keeps the whole of it on
- * one page. No keys here: the tour is what snyvi does, and ? has the keys.
- *
- * A step: the mascot's face, its frames, where the pointer goes and comes
- * from (percent of the picture: x, y, from x, from y; only x, y where
- * nothing is pressed, and the view leans in there), what the picture
- * shows, the problem, the heading (snyvi's answer), what the mascot says,
- * and its clip when that is not named for its first frame. */
-const TOUR = [
-  ["whoa", ["promise"], [45, 40], "Home: every project's place, the desk to pick up, what arrived and who is at work", "Agents make it easy to start. Then it gets lost.", "snyvi helps you finish", "It keeps every project, and everything its agents write and ask you, in one calm place. Here is how."],
-  ["glad", ["desk"], [4.7, 45.6, 40, 70], "Four panels on one desk, each a Claude Code session, one marked done", "Every project is a pile of terminal tabs.", "One desk for each project", "Its folder and its agents side by side, up to four real terminals. Each panel says if its agent is working, done, or waiting on you."],
-  ["wink", ["connect", "ready"], [12, 71, 60, 30], "Connect pressed on a new desk's Claude panel, which then says Claude is ready", "Your agent can't reach you outside its terminal.", "Connect your agent, once", "One press gives Claude Code a way to hand you pages and questions. <code>snyvi uninstall-claude</code> takes it back out."],
-  ["whoa", ["plan"], [7, 40.5, 50, 75], "A plan Claude wrote, open as a page, filed under its project ledger", "The plan your agent wrote scrolled away an hour ago.", "Nothing scrolls away", "Plans and reviews land as clean pages, filed under their project, with every earlier version kept."],
-  ["rest", ["waiting"], [69, 18.4, 40, 70], "A new document waiting at the top while another is being read", "Something new arrives just as you're reading.", "It waits its turn", "A new page never takes the one you're reading. It waits at the top, counted, until you get to it."],
-  ["rest", ["turn"], [54.6, 26.6, 20, 70], "On you: a decision and a command, asked by panel 2", "An agent has waited on you for twenty minutes, in a tab you weren't looking at.", "On you", "Whatever only you can do lands in one corner: a decision, a command, a key. Your answer goes back to the panel that asked."],
-  ["wink", ["notes"], [40, 54.7, 70, 85], "A desk's notes, one ticked off, and a small CI box under them", "The next ten things live in your head.", "Out of your head", "Each desk keeps its own notes. Its agents read them and tick one off with the commit that did it."],
-  ["glad", ["home"], [13.3, 61.7, 55, 90], "Home: where ledger was left off, its open notes and its working panels", "Back after a week: where was I?", "Just as you left it", "Home shows where every project was left and which agents are still at it. Each desk is exactly as it was."],
-  ["rest", ["desk", "focus"], [77, 8.9, 60, 50], "A desk of four panels, then one of them given the whole window", "One agent needs all of you; the rest is noise.", "Room to focus", "Give one panel the whole window. The others keep working, and say when they need you.", "focus"],
-  ["love", ["friend"], [75, 35.8, 40, 80], "Pairing with a friend, Maya, then sending her a plan", "Sharing a plan means pasting it into a chat.", "A friend's snyvi", "Pair once with a code said over a call. Send to… puts the page in their snyvi, sealed to their key."],
-  ["wink", ["agents"], [32, 26, 70, 75], "Agents: Claude Code running, Codex and Cursor set up", "Not everything you use is Claude Code.", "Any agent", "Codex, Cursor, Gemini, anything that speaks MCP: Agents shows each one and connects it."],
-  ["glad", ["search"], [15, 22, 60, 80], "Search across every document, matches marked", "That plan from last month is somewhere.", "Find anything", "Search everything any agent ever sent. No account, nothing leaves this machine, nothing is deleted. That's all of it."],
-];
-/** A frame, in the side the page is on now. */
-const tourDark = () => !!(window.snyviTheme && window.snyviTheme.isDark());
-const tourPic = (pic, dark) => `/assets/tour/tour-${pic}-${dark ? "dark" : "light"}.webp`;
-/** Where the clips are. The CSP's media-src names this host and no other
- *  (src/server/assets.rs), so a clip is the one thing the tour can fetch. */
-const TOUR_CLIPS = "https://snyvi.com/tour/";
-const tourClip = (i, dark) => `${TOUR_CLIPS}tour-${TOUR[i][7] || TOUR[i][1][0]}-${dark ? "dark" : "light"}.mp4`;
-const tourCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-/** The pointer: an arrow in the page's own ink, outlined in its paper. */
-const TOUR_PTR = `<svg viewBox="0 0 12 18" width="16" height="24" aria-hidden="true"><path d="M1 1v14l3.6-3.4 2.3 5.3 2.2-1-2.3-5.2H12z"/></svg>`;
-/** One step: the picture playing, the face, what it says, and the way on.
- *  The picture holds its 16:9 before it loads and the words keep one
- *  height across the steps, so Next never moves under the pointer. */
-function tourStep(i, face) {
-  const [feel, pics, [x, y, fx = x, fy = y], alt] = TOUR[i], hand = TOUR[i][2].length > 2, last = i === TOUR.length - 1, dark = tourDark();
-  const img = (pic, cls) => `<img${cls ? ` class="${cls}"` : ""} src="${tourPic(pic, dark)}" width="800" height="450" alt="" decoding="async">`;
-  const clip = tourCalm() ? "" : `<video class="w-tv" src="${tourClip(i, dark)}" muted playsinline autoplay preload="auto" disablepictureinpicture disableremoteplayback aria-hidden="true"></video>`;
-  // Every step's words and the last step's buttons are laid in the bubble
-  // unseen, under this step's, so it is as tall as the tallest at any width.
-  const said = (j, live) => `<div${live ? ' aria-live="polite"' : ' class="w-tghost" aria-hidden="true"'}><p class="w-tprob">${TOUR[j][4]}</p><h3>${TOUR[j][5]}</h3><p>${TOUR[j][6]}</p></div>`;
-  const nav = (end, live) => `<div class="w-tnav${live ? "" : " w-tghost"}"${live ? "" : ' aria-hidden="true"'}>` +
-    `<button type="button" class="text"${live ? ' data-w="w-tback"' : ""}${i ? "" : " disabled"}>‹ Back</button><span class="w-tcount">${live ? i + 1 : TOUR.length} of ${TOUR.length}</span>` +
-    (end ? `<a href="/start"${live ? ' data-nav="start"' : ""} class="w-tall">All of it, on one page</a><button type="button" class="w-btn"${live ? ' data-w="pick"' : ""}>Choose its folder…</button>`
-      : `<button type="button" class="btn"${live ? ' data-w="w-tnext"' : ""}>Next ›</button>`) + `</div>`;
-  return `<div class="w-tstep" role="group" aria-label="${i + 1} of ${TOUR.length}"><span class="w-tface">${face(feel)}</span>` +
-    `<div class="w-tsay"><div class="w-tstack">${said(i, true)}${TOUR.map((_, j) => j === i ? "" : said(j)).join("")}</div>` +
-    `<div class="w-tstack">${nav(last, true)}${last ? "" : nav(true)}</div></div></div>` +
-    `<div class="w-tpic${pics.length > 1 ? " two" : ""}${hand ? "" : " calm"}${clip ? " wait" : ""}" role="img" aria-label="${alt}" style="--x:${x}%;--y:${y}%;--fx:${fx}%;--fy:${fy}%">` +
-    `<div class="w-tz">${img(pics[0])}${pics[1] ? img(pics[1], "w-tf2") : ""}</div><span class="w-tclick"></span><span class="w-tptr">${TOUR_PTR}</span>${clip}</div>`;
-}
-/** The step's clip, once it is really playing; if it errs, or has not
- *  begun in a second and a half, the picture plays instead and the clip
- *  goes. Until one or the other the box holds its place, empty. A press on
- *  a clip that has played plays it again. */
-function tourPlay(tb) {
-  const pic = tb.querySelector(".w-tpic"), v = pic && pic.querySelector(".w-tv");
-  if (!v) return;
-  const still = () => { clearTimeout(late); pic.classList.remove("wait"); v.remove(); };
-  const late = setTimeout(still, 1500);
-  v.addEventListener("error", still, { once: true });
-  v.addEventListener("playing", () => { clearTimeout(late); pic.classList.replace("wait", "vid"); }, { once: true });
-  pic.addEventListener("click", () => { if (pic.classList.contains("vid") && v.ended) { v.currentTime = 0; v.play().catch(() => {}); } });
-}
-/** The next step's frames and clip, fetched while this one plays, so Next
- *  shows them at once. */
-let tourNext = null;
-function tourAhead(i) {
-  // The clip fetched for this step has done its work: let it go, or the
-  // last one stayed buffered for the page's life after the tour ended.
-  if (tourNext) { tourNext.removeAttribute("src"); tourNext.load(); tourNext = null; }
-  if (i + 1 >= TOUR.length) return;
-  for (const pic of TOUR[i + 1][1]) new Image().src = tourPic(pic, tourDark());
-  if (tourCalm()) return;
-  tourNext = document.createElement("video");
-  tourNext.muted = true; tourNext.preload = "auto"; tourNext.src = tourClip(i + 1, tourDark());
-}
-/* ▶ Watch it (#191): the whole loop in twenty seconds, in place under the
- * question -- three of the tour's own frames, one after the other under
- * their captions: you ask Claude, the plan lands here, you answer. A button,
- * never a picture on the page (12 Oct: a picture there confused a reader
- * before they knew what snyvi was), and the frames are the binary's, so it
- * plays offline. The press on the picture plays it again; Esc or the button
- * closes it. With reduced motion the three frames sit side by side. */
-const WATCH = [["ready", "1 · You ask Claude"], ["plan", "2 · The plan lands here"], ["turn", "3 · You answer"]];
-const WATCH_MS = 6700;
-let watchClock = 0;
-function watchGo(box) {
-  const t = box && box.querySelector(".w-tour"), wb = t && t.querySelector(".w-wbox"), btn = t && t.querySelector(".w-watch");
-  if (!wb) return;
-  clearTimeout(watchClock);
-  const open = wb.hidden;
-  wb.hidden = !open; btn.setAttribute("aria-expanded", open);
-  if (!open) { wb.replaceChildren(); return; }
-  const dark = tourDark();
-  wb.innerHTML = `<div class="w-wpic" role="img" aria-label="You ask Claude in a panel, its plan lands here as a page, and you answer it">` +
-    WATCH.map(([p], i) => `<img src="${tourPic(p, dark)}" width="800" height="450" alt="" decoding="async"${i ? "" : ' class="on"'}>`).join("") +
-    `</div><ol class="w-wcap">${WATCH.map(([, cap], i) => `<li${i ? "" : ' class="on"'}>${cap}</li>`).join("")}</ol>`;
-  // Esc from the button or the picture: on the tour's row, once.
-  if (!t.dataset.wkeys) {
-    t.dataset.wkeys = "1";
-    t.addEventListener("keydown", e => {
-      if (e.key !== "Escape" || wb.hidden || !(e.target === btn || wb.contains(e.target))) return;
-      e.stopPropagation(); watchGo(box); btn.focus();
-    });
-  }
-  if (tourCalm()) return;
-  const imgs = wb.querySelectorAll("img"), caps = wb.querySelectorAll("li");
-  const step = i => {
-    imgs.forEach((x, k) => x.classList.toggle("on", k === i));
-    caps.forEach((x, k) => x.classList.toggle("on", k === i));
-    if (i < WATCH.length - 1) watchClock = setTimeout(() => step(i + 1), WATCH_MS);
-  };
-  step(0);
-  wb.querySelector(".w-wpic").addEventListener("click", () => { clearTimeout(watchClock); step(0); });
-  btn.focus();
-}
-
-/** The two ways in: a folder the reader has, or one snyvi makes. */
-const askBtns = quiet => quiet
-  // Got another project?'s: text buttons, under the card's one accent Open.
-  ? `<div class="w-btns"><button type="button" class="text w-pick" data-w="pick">Add its folder…</button><span class="w-dot" aria-hidden="true">·</span><button type="button" class="text" data-w="w-new">Start something new</button></div>`
-  : `<div class="w-btns"><button type="button" class="w-btn w-pick" data-w="pick">Choose its folder…</button><button type="button" class="btn" data-w="w-new">Start something new</button></div>`;
-const askAgain = ask => { ask.innerHTML = askBtns(ask.classList.contains("w-again")); ask.querySelector("button").focus(); };
-
-/** Open or close the tour, or take it a step. Arrows walk it and Esc
- *  closes it while the focus is in it; the toggle gets the focus back. */
-function tourGo(box, w, face) {
-  const t = box && box.querySelector(".w-tour"), tb = t && t.querySelector(".w-tbox"), more = t && t.querySelector(".w-more");
-  if (!tb) return;
-  const draw = i => { t.dataset.i = i; tb.innerHTML = tourStep(i, face); tourPlay(tb); tourAhead(i); };
-  if (w === "w-tour") {
-    const open = tb.hidden;
-    tb.hidden = !open; more.setAttribute("aria-expanded", open);
-    if (!open) return;
-    draw(+t.dataset.i || 0);
-    if (!t.dataset.keys) {
-      t.dataset.keys = "1";
-      tb.addEventListener("keydown", e => {
-        const i = +t.dataset.i || 0;
-        if (e.key === "Escape") { tourGo(box, "w-tour", face); more.focus(); }
-        else if (e.key === "ArrowRight" && i < TOUR.length - 1) draw(i + 1);
-        else if (e.key === "ArrowLeft" && i > 0) draw(i - 1);
-        else return;
-        e.preventDefault(); e.stopPropagation();
-        if (!tb.hidden) (tb.querySelector('[data-w="w-tnext"]') || tb.querySelector('[data-w="pick"]')).focus();
-      });
-    }
-    tb.querySelector('[data-w="w-tnext"]')?.focus();
-    tb.scrollIntoView({ block: "nearest" });
-    return;
-  }
-  const i = Math.max(0, Math.min(TOUR.length - 1, (+t.dataset.i || 0) + (w === "w-tnext" ? 1 : -1)));
-  draw(i);
-  (tb.querySelector(w === "w-tnext" ? '[data-w="w-tnext"]' : '[data-w="w-tback"]:not(:disabled)') || tb.querySelector('[data-w="w-tnext"]') || tb.querySelector('[data-w="pick"]')).focus();
-}
-
-/** Where *Start something new* puts a folder: the last place the reader
- *  chose with Change…, as a browse root, or `~/Projects`. Kept in this
- *  window's own preferences. */
-const UNDER = "snyvi.own.under", MADE = "snyvi.own.made";
-const kept = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-
-/** Welcome's own buttons past the first (`data-w="w-…"`), handed here by the
- *  page: the sheet that names a new folder, its Change…, Make it and Cancel,
- *  and Got another one?'s Open. `c` is the pages context. */
-export async function welcomeAct(c, b, made) {
-  const w = b.dataset.w, box = b.closest(".welcome"), esc = c.esc;
-  const ask = box && box.querySelector(".w-ask");
-  if (w === "w-new" && ask) {
-    const under = kept(UNDER, null);
-    ask.innerHTML = `<form class="w-new" data-w-form><h3>Start something new</h3><label for="w-name">What's it called?</label><input id="w-name" name="name" spellcheck="false" autocomplete="off" maxlength="80" required>` +
-      `<label>Where</label><div class="w-where"><span data-pv="path">${esc(under ? under.path : "~/Projects")}/</span><button type="button" class="text" data-w="w-under">Change…</button></div>` +
-      `<p class="w-fine">snyvi makes this one empty folder, and gives it a desk. It doesn't look anywhere else.</p>` +
-      `<div class="w-btns"><button type="button" class="text" data-w="w-back">Cancel</button><button type="submit" class="w-btn">Make it</button></div></form>`;
-    const f = ask.querySelector("form"), inp = f.querySelector("input"), base = () => (kept(UNDER, null)?.path || "~/Projects") + "/";
-    inp.addEventListener("input", () => {
-      const n = inp.value.trim();
-      f.querySelector('[data-pv="path"]').textContent = base() + n;
-    });
-    inp.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); askAgain(ask); } });
-    f.addEventListener("submit", e => { e.preventDefault(); makeNew(c, f, inp.value); });
-    inp.focus();
-  } else if (w === "w-tour" || w === "w-tnext" || w === "w-tback") tourGo(box, w, c.mascotHead);
-  else if (w === "w-watch") watchGo(box);
-  else if (w === "w-back" && ask) askAgain(ask);
-  else if (w === "w-under") {
-    // The desktop's own dialog, as Choose its folder… opens; what it answers
-    // is opened as a folder, and named here only by its id, so the page
-    // never names a path to the daemon.
-    const r = await fetch("/api/browse/pick", { method: "POST", headers: { "x-snyvi-capability": c.capability } }).catch(() => null);
-    if (!r || r.status === 204) return;
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { c.toast("Could not open a folder", { sub: new Error(j.error || `${r.status}`) }); return; }
-    keep(UNDER, { id: j.root.id, path: c.tilde(j.root.path) });
-    const f = box.querySelector("form[data-w-form]");
-    if (f) f.querySelector('[data-pv="path"]').textContent = c.tilde(j.root.path) + "/" + f.querySelector("input").value.trim();
-  } else if (w === "w-open" && made[+b.dataset.i]) c.go(made[+b.dataset.i].id);
-}
-
-/** Make it: the one folder, then its desk, as a picked folder gets one. A
- *  name the daemon refuses says why under the field, which stays. */
-async function makeNew(c, f, name) {
-  const under = kept(UNDER, null), say = why => { f.querySelector(".w-err")?.remove(); f.querySelector(".w-btns").insertAdjacentHTML("beforebegin", `<p class="w-err" role="alert">${c.esc(why)}</p>`); };
-  let j;
-  try { j = await c.deskApi("/api/browse/new", { name, ...(under ? { under: under.id } : {}) }); }
-  catch (e) {
-    // The place picked last time is gone from this daemon: back to the default, once.
-    if (under && /404/.test(String(e))) { keep(UNDER, null); return makeNew(c, f, name); }
-    say(c.sayErr(e).why); return;
-  }
-  keep(MADE, [...kept(MADE, []), j.root.path].slice(-20));
-  // Straight to its desk: a folder made just now is the reader starting
-  // on it, not one of several to bring in. The first desk of all stops at
-  // Welcome's one sentence on the way (`another`).
-  await c.make({ root: j.root.id, path: "" }, !(c.state.desks && c.state.desks.desks.length));
-}
-
-/** Got another project? (R10 C): shown after a desk made from Welcome's
- *  Choose its folder…, never on its own (Start something new goes to its
- *  desk). The desk just made leads, as a card with the page's one accent
- *  button, and Enter opens it; each one added after is a row on the card,
- *  newest first, and the sidebar has it already. */
-export function another(made, { esc, tilde, first, mascot }) {
-  const last = made.length - 1;
-  // The first desk of all (1.70, plan 980648bb8b): one optional sentence
-  // before it opens, kept as the desk's goal, which Home's card for it
-  // shows. Still Welcome's page, so still no sidebar (`.w-first`), and no
-  // second project asked for before the first has begun.
-  if (first) return `<div class="connect welcome w-first"><div class="w-mark">${mascot}</div><h1 class="w-done">✓ ${esc(made[0].name)} has a desk.</h1>` +
-    `<p class="w-root">${esc(tilde(made[0].root))}</p>` +
-    `<form class="w-goal" data-w-goal><label for="w-goal-in">What is it, in a sentence? <i>optional</i></label>` +
-    `<input id="w-goal-in" maxlength="120" autocomplete="off" placeholder="A book about dog breeds, one chapter per breed">` +
-    // 1.77 (frame new-d): the second question, after the one a person can
-    // always answer. Empty, the desk is in Personal, which takes a name later.
-    `<label for="w-org-in" style="margin-top:14px">Is it part of something bigger? <i>optional</i></label>` +
-    `<input id="w-org-in" maxlength="60" autocomplete="off" placeholder="A business, a club, a family of projects">` +
-    `<div class="w-go"><span class="w-fine">Home shows it on this desk's card. You can change it later.</span><button type="submit" class="w-btn">Open its desk →</button></div></form>` +
-    `<p class="w-priv">No account. Nothing leaves this machine. Nothing is ever deleted.</p></div>`;
-  return `<div class="connect welcome"><h1 class="w-done">✓ ${esc(made.map(d => d.name).join(", "))} ${made.length === 1 ? "has a desk" : "have desks"}.</h1>` +
-    `<ul class="w-added">${made.map((d, i) => `<li><div><b>${esc(d.name)}</b><span>${esc(tilde(d.root))}</span></div><button type="button" class="${i === last ? "w-btn" : "text"}" data-w="w-open" data-i="${i}">Open desk →</button></li>`).reverse().join("")}</ul>` +
-    `<h2 class="w-again-q">Got another project?</h2><div class="w-ask w-again">${askBtns(true)}</div></div>`;
-}
-
-/** The first desk's one sentence, wired: Enter or the button keeps it as the
- *  desk's goal -- the reader's own line -- and opens the desk. A desk that
- *  could not keep it still opens, and `> goal` in search sets it later. */
-function firstGoal(c, id) {
-  const f = c.docEl.querySelector("[data-w-goal]");
-  if (!f) return;
-  // This desk opens quiet (ui/desk/20-first.js): this window's to know,
-  // and this visit's, so a later one finds the whole desk.
-  try { localStorage.setItem("snyvi.quiet", `${id}`); localStorage.removeItem("snyvi.quiet.got"); sessionStorage.setItem("snyvi.quiet.here", `${id}`); } catch { /* private mode: the full desk */ }
-  f.addEventListener("submit", async e => {
-    e.preventDefault();
-    const goal = f.querySelector("input").value.trim();
-    f.querySelector("button").disabled = true;
-    if (goal) try { await c.deskApi(`/api/desks/${id}/goal`, { goal }); } catch (err) { c.toast("Could not keep that sentence", { sub: err }); }
-    // The organization it is part of, made with this desk in it. It opens
-    // the desk all the same: the first loop happens there, not on Today.
-    const org = f.querySelector("#w-org-in").value.trim();
-    if (org) try { await c.deskApi("/api/orgs", { name: org, desks: [id] }); await c.loadDesks(); } catch (err) { c.toast("Could not make the organization", { sub: err }); }
-    c.go(id);
-  });
-  f.querySelector("input").focus();
-}
-
-// ---------- /start: how snyvi works ----------
-/* A page, not a tour: six sections, a paragraph and a line of keys each,
- * for someone with one document in front of them. No screenshots -- they
- * would ride in the binary, show one theme to a reader on another, and be
- * stale the day the window moves. The page shows the real window instead:
- * a "Show me" lights the element it means, where it is, with the wash an
- * arrival's row gets, and never opens, moves or changes anything; and three
- * samples are drawn with the page's own classes, inert, so they wear the
- * reader's theme, accent and font. */
+// ---------- /help: how snyvi works ----------
+/* A page, not a tour: seven sections, a paragraph and a line of keys each,
+ * for someone with one document in front of them. Until 2.6 this was four
+ * things -- Welcome, its tour, this page at /start, and the shortcuts card --
+ * and is one page and the card. No screenshots: they would show one theme
+ * to a reader on another, and be stale the day the window moves. The page
+ * shows the real window instead: a "Show me" lights the element it means,
+ * where it is, with the wash an arrival's row gets, and never opens, moves
+ * or changes anything. */
 /** What each Show me lights, and what it says when that is not there. Asked
- *  at the moment of the click as well as at the draw: an arrival while the
- *  page is read makes the first one true. */
+ *  at the click and not at the draw: a page opened at /help is drawn before
+ *  the sidebar is, when nothing it points at is there yet. */
 const folded = () => document.documentElement.dataset.side === "0";
 const q = s => document.querySelector(s);
-// 2.0: the Nav's rows (ui/app/07-nav.js); folded, the rail's icons.
-const inboxRow = () => folded() ? q("#rail-inbox") : q('#nav-top [data-nav="inbox"]');
+// The Nav's rows (ui/app/07-nav.js); folded, the rail's icons.
+const docsRow = () => folded() ? q("#rail-inbox") : q('#nav-top [data-nav="inbox"]');
 const SHOW = {
-  // What has arrived is the page's to say, not the Nav's: nothing counted
-  // there is not nothing arrived.
-  arrives: { at: () => startDocs && inboxRow(),
+  desks: { at: () => helpCap && (folded() ? q('#rail-nav [data-pop="desks"]') : q("#desk-nav > :first-child")), none: "Desks live in the window: <code>snyvi app</code>." },
+  arrives: { at: () => helpDocs() && docsRow(),
     none: `Nothing has arrived yet. <a href="/connect" data-nav="connect">Agents</a>` },
-  waiting: { at: () => q('#nav-top [data-nav="inbox"] .n') && (folded() ? q("#rail-inbox") : q('#nav-top [data-nav="inbox"] .n')), none: "Nothing is waiting right now." },
-  desks: { at: () => startCap && (folded() ? q('#rail-nav [data-pop="desks"]') : q("#desk-nav > :first-child")), none: "Desks live in the window: <code>snyvi app</code>." },
-  notes: { at: () => q("#cn:not([hidden]) .oy-pill, .dk-head .oy-btn:not(.none), #onyou .oy-pill"), none: "Nothing on you right now. Ctrl Alt Y opens On you." },
+  today: { at: () => folded() ? q(".brand") : q('#nav-top [data-nav="home"]'), none: "" },
   keys: { at: () => q("#btn-search"), none: "" },
 };
-let startCap = false, startDocs = false;
-const showLink = k => (SHOW[k].at() ? `<a href="#${k}" class="show-me" data-show="${k}">Show me</a>` : `<span class="show-none">${SHOW[k].none}</span>`);
+let helpCap = false, helpDocs = () => false;
+const showLink = k => `<a href="#${k}" class="show-me" data-show="${k}">Show me</a>`;
 
 /** Light the thing a section is about, and nothing else: no navigation, no
  *  focus moved, nothing opened. */
@@ -1308,40 +882,32 @@ function showMe(a) {
 }
 
 /** The page, drawn into the document pane. `cap` says whether this window
- *  can run desks. */
-export function start({ cap, docs }) {
-  startCap = !!cap; startDocs = !!docs;
-  const sec = (id, title, body, keys) => `<section id="${id}" class="start-sec"><h2>${title}</h2>${body}${keys ? `<p class="start-keys">${keys}</p>` : ""}</section>`;
-  return `<div class="connect start"><header class="doc-head"><h1 class="doc-title">How snyvi works</h1><p class="doc-sub">Six things, a paragraph each. Every key is in ${kb("?")}.</p></header>` +
+ *  can run desks, `docs()` whether anything has arrived. */
+export function help({ cap, docs }) {
+  helpCap = cap; helpDocs = docs;
+  const sec = (id, title, body, keys) => `<section id="${id}" class="start-sec"><h2>${title}</h2><p>${body}</p>${keys ? `<p class="start-keys">${keys}</p>` : ""}</section>`;
+  return `<div class="connect start"><header class="doc-head"><h1 class="doc-title">How snyvi works</h1><p class="doc-sub">Seven things, a paragraph each. Every key is in ${kb("?")}.</p></header>` +
     sec("desks", "A desk for each project",
-      `<p>A desk is one project's workbench: its folder, and up to four real terminal panels beside what you read, each running a shell or an agent. Make one with + beside Desks, which asks which project or folder it is for, or with the desk button on a project's or a folder's row. Everything the desk's agents send is listed on its rail, next to the panel that sent it. When an agent in a panel is waiting on you, for an answer or a permission, its row turns amber and Desks counts it. Restarting snyvi stops what runs in the panels; each comes back in its folder, and offers the conversation back with one click. ${showLink("desks")}</p>`,
-      `${kb("ctrl", "`")} desk / reading · ${kb("ctrl", "alt", "1")}–${kb("4")} a panel · ${kb("ctrl", "alt", "N")} new panel · ${kb("ctrl", "alt", "W")} close it (with Undo) · ${kb("ctrl", "alt", "Z")} that panel alone. Every other key goes to the panel.`) +
-    sec("arrives", "Nothing scrolls away",
-      `<p>When an agent writes something worth reading, it sends it here and replies with a link, and by the time you read the reply the document is already open. It is filed under its project, the folder the agent was working in, and under its workflow, one per Claude Code session. There is nothing to import or save: what arrives stays until you remove it, and Undo brings it back. ${showLink("arrives")}</p>`,
-      `${kb("mod", "K")} search everything · ${kb("j")} ${kb("k")} next / previous document · ${kb("mod", "F")} find in this one`) +
-    sec("waiting", "What is waiting",
-      `<p>A document that arrives while you read never takes the page away. It waits: the Inbox in the sidebar counts it, and opens on what waits until it is read, and a bar above what you are reading says what came (or a number on the Inbox icon, when the sidebar is folded). ${kb("n")} opens the newest and takes it off, so the next ${kb("n")} is the one before it: one key, from the latest back. Opening one any other way counts as read too, and Mark all read clears the list without opening anything. Opened one from the bar in the middle of another? ‹ at the top left takes you back to it, where you were, and once more to the panels; hold it for the last ten places. ${showLink("waiting")}</p>`,
-      `${kb("n")} the next one waiting · ${kb("alt", "←")} ${kb("alt", "→")} back / forward · ${kb("h")} home · ${kb("i")} the inbox · ${kb("Del")} remove, ${kb("mod", "Z")} put it back`) +
-    sec("notes", "Out of your head: notes and points",
-      `<p>Two small things, each going one way. <em>Notes</em> are yours: a list kept with each desk (+ New note), ticked off as things get done. An agent in that desk's panels can read it and tick a line, and nothing more. <em>Points</em> go from you to a panel: select a passage in a document you read over a desk and press + Point for panel 2. They gather under the panel until Put it in panel 2 types them into its input, quoted. Nothing is sent until you press Enter there. ${showLink("notes")}</p>` +
-      `<ul class="dk-list start-sample" inert aria-hidden="true"><li class="dk-note dk-point"><span class="nm">From PLAN.md: the cache is per project, not per desk</span></li></ul><button type="button" class="dk-new dk-put start-sample" inert aria-hidden="true" tabindex="-1">Put it in panel 2</button>`,
-      `Right-click anything for what it can do · ${kb("☰")} or ${kb("shift", "F10")} the same menu from the keyboard`) +
+      `A desk is one project: its folder, and up to four real terminal panels, each running a shell or an agent. Make one with + beside Desks. When an agent in a panel waits for your answer, its row turns amber and Today lists it. Restarting snyvi stops what runs in the panels; each comes back in its folder and offers its conversation back. ${showLink("desks")}`,
+      `${kb("ctrl", "`")} desk / reading · ${kb("ctrl", "alt", "1")}–${kb("4")} a panel · ${kb("ctrl", "alt", "N")} new panel · ${kb("ctrl", "alt", "Z")} that panel alone. Every other key goes to the panel.`) +
+    sec("today", "Today: what needs you, and where you left off",
+      `Everything that waits for you, on every desk, is one list: an agent's question, a plan to read, a merge, a routine that failed. Answer it in the row. What has waited more than a day folds into one line under it. Below are the desks, newest first, with the next step each was left at. ${showLink("today")}`,
+      `${kb("h")} Today · ${kb("a")} a note on any desk · ${kb("ctrl", "alt", "Y")} the same list, over a desk`) +
+    sec("arrives", "Documents: everything your agents wrote",
+      `When an agent writes something worth reading it sends it here, and it is filed under its project. One that arrives while you read never takes the page away: it waits, and Documents counts it. Nothing is lost: Remove puts a document out of view, and the Removed tab has it. ${showLink("arrives")}`,
+      `${kb("i")} Documents · ${kb("n")} the next one waiting · ${kb("j")} ${kb("k")} next / previous · ${kb("Del")} remove, ${kb("mod", "Z")} put it back`) +
     sec("versions", "Versions",
-      `<p>A document is never changed. When an agent revises its plan it sends it again, and you keep both: the newest waits for you, the older ones are one key away. ${kb("c")} shows what changed since the one before, in green and red, and ${kb("s")} turns that between side by side and inline. Every version of the same file, from any session, is listed under Versions in the contents.</p>` +
-      `<pre class="code diff start-sample" inert aria-hidden="true"><code><span class="ln hunk">@@ -3,2 +3,2 @@</span>\n<span class="ln del">-## The cache</span>\n<span class="ln del">-It lives beside each desk.</span>\n<span class="ln add">+## The cache, per project</span>\n<span class="ln add">+It is per project, not per desk.</span></code></pre>`,
+      `A document is never changed. When an agent revises its plan it sends it again and you keep both: the newest is what opens, the older ones are one key away, and Compare shows what changed since the one before.`,
       `${kb("[")} ${kb("]")} older / newer · ${kb("c")} compare · ${kb("s")} side by side / inline · ${kb("t")} contents`) +
+    sec("notes", "Notes and threads",
+      `Notes are yours: a list kept with each desk. An agent there can read them, and works on the one you set it on. What it is working on is a thread: open until its pull request merges, or until you press Done. One left alone for two weeks folds away on its own.`,
+      `Right-click anything for what it can do · ${kb("☰")} or ${kb("shift", "F10")} the same menu from the keyboard`) +
+    sec("orgs", "Organizations",
+      `When you have several things going, a name over some of your desks: a business, a client, a club. Its desks share its keys, and new sessions on them read its About. The name at the top of the sidebar switches between them, and has Keys and About.`, "") +
     sec("keys", "Keys",
-      `<p>The letter keys start asleep, so a ${kb("j")} meant for a terminal cannot move the page. ${kb("ctrl", "B")} wakes them; a pill at the bottom says <em>Keys on</em>, and they sleep again on Esc, a click, or ten quiet seconds.</p>` +
-      `<div class="keymode-sample show on" inert aria-hidden="true">Keys on · Esc</div>` +
-      `<p>Keys with a modifier always work. ${kb("mod", "K")} searches everything, and a search that starts with <code>&gt;</code> lists what snyvi can do: a theme, a new desk, a folder, an agent to connect. ${showLink("keys")}</p>`,
-      `${kb("ctrl", "B")} letter keys · ${kb("mod", "K")} search · ${kb("mod", "K")} <code>&gt;</code> commands · ${kb("?")} every key · ${kb("\\")} sidebar · ${kb("Esc")} back to where you were`) +
-    `<p class="connect-foot">${cap ? `Nothing here yet? <a href="/welcome" data-nav="welcome">Give a project a desk</a>. ` : ""}<a href="/connect" data-nav="connect">Agents</a>.</p></div>`;
-}
-
-/** After the page is in: the pill's look is keys.js's own, fetched for the
- *  sample. */
-export async function startReady(v) {
-  try { (await import(`/assets/keys.js${v ? `?v=${v}` : ""}`)).sheet(); } catch {}
+      `The letter keys start asleep, so a ${kb("j")} meant for a terminal cannot move the page. ${kb("ctrl", "B")} wakes them, and they sleep again on Esc, a click, or ten quiet seconds. Keys with a modifier always work. Search finds everything, and a search that starts with <code>&gt;</code> lists what snyvi can do. ${showLink("keys")}`,
+      `${kb("ctrl", "B")} letter keys · ${kb("mod", "K")} search · ${kb("mod", "K")} <code>&gt;</code> commands · ${kb("?")} every key · ${kb("\\")} sidebar`) +
+    `<p class="connect-foot"><a href="/connect" data-nav="connect">Agents</a>: which ones send here, and how to connect another.</p></div>`;
 }
 document.getElementById("doc").addEventListener("click", e => {
   const a = e.target.closest(".start .show-me");
@@ -1350,10 +916,7 @@ document.getElementById("doc").addEventListener("click", e => {
   showMe(a);
 });
 
-/* The page's own look, and the point sample's: the four rules of desk.js a
- * point row is drawn with, copied here because desk.js is a chunk a browser
- * never loads, scoped to the sample. The bench holds the copy to the real
- * one (startRows). */
+/* The page's own look. */
 const START_CSS = `
 .start-sec { margin: 0 0 30px; }
 .start-sec h2 { font-size: var(--fs-h3); margin: 0 0 8px; }
@@ -1361,14 +924,6 @@ const START_CSS = `
 .start-keys { font-size: var(--fs-ui) !important; color: var(--fg-3) !important; }
 .show-me { font-size: var(--fs-ui); white-space: nowrap; }
 .show-none { font-size: var(--fs-ui); color: var(--fg-3); }
-pre.start-sample { margin: 6px 0 12px; font-size: var(--fs-small); }
-.start-sample.dk-list { list-style: none; margin: 6px 0 0; padding: 0; max-width: 280px; }
-.start-sample .dk-note { display: flex; align-items: flex-start; gap: 6px; border-radius: var(--r-sm); }
-.start-sample .dk-note > .nm { flex: 1; min-width: 0; text-align: left; padding: 4px 0; font-size: var(--fs-small); line-height: 1.5; color: var(--fg-2); white-space: normal; overflow-wrap: anywhere; }
-.start-sample .dk-point > .nm { padding-left: 8px; border-left: 2px solid var(--rule-2); margin-left: 8px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-button.start-sample.dk-new { display: block; padding: 3px 8px; font-size: var(--fs-small); border-radius: var(--r-sm); margin: 0 0 12px; }
-button.start-sample.dk-put { color: var(--accent); }
-.keymode-sample { margin: 6px 0 12px; }
 .show-lit { animation-iteration-count: 2 !important; }
 `;
 { const s = document.createElement("style"); s.textContent = START_CSS; document.head.append(s); }
@@ -1459,13 +1014,13 @@ html[data-upd="waiting"] .brand-mark::after { animation: upd-breathe 1.6s ease-i
 `;
 { const s = document.createElement("style"); s.textContent = CSS_MOVED; document.head.append(s); }
 
-/* ---------- the agents page, the first ten minutes, Welcome: their wiring ----------
- * The three pages this chunk draws are also routed, polled and answered
+/* ---------- the agents page and Help: their wiring ----------
+ * The two pages this chunk draws are also routed, polled and answered
  * from here, so app.js keeps only a name for each (04-doc.js). `c` is the
  * page's context, read when a page is shown and not before. */
 export function pages(c) {
   const { state, docEl, main, boot, esc, rel, toast } = c;
-  let agentsSeen = "", agentsTimer = 0, connectHtml = null, welcomePlaces = [];
+  let agentsSeen = "", agentsTimer = 0, connectHtml = null;
   const open = (view, title) => {
     state.view = view; state.doc = null; state.previous = null; state.comparing = null; state.browseRoot = null;
     document.title = title;
@@ -1520,56 +1075,19 @@ export function pages(c) {
       done && done(a, ok);
     } });
   }
-  /** The first ten minutes. `at` is a section to land on (`#desks`), as an
-   *  aside's link names one. */
-  async function showStart(push = true, at = location.hash) {
+  /** Help. `at` is a section to land on (`#desks`), as snyvi's own line in
+   *  Lately names one; /start and /welcome, its addresses until 2.6, lead here. */
+  async function showHelp(push = true, at = location.hash) {
     if (push) c.leave();
     c.offDesk();
-    open("start", "How snyvi works · snyvi");
-    if (push) history.pushState({ start: true }, "", "/start" + (at || ""));
-    // A click in the page went elsewhere while the chunk was on its way.
-    if (state.view !== "start") return;
-    docEl.innerHTML = start({ cap: !!c.capability, docs: state.tree.length > 0 });
-    startReady(boot.v);
+    open("help", "Help · snyvi");
+    if (push) history.pushState({ help: true }, "", "/help" + (at || ""));
+    docEl.innerHTML = help({ cap: !!c.capability, docs: () => state.tree.length > 0 });
     if (push) c.swapIn();
     const sec = at && document.getElementById(at.slice(1));
     if (sec) sec.scrollIntoView({ block: "start" }); else main.scrollTo({ top: 0, behavior: "instant" });
     c.afterRender();
     if (push) toHead(sec);
   }
-  /** Welcome: what snyvi is, and which project first. Its own address to
-   *  come back to from Help; the empty library draws the same page at `/`. */
-  function welcomePage() {
-    welcomePlaces = c.places();
-    return welcome({ cap: !!c.capability, places: welcomePlaces, tilde: c.tilde, mascot: c.mascotHead("glad"), esc,
-      first: !!c.capability && !!state.desks && !state.desks.desks.length });
-  }
-  async function showWelcome(push = true) {
-    if (push) c.leave();
-    c.offDesk();
-    open("welcome", "Welcome · snyvi");
-    if (push) history.pushState({ welcome: true }, "", "/welcome");
-    if (c.capability && !state.desks) await c.loadDesks();
-    if (state.view !== "welcome") return;
-    docEl.innerHTML = welcomePage();
-    if (push) c.swapIn();
-    main.scrollTo({ top: 0, behavior: "instant" });
-    c.afterRender();
-    if (push) toHead();
-  }
-  /** A desk made from Welcome, in this window: Got another one? instead of
-   *  the desk itself, until the reader opens one (R10 C). */
-  const made = [];
-  function welcomed(id) {
-    const d = state.desks && state.desks.desks.find(x => x.id === id);
-    if (!d) return c.go(id);
-    const first = !made.length && state.desks.desks.length === 1;
-    made.push({ id, name: d.name, root: d.root });
-    if (state.view !== "welcome") { open("welcome", "Welcome · snyvi"); history.pushState({ welcome: true }, "", "/welcome"); }
-    docEl.innerHTML = another(made, { esc, tilde: c.tilde, first, mascot: c.mascotHead("glad") });
-    main.scrollTo({ top: 0, behavior: "instant" });
-    c.afterRender();
-    if (first) firstGoal(c, id); else docEl.querySelector('[data-w="w-open"]')?.focus();
-  }
-  return { showConnect, showStart, showWelcome, welcomePage, connectClaude, refreshAgents, welcomed, welcomeAct: b => welcomeAct(c, b, made), place: i => welcomePlaces[i] };
+  return { showConnect, showHelp, connectClaude, refreshAgents };
 }

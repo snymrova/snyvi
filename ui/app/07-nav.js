@@ -1,18 +1,17 @@
 /* ui/app/07-nav.js: a part of app.js. build.rs joins ui/app/*.js in name order inside
  * one function scope (src/strip.rs `source`); SNYVI_UI_DIR serves the same join. */
   // ---------- navigation ----------
+  /** Help, and the two addresses it had before 2.6. */
+  const HELP = /^\/(help|start|welcome)$/;
   document.addEventListener("click", e => {
-    const a = e.target.closest("a[data-id], a[data-browse], a[data-desk], a[data-org], [data-nav]");
+    const a = e.target.closest("a[data-id], a[data-browse], a[data-desk], [data-nav]");
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
     e.preventDefault();
     if (a.dataset.nav === "inbox") showInbox(true, a.getAttribute("href") === "/inbox?recent");
     else if (a.dataset.nav === "home") showHome(true);
-    else if (a.dataset.nav === "library") showLibrary(true);
     else if (a.dataset.nav === "connect") showConnect(true);
-    else if (a.dataset.nav === "start") showStart(true, a.hash || "");
-    else if (a.dataset.nav === "welcome") showWelcome(true);
+    else if (a.dataset.nav === "help") showHelp(true, a.hash || "");
     else if (a.dataset.nav === "desks") showDesk(null, true);
-    else if (a.dataset.org) showOrg(a.dataset.org, true, +a.dataset.oid || 0);
     else if (a.dataset.browse !== undefined) showBrowse(a.dataset.browse, a.dataset.path, true);
     else if (a.dataset.desk !== undefined) showDesk(+a.dataset.desk, true, +a.dataset.slot || 0, +a.dataset.grp || 0);
     else showDoc(a.dataset.id, true);
@@ -58,9 +57,10 @@
     if (b) return showBrowse(b[1], decodeURIComponent(b[2] || ""), true);
     if (u.pathname === "/") return showHome(true);
     if (u.pathname === "/inbox") return showInbox(true, u.search === "?recent");
-    if (u.pathname === "/library") return showLibrary(true);
+    if (u.pathname === "/library") return showInbox(true, true);
     if (u.pathname === "/connect") return showConnect(true);
     if (u.pathname === "/sidebars") return showSidebars(true);
+    if (HELP.test(u.pathname)) return showHelp(true, u.hash);
     // Show me → on the What's new page (#191): an id, never a selector; the
     // chunk looks it up in the binary's own list.
     if (u.pathname === "/show") return chunk("guide").then(m => m.show(u, swapDesk, toast));
@@ -139,19 +139,15 @@
     if (d) return showDoc(d[1], false, true, !!(history.state && history.state.over != null));
     const b = location.pathname.match(/^\/b\/([a-z0-9]+)(?:\/(.*))?$/);
     if (b) return showBrowse(b[1], decodeURIComponent(b[2] || ""), false, true);
-    if (location.pathname === "/library") return showLibrary(false);
+    if (location.pathname === "/library") return showInbox(false, true);
     if (location.pathname === "/connect") return showConnect(false);
     if (location.pathname === "/sidebars") return showSidebars(false);
-    if (location.pathname === "/start") return showStart(false);
-    if (location.pathname === "/welcome") return showWelcome(false);
+    if (HELP.test(location.pathname)) return showHelp(false);
     const k = location.pathname.match(/^\/desk\/(\d+)$/);
     if (k || location.pathname === "/desks") return showDesk(k ? +k[1] : null, false);
     if (location.pathname === "/inbox") return showInbox(false, location.search === "?recent");
     const f = location.pathname.match(/^\/friend\/(\d+)$/);
     if (f) return showFriend(+f[1], false);
-    // A section of an organization (1.77): a place, like any other.
-    const o = location.pathname.match(/^\/org\/(\d+)$/);
-    if (o) { const q = new URLSearchParams(location.search); return showOrg(q.get("v"), false, +o[1], q.get("k") || ""); }
     showHome(false);
   });
 

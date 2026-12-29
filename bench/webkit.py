@@ -1127,7 +1127,7 @@ def idle_rows(env, base):
                                         "title": "Unread", "origin": "mcp", "sender": "bench"},
                     {"authorization": f"Bearer {token}"})
         doc = (sent.get("doc") or {}).get("id", "")
-        ok = bool(doc) and until(v, "!!document.querySelector('#inbox-row .sec-n.accent')")
+        ok = bool(doc) and until(v, "!!document.querySelector('#nav-top [data-nav=\"inbox\"] .n')")
         # What came lights the sidebar's count, and a card may rise in the
         # corner and settle into the pill (ui/corner.js); the row is what it
         # costs after that.
@@ -1238,7 +1238,7 @@ def canvas_rows(env, base):
     it draws, where, in which colours, and the text over it that selection
     and copy read."""
     token = open(f"{env['SNYVI_CONFIG_DIR']}/token").read().strip()
-    cap = post(base, "/api/capability", {}, {"authorization": f"Bearer {token}"})["capability"]
+    cap = post(base, "/api/capability", {}, {"x-snyvi-window": open(f"{env['SNYVI_CONFIG_DIR']}/window").read().strip()})["capability"]
     H = {"x-snyvi-capability": cap}
     d = post(base, "/api/desks", {"name": "canvas"}, H)
     desk = (d.get("desk") or d)["id"]
@@ -1346,7 +1346,7 @@ def canvas_scroll_row(env, base):
     under new text until a resize (#224). A sample can land between a blit
     and the second's whole redraw that heals one, so a lost blit shows."""
     token = open(f"{env['SNYVI_CONFIG_DIR']}/token").read().strip()
-    cap = post(base, "/api/capability", {}, {"authorization": f"Bearer {token}"})["capability"]
+    cap = post(base, "/api/capability", {}, {"x-snyvi-window": open(f"{env['SNYVI_CONFIG_DIR']}/window").read().strip()})["capability"]
     H = {"x-snyvi-capability": cap}
     d = post(base, "/api/desks", {"name": "scroll"}, H)
     desk = (d.get("desk") or d)["id"]

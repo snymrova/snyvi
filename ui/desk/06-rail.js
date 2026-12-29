@@ -129,21 +129,28 @@ function tabLines(d, esc) {
  *  not yet looked at. A shell merely running, or stopped, has none: its
  *  place is kept, and the row's own Stop or Start says which. */
 /* 2.0 (plan bc3cece875, wireframe wf-desk): the Side shows one tab at a
- * time. Now is the panels and their threads, Notes the reader's list (and
- * Points), Docs what the panels sent (and the Gallery), Routines this desk's.
- * Every section is still drawn on every draw, each wrapped in its tab, and
- * the tab on show is an attribute on the rail's host: going to another tab
- * draws nothing, and a field open in one keeps its text while another shows.
- * One tab for every desk, kept while the window lives and after. */
-const TABS = [["now", "Now"], ["notes", "Notes"], ["docs", "Docs"], ["routines", "Routines"]];
+ * time. Every section is still drawn on every draw, each wrapped in its tab,
+ * and the tab on show is an attribute on the rail's host: going to another
+ * tab draws nothing, and a field open in one keeps its text while another
+ * shows. One tab for every desk, kept while the window lives and after.
+ *
+ * 2.6 (plan e7ba646c34): two tabs, and a third on a desk with a routine. Now
+ * is the panels and what they sent (it was a tab of its own, Docs, for six
+ * rows and a link), then the Gallery; Notes the reader's list and Points. A
+ * desk with no routine has no tab saying so: its first is made from the
+ * desk's ⋯ menu (`newRoutine`), and the tab comes with it, last, so nothing
+ * beside it moves. */
+const TABS = [["now", "Now"], ["notes", "Notes"], ["routines", "Routines"]];
 let sideTab = (() => { try { const t = localStorage.getItem("snyvi.desk.tab"); return TABS.some(([k]) => k === t) ? t : "now"; } catch { return "now"; } })();
+/** The tab on show: the reader's, unless it is Routines and there is none. */
+const tabNow = () => sideTab === "routines" && !hasRoutines() ? "now" : sideTab;
 const tabbed = (t, html) => html ? `<div class="dk-tab" data-tab="${t}">${html}</div>` : "";
 /** Show tab `t`, from a click on it or from what opens a field in it. */
 function toTab(t) {
   if (!TABS.some(([k]) => k === t)) return;
   sideTab = t;
   try { localStorage.setItem("snyvi.desk.tab", t); } catch { /* kept for this window */ }
-  ctx.tocEl.dataset.dtab = t;
+  t = ctx.tocEl.dataset.dtab = tabNow();
   for (const b of ctx.tocEl.querySelectorAll(".dk-stabs > button")) { const on = b.dataset.t === t; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; }
 }
 /** The tab's own click, and what opens a field in a tab, which shows it
@@ -155,8 +162,8 @@ function tabAct(a, b) {
   return false;
 }
 function tabBar(blocked, waiting, left) {
-  const n = { now: blocked ? [blocked, "warn"] : null, docs: waiting ? [waiting, "accent"] : null, notes: left ? [left, ""] : null };
-  return `<div class="dk-stabs" role="tablist" aria-label="This desk">${TABS.map(([k, name]) => `<button type="button" role="tab" data-a="dk-tab" data-t="${k}" aria-selected="${k === sideTab}" tabindex="${k === sideTab ? 0 : -1}">${name}` +
+  const n = { now: blocked ? [blocked, "warn"] : waiting ? [waiting, "accent"] : null, notes: left ? [left, ""] : null }, cur = tabNow();
+  return `<div class="dk-stabs" role="tablist" aria-label="This desk">${TABS.filter(([k]) => k !== "routines" || hasRoutines()).map(([k, name]) => `<button type="button" role="tab" data-a="dk-tab" data-t="${k}" aria-selected="${k === cur}" tabindex="${k === cur ? 0 : -1}">${name}` +
     (n[k] ? `<span class="dk-stabs-n ${n[k][1]}">${n[k][0]}</span>` : "") + `</button>`).join("")}</div>`;
 }
 
@@ -176,7 +183,7 @@ function rail() {
   // A row just removed keeps its place through a read that no longer has it.
   const gone = docGone && docGone.at === d.id ? docGone.x : null;
   const dl = gone && !dl0.includes(gone) ? [...dl0.slice(0, docGone.i), gone, ...dl0.slice(docGone.i)] : dl0;
-  // 1.67 (#236) took the desk's whole list to the Inbox, on this desk's
+  // 1.67 (#236) took the desk's whole list to Documents, on this desk's
   // chip, and left here only what waits to be read: a desk all read was a
   // heading over one sentence. So the rail lists six (1.68): what waits
   // first, then the newest read, and always the one on the page, whose row
@@ -202,8 +209,8 @@ function rail() {
   const paneRow = v => {
     const n = v.pane.slot, run = v.status.running;
     return `<li class="dk-pane${v.id === focused && reading == null ? " on" : ""}${v === sent ? " sent" : ""}${v.status.blocked ? " blk" : run ? " run" : ""}${!v.status.blocked && paneSt(v) === "working" ? " wk" : ""}${v.closing ? " closing" : ""}">` +
-      `<button type="button" class="dk-focus" data-focus="${v.id}"${v === sent ? ' data-tip="Sent the page you are reading" data-tip-sub="the ✕ comes back here"' : ""}><span class="dot">${paneDot(v)}</span><span class="slot">${n}</span><span class="nm"></span>${threadChip(d, v.id, esc)}${ctxPct(v.status) >= CTX_SHOWN ? `<span class="${ctxCls(ctxPct(v.status))}">ctx ${ctxPct(v.status)}%</span>` : ""}</button>` +
-      `<span class="dk-tools">` +
+      `<button type="button" class="dk-focus" data-focus="${v.id}"${v === sent ? ' data-tip="Sent the page you are reading" data-tip-sub="the ✕ comes back here"' : ""}><span class="dot">${paneDot(v)}</span><span class="slot">${n}</span><span class="nm"></span>${ctxPct(v.status) >= CTX_SHOWN ? `<span class="${ctxCls(ctxPct(v.status))}">ctx ${ctxPct(v.status)}%</span>` : ""}</button>` +
+      `<span class="dk-tools">` + threadDone(d, v, esc) +
       (run ? `<button type="button" data-a="stop" data-p="${v.id}" data-tip="Stop" aria-label="Stop panel ${n}">${ico("stop")}</button>`
         : `<button type="button" data-a="start" data-p="${v.id}" data-tip="Start" aria-label="Start panel ${n}">${ico("play")}</button>`) +
       (talked(v) ? `<button type="button" data-a="again" data-p="${v.id}" data-tip="Resume conversation" data-tip-sub="${run ? `Types ${esc(resumeWord(v))} into the shell, for you to run` : "The one this panel last had"}" aria-label="Resume the conversation in panel ${n}">${ico("again")}</button>` : "") +
@@ -244,26 +251,26 @@ function rail() {
     `<div class="dk-foot">` + (backFieldOpen(d) ? backRow(d, esc) : (stopped > 1 ? `<button type="button" class="dk-new" data-a="all" data-tip="Start all" data-tip-sub="Every stopped panel, again">Start all</button>` : "") + backRow(d, esc)) + `</div>`)),
     // The documents, waiting ones first, and the way to the rest. The count
     // is how many wait; the row's [n] says which panel sent it.
-    docs: () => tabbed("docs", sec("docs", "rail.docs", "Documents", {
-      tip: "Documents", sub: "What this desk's panels sent, what waits to be read first; the rest is in the Inbox",
+    docs: () => tabbed("now", sec("docs", "rail.docs", "Documents", {
+      tip: "Documents", sub: "What this desk's panels sent, what waits to be read first; the rest is in Documents",
       count: waiting || "", tone: waiting ? "accent" : "", countTip: waiting ? `${waiting} waiting to be read` : "",
     },
     (shown.length ? `<ul class="dk-docs">` + shown.map(x => docRow(x, x === gone, vs, esc)).join("") + `</ul>`
       : docsOff === d.id ? noReach("docs") : live.length ? "" : waitingFirst(d, fresh, asked)) +
     (live.length ? `<p class="dk-offs-line">${waiting > shown.filter(x => x.unread && x !== gone).length ? `${waiting - shown.filter(x => x.unread && x !== gone).length} more waiting · ` : ""}` +
-      `<button type="button" class="dk-link" data-a="docs-inbox" data-tip="This desk's documents" data-tip-sub="every one it sent, in the Inbox on this desk's chip">All ${live.length} in the Inbox →</button></p>` : ""))),
+      `<button type="button" class="dk-link" data-a="docs-inbox" data-tip="This desk's documents" data-tip-sub="every one it sent, on this desk's chip">All ${live.length} in Documents →</button></p>` : ""))),
     // Documents under the panels that sent them, then the notes, Points after (1.68; src/layout.rs RIGHT); routines under the notes (19-routine.js).
-    notes: () => tabbed("notes", noteSec(d)) + tabbed("routines", routineSec(d)),
+    notes: () => tabbed("notes", noteSec(d)) + (hasRoutines() ? tabbed("routines", routineSec(d)) : ""),
     points: () => tabbed("notes", pointSec(vs)),
   };
   const lay = ctx.layout ? ctx.layout() : null, off = new Set(lay ? lay.hidden : []);
   const order = (lay && lay.right.length ? lay.right : Object.keys(secs)).filter(id => secs[id] && !off.has(id));
   const backHad = backHeld();
   // A board open over the desk puts its section first (25-views.js).
-  const drew = drawIn(ctx.tocEl, `<div class="dk-rail${quiet ? " dk-quiet" : ""}">${quiet ? quietBody(d, secs.docs()) : tabBar(blocked, waiting, left) + order.map(id => secs[id]()).join("") + tabbed("docs", gallerySec(d))}</div>`);
+  const drew = drawIn(ctx.tocEl, `<div class="dk-rail${quiet ? " dk-quiet" : ""}">${quiet ? quietBody(d, secs.docs()) : tabBar(blocked, waiting, left) + order.map(id => secs[id]()).join("") + tabbed("now", gallerySec(d))}</div>`);
   // Written only when it changes: a rail redrawn for a panel's title must
   // touch nothing a style or an observer reads (bench/ui.mjs, desks that hold still).
-  const dtab = quiet ? "" : sideTab;
+  const dtab = quiet ? "" : tabNow();
   if (ctx.tocEl.dataset.dtab !== dtab) ctx.tocEl.dataset.dtab = dtab;
   drawing = false;
   // The names go in after, and never into what the rail compares itself
@@ -275,8 +282,6 @@ function rail() {
   pageChips(vs, live);
   onYou(d);
   meta();
-  // The head's Left off slot carries a launch's count, which ticks change.
-  leftOffSlot(d);
   // And the back's chips their panel's mark, and the drawer its word;
   // and a tab its `!`, for a panel out of sight that needs the reader.
   backHead(d);
@@ -301,7 +306,7 @@ function pageChips(vs, dl) {
     a.href = `/d/${x.id}`;
     a.dataset.read = x.id;
     a.dataset.tip = x.title;
-    a.dataset.tipSub = "it stays in the Inbox";
+    a.dataset.tipSub = "it stays in Documents";
     a.textContent = say;
   }
 }
@@ -357,7 +362,7 @@ function stripClick(e) {
   if (document.documentElement.dataset.rail === "0") document.getElementById("btn-rail")?.click();
   const sec = b.dataset.sec;
   if (!sec) return;
-  toTab(sec === "panels" ? "now" : sec);
+  toTab(sec === "notes" ? "notes" : "now");
   const el = ctx.tocEl.querySelector(`.dk-sec[data-sec="${sec}"], [data-part="rail.${sec}"]`);
   if (!el) return;
   // Opened here, and remembered, as a click on its head is.
@@ -386,7 +391,7 @@ function docRow(x, gone, vs, esc) {
     `<span class="dk-tools">` +
     (x.local_path ? `<button type="button" data-a="copy" data-path="${esc(x.local_path)}" data-tip="Copy path" data-tip-sub="${esc(x.local_path)}" aria-label="Copy the path of ${esc(x.title)}">${ico("copy")}</button>` : "") +
     (on ? `<button type="button" data-a="desk" data-tip="${to}" data-key="ctrl+\`" aria-label="${to}">${ico("back")}</button>` : "") +
-    `<button type="button" data-a="doc-x" data-d="${esc(x.id)}" data-tip="Remove from this list" data-tip-sub="the Inbox keeps it" aria-label="Remove ${esc(x.title)} from this desk's list">${ico("x")}</button>` +
+    `<button type="button" data-a="doc-x" data-d="${esc(x.id)}" data-tip="Remove from this list" data-tip-sub="Documents keeps it" aria-label="Remove ${esc(x.title)} from this desk's list">${ico("x")}</button>` +
     `</span></li>` + errLine(`d${x.id}`, esc);
 }
 
@@ -658,7 +663,7 @@ function noteRow(x, esc) {
   // Keep and ✕ sit where a line's tools do, always shown, since a suggestion
   // is a question and these are its two answers.
   if (x.suggested_by) {
-    // The last of a set one agent wrote at once (a launch, 1.48) has Keep
+    // The last of a set one agent wrote at once (1.48) has Keep
     // all on a line of its own under it; each row keeps on its own too.
     const set = noteList.filter(y => y.suggested_by === x.suggested_by && y.created_at === x.created_at && y.suggested_by && !y.gone);
     const all = set.length > 1 && set.at(-1).id === x.id
@@ -763,8 +768,7 @@ const liveOn = x => stageOf(x) === "working" && !!views.get(x.stage_pane)?.statu
 function stageMark(x, esc) {
   const st = stageOf(x), by = esc(x.stage_by || "an agent");
   // Shipped: its thread's branch went into main -- seen by the mod, or found
-  // by git (thread.rs `landed`) -- or the thread says shipped, and the line
-  // not ticked: the work is out and waits on the reader's check (#112).
+  // by git (thread.rs `landed`) -- and the line not ticked: the work is out and waits on the reader's check (#112).
   // Over "working" too, which would read as if it were not out.
   // Its check is on the line itself, in the marks' own room (1.37): Works
   // ticks it as yours, Not yet... opens a field for what is still wrong and
@@ -895,7 +899,7 @@ function gatePop(x, esc) {
     rows.push(`<p class="dk-gate-acts">${act("note-doc", "Open the plan", ` data-d="${esc(x.stage_doc)}"`)}` +
       (x.ok_at ? act("note-ok", "Take the approval back", ` data-doc="${esc(x.stage_doc)}" data-undo="1"`) : act("note-ok", "Approve", ` data-doc="${esc(x.stage_doc)}" data-undo="0" data-tip="Approve the plan" data-tip-sub="a panel waiting at its prompt is told at once; one at work hears it at its next"`, true)) + `</p>`);
   }
-  if (t) rows.push(`<p class="dk-gate-t">${esc(t.name)} · ${esc(t.stage)}${t.pr ? ` · PR ${esc(t.pr)}${t.ci ? ` ${esc(t.ci)}` : ""}` : ""}</p>`);
+  if (t) rows.push(`<p class="dk-gate-t">${esc(t.name)}${t.done ? " · done" : ""}${t.pr ? ` · PR ${esc(t.pr)}${t.ci ? ` ${esc(t.ci)}` : ""}` : ""}</p>`);
   if (sh) rows.push(`<p class="dk-gate-acts">${act("note-works", "✓ works", "", true)}${act("note-broken", "not yet…")}</p>`);
   const more = [x.doc ? act("note-doc", "Its document", ` data-d="${esc(x.doc)}"`) : "", act("note-edit", "Rewrite")].filter(Boolean).join("");
   rows.push(`<p class="dk-gate-acts">${more}</p>`);
@@ -920,7 +924,7 @@ const STALE_S = 24 * 3600;
 
 /** Where a line's work went out, when it did: a commit on main that names
  *  it (`landed_commit`, 1.37). Null while the work is not out. Its thread
- *  merged or moved to shipped no longer says so (1.53.1): a merge ticks the
+ *  merged or done no longer says so (1.53.1): a merge ticks the
  *  lines its commits name, and the rest of the thread was asking "works?"
  *  of lines whose work had not gone anywhere -- #192, a line to tell a
  *  friend, on a thread whose PR was the site's (audit 566d17f746, N1). */

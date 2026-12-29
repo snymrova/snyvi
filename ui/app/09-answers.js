@@ -173,7 +173,7 @@
     palMod.open(palDeps(lk));
   }
   const palDeps = ({ THEMES, slot, previewTheme, setTheme, loadThemes }) => ({ pal, input: $("#palette-input"), list: $("#palette-list"), state, capability, root, esc, rel, mascotHead, browsing, codePre,
-    openDialog, closeDialog, THEMES, slot, previewTheme, setTheme, loadThemes, toggleQuiet, checkUpdates, panel, showHome, showInbox, act, gotoLine, showDesk, showOrg, showBrowse, showDoc, showConnect, showStart, showWelcome, showSidebars, openHelp, peerCtx, places: deskPlaces, openCorner: () => corner(m => m.open()), desk: () => desk });
+    openDialog, closeDialog, THEMES, slot, previewTheme, setTheme, loadThemes, toggleQuiet, checkUpdates, panel, showHome, showInbox, act, gotoLine, showDesk, showBrowse, showDoc, showConnect, showHelp, showSidebars, openHelp, peerCtx, places: deskPlaces, openCorner: () => corner(m => m.open()), desk: () => desk });
   const closePalette = () => { if (palMod) palMod.close(); };
   const browsing = () => state.view === "browse" && state.browseRoot;
   $("#btn-search").addEventListener("click", openPalette);
@@ -281,8 +281,6 @@
   });
   addEventListener("snyvi:hover-focus", paintHover);
   addEventListener("storage", e => { if (e.key === HOVER) paintHover(); });
-  // The focus zone changed (#241): the desks list and the Inbox follow.
-  addEventListener("snyvi-focus", () => { renderDesks(); listAgain(); });
   paintHover();
 
   /** The terminal's text size, after Aa on a desk: the panels' text is the
@@ -339,23 +337,6 @@
   async function openHelp() { if (!help.querySelector(".hk")) await panel("help"); openDialog(help, help); }
   $("#btn-help").addEventListener("click", openHelp);
 
-  // ---------- the rocket: a game, over the sidebar and nowhere else ----------
-  /* A chunk on the desk view's terms: fetched on the first press and never on
-   * a page that does not press it. It covers the sidebar column and leaves
-   * the page beside it alone, so nothing that arrives while it is up is in
-   * its way, and it takes the cover down when the rocket is pressed again. */
-  let game = null, gameLoading = null;
-  const gameBtn = $("#btn-game");
-  gameBtn.addEventListener("click", async () => {
-    if (game?.isOpen()) { game.close(); return; }
-    // The sky is the sidebar, and a rail is 44 px of it.
-    if (root.dataset.side === "0") { toast("Asteroids", { sub: sideNarrow.matches ? "needs a wider window" : `needs the sidebar open · ${keyHint("\\")}`, face: null }); return; }
-    try { game = await (gameLoading ||= chunk("game")); }
-    catch (e) { gameLoading = null; toast("Could not start the game", { sub: e }); return; }
-    gameBtn.classList.add("on");
-    game.open($("#side"), { back: gameBtn, onClose: () => gameBtn.classList.remove("on") });
-  });
-
   // ---------- about and reset: a chunk, fetched when one is asked for ----------
   /* Neither panel is on the way to reading a document: one says which build
    * is answering, the other empties the library. Both go to the daemon the
@@ -365,7 +346,7 @@
     let m;
     try { m = await panelMod(); }
     catch (e) { panelLoading = null; toast("Could not open that panel", { sub: e }); return; }
-    return m.open(which, { $, openDialog, closeDialog, help, aboutDlg, resetDlg, plural, rel, capability, deskApi, sayErr, panel, showConnect, showStart, showWelcome });
+    return m.open(which, { $, openDialog, closeDialog, help, aboutDlg, resetDlg, plural, rel, capability, deskApi, sayErr, panel, showConnect, showHelp });
   }
   // The shortcuts card's box, and its foot's buttons, are built and wired
   // by about.js (`fillHelp`), the first time it opens.
@@ -392,7 +373,7 @@
    *  is its own way back. Under 760 px the sidebar is only ever its rail,
    *  so there `\` has nothing to fold. */
   const fold = which => {
-    if (which === "side") { closePop(false); if (sideNarrow.matches) return; if (game?.isOpen()) game.close(); }
+    if (which === "side") { closePop(false); if (sideNarrow.matches) return; }
     const off = root.dataset[which] !== "0";
     root.dataset[which] = off ? "0" : "1";
     store.set(`snyvi.${which}`, off ? "0" : "1");

@@ -427,21 +427,20 @@ The first `send` starts the daemon in the background; it stays resident
 (about 25 MB) so every later send and every page open is instant. It
 listens on `127.0.0.1:7777` only. Set `SNYVI_PORT` to change the port.
 
-A new window opens on *Welcome* (`/welcome`, also in the `?` box and ⌘K
-`>`): what snyvi is, and one question -- *What are you working on?* The
-answer is a folder, chosen in the desktop's own dialog or from the
-projects snyvi already knows; snyvi never looks through your folders on
-its own. That folder becomes a desk, named after it, whose first panel
-holds `claude` in its Start field for your Enter. If Claude Code is not
-set up for snyvi yet, the panel offers to connect it first, and says what
-that writes before it writes anything. The desk's rail then waits for the
-first document, with the sentence to ask Claude for one, and once an
-agent has worked there the sidebar asks for a second project.
+A new window opens on *Today*, which with no desk yet asks one question --
+*What are you working on?* The answer is a folder, chosen in the desktop's
+own dialog, and a sentence if you like; snyvi never looks through your
+folders on its own. That folder becomes a desk, named after it, whose first
+panel holds `claude` in its Start field for your Enter. If Claude Code is
+not set up for snyvi yet, the panel offers to connect it first, and says
+what that writes before it writes anything. The first desk rings its three
+moments in turn -- connect, ask, read and answer -- and *Skip the steps*
+ends them.
 
-*How snyvi works* (`/start`, from the `?` box, Agents, or ⌘K `>`) is six
-short sections, in the order the story goes -- a desk for each project,
-notes, documents arriving, what waits, versions, keys -- each with a
-*Show me* that lights the real thing in the window.
+*How snyvi works* (`/help`, from Settings, the `?` box, Agents, or ⌘K `>`)
+is one page of seven short sections, some with a *Show me* that lights the
+real thing in the window. Welcome, its tour and the page at `/start` are
+that one page since 2.6, and their addresses lead to it.
 
 ### Connecting an agent
 
@@ -503,14 +502,14 @@ ticks it (with the commit, the document and a link to where the work can be
 seen) -- it takes several lines at once, and `send_document` marks the
 lines a plan is for as planned, so a batch of notes is a few calls and not a
 few per note -- `suggest` offers what you decide on (a line you can keep or
-not, a launch, checks, a panel, a desk), `offer` what only your press sends
-(a document or a line to a friend, a post for the page, a routine),
+not, a panel, a desk), `offer` what only your press sends
+(a document or a line to a friend, a routine),
 `leave_off` says in a sentence where the work stands, `name_panel` names the
-panel it runs in, and four more file the work itself
-([Threads and On you](#threads-and-on-you) below): `start_thread` and
-`move_thread`, `ask` and `hand_over`. Through 1.66 each of those ways was a
-tool of its own, 38 in all; 1.67 lists 23, and the old names still answer a
-session started before the update.
+panel it runs in, and three more file the work itself
+([Threads and On you](#threads-and-on-you) below): `start_thread`, which
+also says a thread is done, `ask` and `hand_over`. There are 17 tools in
+all since 2.6, from 30; a session started before the update that calls one
+that went is told so in words.
 The tool descriptions tell Claude
 when to use each; a line in your global `CLAUDE.md` helps it remember:
 
@@ -864,7 +863,7 @@ do: a folder, a file, a project, a document, a desk, a panel's head or its
 terminal, a document in a desk's rail, a note, a point. The top line names
 what the menu is for; what removes or closes comes last, in red, and Close
 desk asks a second time, since it ends its panels' programs (Close panel does not: it keeps Undo).
-A closed desk keeps its notes, and Undo, or its row under "Removed · Show" in the Inbox, brings it
+A closed desk keeps its notes, and Undo, or its row under "Removed · Show" in Documents, brings it
 back with them and with its panels, stopped, until `snyvi prune` ends it. Each entry does what the row's own
 button does -- Remove from inbox leaves the same Undo in the row as its ✕.
 The menu key or ⇧F10 opens it from the keyboard for whatever has the focus
@@ -1021,17 +1020,6 @@ panel, `⌃=` and `⌃-` step it and `⌃0` puts it back to Normal, as in
 most terminals; readline's undo, which `⌃-` used to send, is still
 `⌃_`. Wrap is faded there: a terminal always wraps.
 
-The **rocket**, at the top of that column, is a game: snyvi in a helmet,
-in a small ship, and rocks coming down. It covers the sidebar and only
-the sidebar, so a document arriving while you play opens beside it as
-usual. The arrows or WASD steer -- forward as far as the top third of
-the sky, which is the rocks' own -- space fires, and `esc` leaves; the
-mouse has no part in it. On a touch screen a finger flies it instead: the
-ship follows the finger and fires while it is down. The rocks come faster
-every twenty seconds, and your best is kept with the other settings, as
-soon as it is beaten. Nothing about it loads until the rocket is pressed,
-and nothing about it runs while it is paused, or waiting for you to fly.
-
 ## Lines
 
 A code or text document addresses its lines. `#L120` opens it at line 120
@@ -1125,23 +1113,18 @@ something to show: a thread on its panel's row, and On you and
 Suggested in the rail's corner, where nothing they do moves the page.
 
 - **A thread** is one arc of work: a name, the notes it answers, the folder
-  it lives in, and a stage -- idea, planned, building, review, waiting,
-  shipped, or parked with the next step to pick it up by. Claude starts one
-  with `start_thread` when it takes the work on and moves it with
-  `move_thread`. From 1.67 the stage is read where it can be: the first
-  commit on the thread's branch is building, its open PR is review, the
-  merge is shipped, and once snyvi has seen that branch or PR it refuses
-  those three from an agent, which keeps parked, waiting and told. Work
-  with no branch -- a chapter, a clip -- is still staged by the agent's
-  word, since there is nothing else to read. A panel holds one thread, the one it last took up, shown as
-  a small chip on the panel's row with its stage. Its tip has the name, the
-  PR, the checks or the merge as they come, the folder, the branch and its
-  commits, and *Decided*: the questions you answered on it. A
-  shipped thread shows ✓ until its panel takes up another, or for 12 hours.
-  When a panel starts a new thread, or closes, the one it had is filed
-  away: on no list, so nothing needs tidying, and kept -- a panel that
-  starts it again by its name brings it back. Right-click a thread -- its
-  chip, or the panel's row, where the same three are named as the
+  it lives in, its branch and its PR. From 2.6 it is **open or done** and
+  nothing between. Claude starts one with `start_thread` when it takes the
+  work on; it is done when its PR merges, when you press **Done**, or when
+  Claude says so for work that has no PR. A thread whose PR is still open is
+  not done by anyone's word. One with nothing new for 14 days *rests*: it is
+  on no list, and picking it up again by its name brings it back. A panel
+  holds one thread, the one it last took up, named on the panel's row, with
+  **✓ Done** on that row under the pointer. Its tip has the name, the PR,
+  the checks or the merge as they come, the folder, the branch and its
+  commits, and *Decided*: the questions you answered on it. Right-click a
+  thread -- its name, or the panel's row, where the same three are named as
+  the
   thread's -- for **Done** (work that shipped where the panel did not see
   it), **Rename…** or **Remove**; the panel hears a Done at its next
   prompt, and ✕ leaves its Undo in the row, as everywhere. A note's tip says which thread it is in and who has it; the
@@ -1160,8 +1143,10 @@ Suggested in the rail's corner, where nothing they do moves the page.
 - **On you** is what only you can do: a decision (`ask`, with two to four
   options and the one Claude recommends, marked ★ -- several asked at once
   are one card, a row each, with one ✕ for all of them and **Send answers**
-  once all are answered), or a hand-over (`hand_over`): try it, merge it,
-  add a key, or **run** a command Claude was blocked from running. A run card shows the whole command; **Run in panel N** types it
+  once all are answered), or a hand-over (`hand_over`): merge it,
+  add a key, or **run** a command Claude was blocked from running. From 2.6
+  a hand-over is one of those three, merge, key and run: "try it" belongs in
+  Claude's reply. A run card shows the whole command; **Run in panel N** types it
   into the panel that asked as a `!` command, so its output lands in that
   conversation and Claude carries on (mid-turn, Claude Code holds it until
   the turn ends). **New panel** runs it in a shell of its own, and **Copy**
@@ -1178,7 +1163,7 @@ Suggested in the rail's corner, where nothing they do moves the page.
   you add a key of that name on the desk; a merge on a thread is answered
   when snyvi sees the thread's branch merged. If you answer a question in
   the conversation instead, your next message there quiets it, and Claude
-  is told it is still open, and takes it off with `settle_asks` when your
+  is told it is still open, and takes it off with `settle` when your
   message answered it.
 
   A new one rises in the rail's corner, above the rail's foot, as a small card, with a soft chime (none in quiet mode), and
@@ -1186,10 +1171,8 @@ Suggested in the rail's corner, where nothing they do moves the page.
   **+N more**. Left alone, it settles after a few seconds into the **On
   you** pill, which opens the tray: newest first, then Suggested.
   **Ctrl+Alt+Y** opens and closes it from anywhere on the desk; Esc or a
-  click elsewhere closes it. The tray is the same three tabs as Home's box
-  and the corner's tray -- **Waiting**, **To do**, **News** -- with this
-  desk's rows, and its number is the agents waiting on you here, the one
-  count snyvi has. A question waits until you answer it, a plan from the
+  click elsewhere closes it. The tray is the same list as Today's, with this
+  desk's rows first. A question waits until you answer it, a plan from the
   minute it was sent, and neither folds or dims with age. Claude's own
   permission prompt, open in a panel, is a Waiting row too, with **Go to
   panel**: it is answered only there. A turn goes quiet once you have
@@ -1211,11 +1194,9 @@ Suggested in the rail's corner, where nothing they do moves the page.
   is and how old, and a click opens its card.
 
   A card leaves when it stops being true, not only when you answer it.
-  Handed the same command twice, snyvi keeps the newer card, and a Claude
-  that says a card again in other words replaces the old one (**replaced
-  by #389**). Any Claude on the desk may remove a card it can see is done --
-  the release ran, the key is in, you told it in the chat -- with
-  `remove_card` and a reason: the tray says **Removed by panel 1: v1.43.0 is
+  Handed the same command twice, snyvi keeps the newer card. A Claude on the
+  desk may settle a card it can see is done -- the release ran, the key is
+  in, you told it in the chat -- with `settle` and a reason: the tray says **Removed by panel 1: v1.43.0 is
   released** for a day, with **Bring back**. Each prompt tells a Claude its
   own cards still open, so one you did in the chat does not wait for a ✕.
   Nothing is deleted.
@@ -1249,9 +1230,9 @@ Suggested in the rail's corner, where nothing they do moves the page.
   due and what you did; nothing is typed into a panel. A Claude can
   suggest a line with a date (`suggest` note's `due`) when the line
   has a natural day, a launch step or a follow-up.
-- **A routine runs on its own.** **Routines** is a section of its own under
-  Notes, always there: one line when a desk has none, the field, **What
-  should happen, and when?** Say it in your words ("write the release
+- **A routine runs on its own.** **Routines** is a tab beside Notes once a
+  desk has one; the first starts from the desk's ⋯, **New routine…**. Its
+  field asks **What should happen, and when?** Say it in your words ("write the release
   notes after every merge") and press Enter, and snyvi types that wish, in
   its own sentence, into a Claude at its prompt on this desk. That agent
   writes the command, tries it once and offers the routine back; only your
@@ -1294,13 +1275,13 @@ Suggested in the rail's corner, where nothing they do moves the page.
   and keeps a copy of them. If the file or a script changes later, the
   routine **runs on from that copy** and asks you once, on the row, in its
   sheet and in Waiting: **Allow the new version**, shown what changed, or
-  **Keep the old one**. A change to its words alone runs on, and News
+  **Keep the old one**. A change to its words alone runs on, and its sheet
   shows the diff.
 
   A routine **ends** when its one time has run, or when a run's last line
   says `finished:` because its whole job is over. It leaves the rail for
-  **Ended**, a quiet line under the list, where **Again** brings it back,
-  and News has an Undo. **Remove from view** stops one and takes it off
+  **Ended**, a quiet line under the list, where **Again** brings it back.
+  **Remove from view** stops one and takes it off
   the rail; nothing is deleted, and the row keeps an Undo.
 
   One routine runs at a time on a desk, in a panel in the back; a time
@@ -1314,36 +1295,12 @@ Suggested in the rail's corner, where nothing they do moves the page.
   -- a sign-in, a trust prompt -- is ended as **didn't start: look at its
   panel**.
 
-  A routine of your organization that runs on this desk is a row here
-  too: snyvi starts it at its time and it is handed its steps. Its switch,
-  its when and its steps are on its page, under the organization's
-  Routines.
-
   A Claude can write a command, its head and its check and offer it as a
   routine (`offer` routine, from the skill's `routine.md`; every panel is
   told to use it instead of cron, `/loop` or `/schedule`); **Accept…**
   opens the same sheet, and it runs on its own only after your Start. A
   Claude's `read_desk`'s notes end with the desk's routines, so it can say
   what runs here on its own.
-- **A launch is a list.** When you say *launch*, Claude suggests its steps
-  as one set of dated lines (`suggest` launch, from the skill's `launch.md`;
-  each post it drafts follows the channel's rules in `grow.md`, and the
-  posting stays yours): pictures and copy a week out, the site, the post, Show HN,
-  and what happened a week after. **Keep all** on the set's first row keeps
-  them; each row keeps or goes on its own too. While a thread has three
-  dated lines or more and one is due within two weeks, the desk's head
-  counts it, **3/6**, ticked of all, at the head of the Left off slot.
-- **Told, after shipped.** When a thread ships by a merge, one card rises,
-  once: *Shipped: 1.48. Who should know?* -- **Release note**, **A post**,
-  **Tell Trapti** (your first friend), **No one**, the ★ on No one when
-  every line in it reads as a fix. Each answer but No one writes a dated
-  line in the thread (a release note tomorrow at 9, a post the next working
-  day at 10); No one counts as told. The thread's chip reads a hollow
-  **✓ shipped** until it is told, and **✓ told** after: *Told at…* in its
-  menu takes where it went out, a URL, and a Claude can say it with
-  `move_thread` `told` and `url`. Claude never posts; it drafts the note or
-  the post as a document when you ask. Stars, downloads and visitors kept
-  in view are numbers on the organization's dashboard.
 - **A tick shows what it rests on.** A line an agent ticked with no commit,
   no document and no link reads as a hollow ✓, *claimed, ticked without
   evidence: needs a look*. One whose commit is not on main yet reads
@@ -1375,15 +1332,9 @@ Suggested in the rail's corner, where nothing they do moves the page.
   that command; **Open desk** makes a desk for the folder. Nothing opens
   until you click, and three wait at most.
 
-Home's status line says how many things are on you now, in amber, or how
-many older ones wait, in its own ink; click it for **On you · across
-desks**, a sheet over the page, answerable in place, each row with its ✕
-(and its Undo in the row) and **Open ↗** for a link. Each
-desk on Home lists its moving threads, a line each under its notes, with
-the PR and its checks. The desk brief names the threads
-panels are moving and the parked ones, and
-what is on you, and each prompt's changes carry your answers and the moves
-you made.
+Today lists the same rows for every desk, and the desk brief names the
+threads its panels are on and what is on you; each prompt's changes carry
+your answers.
 
 ### The snyvi mod in panels
 
@@ -1395,7 +1346,7 @@ into `~/.claude`, a `claude` in a plain terminal has no mod, and it is
 always the version of the snyvi that started the panel. In a panel with it:
 
 - One dim line above the prompt says the panel's thread and what is on you:
-  `▸ Home + friends · building · claude/asides · 3 commits · on you: try it`.
+  `▸ Home + friends · claude/asides · 3 commits · on you: try it`.
 - Claude's own questions (its multiple-choice dialog) are listed on Home's
   On you too, never in the desk's corner, which would only repeat the
   panel. Answer in the terminal or in snyvi; the first answer is the one
@@ -1403,17 +1354,41 @@ always the version of the snyvi that started the panel. In a panel with it:
 - The branch, the commits and the PR are *seen* from what git and gh did in
   the panel, and the checks on a PR are read once a minute until it merges.
 - `/note …` puts a line on the desk's notes while Claude works, with no turn
-  spent; `/turn`, `/park …` and `/thread` say or do the rest.
+  spent; `/turn` says what waits on you, `/thread` what this panel is on, and
+  `/done` that it is finished.
 
 It only talks to the local daemon, with the panel's own token, about the
 panel it runs in. It never starts a turn and never approves or blocks a
 tool. About has the switch, *Claude Code mod*, under *In panels*; a panel started
 before you flip it picks the change up at its next start.
 
+## Organizations
+
+An organization is a name over some of your desks: a business, a client, a
+club. The name at the top of the sidebar lists them and switches between
+them; with one, every desk is *Personal* until you name it. It has two
+things of its own, both in that menu:
+
+- **Keys.** Every key on this machine is kept once, in your keychain. One
+  granted to an organization reaches all its desks, unless you narrow it to
+  some of them. A command reads it as `$(snyvi key NAME)`; its value is
+  shown nowhere.
+- **About.** One plain file, `about.md` in the organization's folder, that
+  says what it is. Edit it in the sheet or in your editor. A new session on
+  one of its desks is handed the first lines of it.
+
+A desk moves to another organization from its ⋯ menu, which says first which
+keys that gives and takes. Its own files stay where they are.
+
+Until 2.5 an organization also kept records -- people, knowledge,
+conversations, numbers, dashboards -- that agents proposed changes to. That
+went in 2.6. The files are still on disk, in the organization's folder, as
+the Markdown they always were; snyvi does not read them.
+
 ## A desk's goal
 
 A desk can have a goal: one line saying what it is for, in your words.
-Welcome and **Another project…** ask for it as "What is it, in a
+**Another project…** asks for it as "What is it, in a
 sentence?", `> goal` and your words in search sets it again, and Home's
 card for the desk shows it.
 
@@ -1480,16 +1455,15 @@ the sidebars never redraw because you clicked somewhere.
 
 | Side | Sections, in today's order |
 |---|---|
-| Left, on every page | Inbox · Desks |
-| Right, on a desk | Panels · Documents · Notes · Points, then Gallery once the desk has one |
+| Left, on every page | Today · Documents · Desks |
+| Right, on a desk | Now (panels, the newest documents, Points, then Gallery once the desk has one) · Notes · Routines once it has one |
 
 Drag a row, or move it with Alt+↑ ↓; each change is saved as you make it,
 and the sidebars move with it in every window. A switch turns a section
 off, and the same switch brings it back; **Reset to default** brings back
 today's order. Every section folds from its head, and a folded head keeps
 its count. Folds are per browser; the layout is the daemon's
-(`src/layout.rs`). Widgets went in 1.79: a figure kept in view is a number
-on the organization's dashboard.
+(`src/layout.rs`).
 
 A desk's **Gallery** holds what an agent made for it with an image or a
 video model: the newest outputs as tiles in one row, each its size before
@@ -1530,129 +1504,54 @@ sequenceDiagram
   D-->>A: with its next prompt, the pick and the line
 ```
 
-## Home
+## Today
 
-The mark opens Home, at `/`: the way back into an evening's work.
+The mark opens Today, at `/`. It answers two questions, in this order: what
+needs me, and where was I.
 
-Under the title, one line says what needs you (a panel that rang, or a
-Claude asking, what is due today and what has waited on you), what is
-waiting to be read, whether a Claude is working, and how much of the
-account's five-hour window is left.
+**What needs you** is one list for every desk, grouped by desk: an agent's
+question, a plan to read, a merge, a key, a command to run, a routine that
+failed, a friend's line. Answer it in the row and snyvi types the answer
+into the panel that asked. What has waited more than a day folds into one
+line under the list, *2 older than a day · still yours?*, with **Walk
+them**: one at a time, keep it or let it go. The number beside Today in the
+sidebar is how many rows the list has. Ctrl+Alt+Y opens the same list over a
+desk.
 
-**Waiting on you** heads the right-hand column while it has something in
-it, and is gone when it has not. First the lines due by tonight across
-your desks, by the dates you gave them, each with its desk, **Done** and
-**Tomorrow**. Then what has waited on you: a left-off that says the next
-step is yours, two days on, with **Approve** (the next step is Claude's
-now, and the desk's next prompt says so), **Tomorrow** (a note on that desk
-due tomorrow at 9, and the left-off stops waiting) and **Drop** (it clears,
-with Undo in the row); and a plan sent for notes that no one approved, a
-day on, with **Approve**; and a desk quiet for ten days with lines still
-open. A left-off row and a quiet desk have **Park it** too, with Undo in
-the row. A Claude says a left-off is yours with
-`leave_off`'s `needs: you`; snyvi never reads it into the words.
+**+ Note** (`a`) adds a line to any desk's list without opening it: the desk
+in a select, the line in a field, Enter. The bar says where it went, with an
+Undo.
 
-**Your week** opens above the floor on Sunday at 20:00 and stays until
-Tuesday 06:00, so a window shut on Sunday evening sees it on Monday: what
-shipped this week and whether it was told (with where), three numbers from
-what snyvi already keeps -- lines ticked with nothing asked of you, the
-median from a line to its tick, how much of what shipped in thirty days was
-told -- and how many things wait on you. Under them three fields, filled
-from your desks and yours to change: **Next week I ship** (a line on that
-desk, due Friday 17:00, which its next Claude hears about), **I tell** (due
-Monday 10:00) and **I drop** (clears that desk's Left off). **File it**
-writes them; **Not this week** puts the box away until next Sunday;
-**Hide** turns it off for good.
+After a crash or a stop, one line offers the conversations Claude had open:
+**Restore all**, **Choose…** or **Not now**.
 
-**The note bar** is at the top of the left column, and stays there as the
-page scrolls: one field for a line on any desk's list. The chip at its left
-says which desk, and starts on the one touched last; click it for the list of desks, or
-type `#` and the start of a desk's name in the note and press Tab. A `#`
-that names no desk -- "#77" -- stays in the note as written. Enter adds the
-line and leaves the bar empty for the next, as the desk's own field does. A
-screenshot pasted or dropped on the bar goes on the line with it. The bar
-says where the line went, "Added to snyvi · Undo", for a few seconds; Undo
-takes it off again and puts the words back in the bar. `a` puts you in the
-bar, with the letter keys on.
-
-**The floor** (1.67) is every panel on every desk, by what it is doing.
-Its head counts them, "14 agents on 9 desks · 3 need you". First is **On
-you**, the same three tabs as the corner and a desk: answer a question or
-approve a plan there and snyvi types it into the panel that asked. A shell
-that rang is a row under it, with *Go to panel*. Then **Working**, each
-agent with its panel's title, its thread's PR and how long it has been at
-it; **Finished**, newest first, with *Look*; and **Idle**, one line of the
-panels that are doing nothing. Five rows a group, the rest a click away. A
-row opens its desk on that panel. Pick up and the desk cards, which showed
-one desk large and the rest by their notes, are gone: the notes are on the
-desk, and the note bar above still adds to any of them.
-
-**Focus** (1.67), at the floor's right, picks the desks you are on today.
-With a focus set, the sidebar, the Inbox, On you and the floor show those
-desks only; the sidebar says "Focus: 3 of 19 · change". An agent stuck on
-another desk is still counted, in one line under On you with *Show all
-desks*, so a focus hides nothing that waits. None picked is every desk.
-It is kept in this window.
-
-**Your days** is what happened, day by day and desk by desk: notes ticked
-(with the commit and the link the agent gave), documents sent, commits in
-the desk's folder, and where the work was left, each with its time. It
-shows the last three days with anything in them and a desk's first four
-lines; the rest are a click away. *Send this week as a doc*, on its
-heading, files the last seven days as a document in each desk's own
-project.
-
-**Parked**, under the floor, is the shelf: a desk you parked, with its
-next step, until you *Unpark* it. A desk quiet for ten days with lines
-still open is a row on On you with *Park it*. Nothing on a parked desk is
+**Where you left off** is a row a desk, newest first, with the next step it
+was left at. **Parked**, folded under it, is the shelf: a desk you parked,
+with its next step, until you *Unpark* it. Nothing on a parked desk is
 closed.
 
-The date is beside the title.
-
-**Arrived** heads the right-hand column: what came, in one place. An
-agent's offer to send a document to a friend comes first, since it asks
-you something -- Send or Not now in its row, and Not now has an Undo.
-Then a friend's lines, with **Add to a desk…**, which puts one on a desk in a
-click with their name on it, and ✕. Then the newest documents you have
-not read; a click opens one, and it leaves the list. Five rows at most,
-and "Everything in the Inbox →" when more are waiting. Arrived cannot be
-hidden, so nothing that arrives is put out of sight. In a narrow window it
-comes right under the note bar. A friend's line is in **On you** as well, on every
-page and desk, under *From friends*, with Keep on ▾ and ✕, until you keep
-it or remove it; and when snyvi is behind another app, your desktop says
-a friend sent you a line or a document.
-
-**Claude** has what is left of the five-hour and weekly windows, when that
-was read, and the fullest context window; a window past its reset is shown
-full again.
-
-**Friends** shows once you have paired with someone: a line each, with
-where their things land (**→ own row**, or a desk you pick: their
-documents go to its project and their lines become its suggestions),
-**Note…** for a line on their Home and **⋯** for Mute and Remove. A
-friend's document says *Keep on a desk…* in its head; once it is on one,
-*Save into the folder* writes it into that desk's folder under
-`from-<their name>/`, next to nothing it would overwrite. Keys are on
-each desk, in its head.
-
-The foot says which snyvi this is, with *Check for updates* and *Pair with
-a friend…*; when an update is ready, its card is under the foot.
+At the right: the agents working now, what is left of Claude's five-hour and
+weekly windows, and **This week** -- what happened, day by day and desk by
+desk, with a button that files it as a document.
 
 Git is read only in a desk's own folder, never in your home directory,
 read-only and with a two-second limit, and nothing leaves the machine.
-Home is one read of the daemon, and it follows what changes while it is
-open. Claude and Friends can be hidden with *Hide* on their
-heading; "2 sections hidden · Show" at the foot brings them back. The Inbox is at `/inbox`, and `i` still opens it.
 
-**The Inbox has filters** (1.67). Under its head is a chip per desk that
-sent something, with how many wait; a chip shows that desk's documents
-alone, from further back than the newest sixty, and a second click on it
-goes back to all. *Find by title* narrows the rows as you type. With a
-focus set on Home, the Inbox leaves out the other desks' documents and
-says how many, with *Show*. A desk's rail no longer lists every document
-it sent: it keeps the ones that wait, and *All N in the Inbox* opens the
-Inbox on that desk's chip. An empty
-library still opens on Welcome.
+Until 2.6 Today also had Your week, *shipped, not told* and an
+organization's own shelves; they are gone, and so are the three tabs of On
+you. Friends are in Settings.
+
+## Documents
+
+Everything your agents wrote, in one list, at `/inbox` (`i`); the Library,
+at `/library`, is this same page since 2.6. Four tabs: **All**, **Waiting**
+(not read yet), **Pinned** and **Removed**. It opens on Waiting when
+something waits and on All when nothing does. **Open the newest** and **Mark
+all read** are in its head, the project picker narrows it to one project,
+and *Find* narrows by title. The arrows (or `j` and `k`) move down the list
+and the Side shows the document under them; Enter opens it. A desk's Now tab
+keeps the newest that wait, and *All N in Documents* opens the list on that
+desk.
 
 A document opens where you left it, however you open it -- the tree, the
 queue, `n`, Home, ⌘K, after a restart -- and at the top once you have read
@@ -1680,8 +1579,7 @@ Waiting. When the agent sends it, the draft becomes the arrival, with
 the agent's title. Claude's own files -- memory and plans under
 `.claude`, and `.gstack` and `.codex` -- are never sent.
 
-The inbox lists what is waiting first, then everything else, both
-newest first. "Mark all read" empties the queue without opening anything, for
+"Mark all read" empties the queue without opening anything, for
 the day an agent sent thirty; it answers "Marked 30 read · Undo" where
 the bar was, and ⌘/ctrl Z puts them back. Twelve arrivals in two seconds are twelve
 rows and one bar that says twelve.
@@ -1695,17 +1593,17 @@ are none. A click lists them under it: one opens over the desk, and
 **Mark these read** reads this desk's and no other's, with an Undo in
 the list. Other desks' documents wait in the sidebar.
 
-The one place an arrival opens by itself is the inbox with nothing
-waiting: the empty state exists to be filled. Before 0.14 an arrival
+The one place an arrival opens by itself is Documents with nothing
+in it: the empty state exists to be filled. Before 0.14 an arrival
 opened itself whenever the page had gone 2.5 seconds without a scroll
 or a key, which is what reading a paragraph looks like.
 
 Every document and every file has a ✕ at the right of the bar across
-its top, and it goes back to the screen you opened it from: the Inbox, a
+its top, and it goes back to the screen you opened it from: Documents, a
 folder, the agents page, a desk. Documents read one after another, with
 `j`, a link or the search, are one visit, so the ✕ goes back past all of
 them, not to the one before. A document with nothing behind it, opened
-from a link or when the window starts, goes back to the Inbox. Its
+from a link or when the window starts, goes back to Documents. Its
 tooltip names where it leads. Esc does the same once there's nothing
 else to close: the first Esc shuts the search, the find bar or the keys,
 and the next one goes back.
@@ -1732,10 +1630,9 @@ stands for the same six seconds, and only the newest stands: removing
 something else settles the last offer, and ⌘/ctrl Z always means the
 most recent thing you did.
 
-After the six seconds it is still not gone. The foot of the Inbox says
-"3 removed · Show" while there is anything to bring back, and Show
-lists it -- documents and Lately's rows, newest first -- with an Undo on each
-row, until `prune` deletes them for good.
+After the six seconds it is still not gone. The *Removed* tab of Documents
+lists it, newest first, with an Undo on each row, until `prune` deletes
+them for good.
 Nothing is destroyed in the meantime: the daemon marks the document
 deleted and keeps it until `prune` runs, which is what makes the offer
 real. It disappears from the tree, the inbox, search and the queue in

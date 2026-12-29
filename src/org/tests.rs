@@ -1,7 +1,9 @@
+use super::past::{SCHEMA_1_71, SCHEMA_1_72, SCHEMA_1_73, SCHEMA_1_75, SCHEMA_1_76};
 use super::*;
-use crate::record::tests::DESKS;
-use crate::record::{SCHEMA_1_71, SCHEMA_1_72, SCHEMA_1_73, SCHEMA_1_75, SCHEMA_1_76};
 use crate::store::tempdir::Dir;
+
+/// The desks' table, as much of it as an organization reads.
+const DESKS: &str = "CREATE TABLE desks (id INTEGER PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, closed_at INTEGER NOT NULL DEFAULT 0);";
 
 /// A database as 1.76 left it, with no organization yet.
 fn db_1_76() -> Connection {
@@ -71,7 +73,14 @@ fn a_1_76_database_is_carried_into_organizations() {
     assert_eq!(place_of(&c, 1), 1);
     assert_eq!(place_of(&c, 3), 3);
     // Its rows are still its own, under the new column's name.
-    assert_eq!(waiting(&c, 1).unwrap(), 1);
+    let kept: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM org_proposals WHERE org_id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1);
 
     // The one taken out of view is kept, removed, and its desk is in Personal.
     assert!(get(&c, data, 2).unwrap().is_none());
@@ -119,10 +128,6 @@ fn with_no_desks_nothing_is_made_and_a_desk_lands_in_personal() {
         o.id,
         "asked twice, one Personal"
     );
-    assert!(
-        !live(&c, o.id).unwrap(),
-        "Personal hands its agents nothing"
-    );
 
     // A desk made later, that no route has asked about yet, is listed in
     // Personal all the same, not in no organization.
@@ -141,7 +146,6 @@ fn an_organization_is_made_named_moved_into_and_removed() {
     desk(&c, 2, "snyvi", 0);
     let dog = make(&c, "  OhMyDog  ", 100).unwrap();
     assert_eq!(get(&c, data, dog).unwrap().unwrap().name, "OhMyDog");
-    assert!(live(&c, dog).unwrap());
     assert!(refused(make(&c, "ohmydog", 101)).contains("already"));
     // No name is Personal, and there is one of it.
     let p = make(&c, "", 102).unwrap();
@@ -177,12 +181,12 @@ fn an_organization_is_made_named_moved_into_and_removed() {
 
     // Naming Personal makes it an organization like any other.
     rename(&c, p, "mRova").unwrap();
-    assert!(live(&c, p).unwrap());
+    assert!(!get(&c, data, p).unwrap().unwrap().personal);
     assert!(refused(rename(&c, p, " ")).contains("needs a name"));
 }
 
 #[test]
-fn a_folder_in_a_repository_is_refused_until_said_and_then_excluded() {
+fn a_folder_in_a_repository_is_kept_out_of_its_commits() {
     let c = db_1_76();
     c.execute_batch(SCHEMA_1_77).unwrap();
     let d = Dir::new("snyvi-org-exclude");
@@ -191,9 +195,9 @@ fn a_folder_in_a_repository_is_refused_until_said_and_then_excluded() {
     let root = inside.to_string_lossy().into_owned();
     let id = make(&c, "OhMyDog", 1).unwrap();
 
-    assert!(refused(set_root(&c, id, "people", false)).contains("whole path"));
-    assert!(refused(set_root(&c, id, &root, false)).contains("git repository"));
-    set_root(&c, id, &root, true).unwrap();
+    c.execute("UPDATE orgs SET root = ?2 WHERE id = ?1", params![id, root])
+        .unwrap();
+    exclude_all(&c).unwrap();
     let org = get(&c, Path::new("/data"), id).unwrap().unwrap();
     assert_eq!(org.root, root);
     assert!(!org.own_folder);
@@ -205,34 +209,8 @@ fn a_folder_in_a_repository_is_refused_until_said_and_then_excluded() {
     exclude_all(&c).unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 
-    // Back to the default folder, and outside a repository nothing is written.
-    set_root(&c, id, "", false).unwrap();
-    assert!(get(&c, Path::new("/data"), id).unwrap().unwrap().own_folder);
+    // Outside a repository nothing is written.
     let plain = Dir::new("snyvi-org-plain");
     exclude(&plain.path.join("org")).unwrap();
     assert!(!plain.path.join(".git").exists());
-}
-
-/// What an agent files is tagged with the desk its panel is on, once, and
-/// the reader's own lines are left alone.
-#[test]
-fn what_a_panel_files_is_tagged_with_its_desk() {
-    let c = db_1_76();
-    desk(&c, 1, "site", 0);
-    desk(&c, 2, "app", 0);
-    c.execute_batch(SCHEMA_1_77).unwrap();
-    let org = make(&c, "OMD", 10).unwrap();
-    place(&c, 1, org, 11).unwrap();
-    place(&c, 2, org, 11).unwrap();
-    c.execute(
-        "INSERT INTO org_proposals (org_id, key, kind, title, body, why, pane, created_at) VALUES (?1, 'people/a', 'person', 'A', '', 'w', 'p1', 20)",
-        params![org],
-    )
-    .unwrap();
-    let id = c.last_insert_rowid();
-    tag(&c, org, "p1", 2, 20).unwrap();
-    assert_eq!(tags(&c, org).unwrap(), [("p", id, 2)]);
-    // A later call from the panel, moved to another desk, does not retag it.
-    tag(&c, org, "p1", 1, 30).unwrap();
-    assert_eq!(tags(&c, org).unwrap(), [("p", id, 2)]);
 }

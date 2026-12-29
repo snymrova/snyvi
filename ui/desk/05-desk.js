@@ -100,9 +100,9 @@ function leftOffSlot(d) {
   const ask = elseLine(d);
   if (ask) { if (el.$ask !== ask) { el.innerHTML = ask; el.$ask = ask; } leftCut(el); return; }
   el.$ask = null;
-  el.innerHTML = launchMark(d, esc) + (l
+  el.innerHTML = l
     ? `<button type="button" class="dk-left-b" data-a="left-edit" data-tip="${esc(l.text)}" data-tip-sub="left off · ${esc(l.by || "you")} · ${ctx.relShort(l.at)} · click to rewrite" data-tip-overflow><span class="dk-left-k" aria-hidden="true">↳</span><span class="vh">Left off:</span>${needsWord(l.needs)}<span class="dk-left-t">${esc(l.text)}</span></button>`
-    : `<button type="button" class="dk-left-b none" data-a="left-edit" data-tip="Where did you leave off?" data-tip-sub="one line, for the next session on this desk">Left off…</button>`);
+    : `<button type="button" class="dk-left-b none" data-a="left-edit" data-tip="Where did you leave off?" data-tip-sub="one line, for the next session on this desk">Left off…</button>`;
   leftCut(el);
 }
 
@@ -138,25 +138,6 @@ function leftCut(c) {
 }
 const leftSeen = new ResizeObserver(es => { for (const e of es) leftCut(e.target.querySelector(".dk-left-c")); });
 
-/* A launch on the desk (1.48, src/launch.rs): the thread with the most dated
- * lines -- three or more, one still open and due within two weeks -- as
- * ticked of all, at the head of the Left off slot. The slot is there either
- * way and the tabs keep to the right of it, so the count coming and going
- * moves nothing but the slot's own words. */
-function launchMark(d, esc) {
-  const ns = notesAt === d.id ? noteList.filter(x => x.due_at && x.thread && !x.suggested_by && !x.gone) : [];
-  const by = new Map();
-  for (const x of ns) by.set(x.thread, [...(by.get(x.thread) || []), x]);
-  const soon = Date.now() / 1000 + 14 * 86400;
-  let xs = null;
-  for (const v of by.values()) if (v.length >= 3 && v.some(x => !x.done && x.due_at <= soon) && (!xs || v.length > xs.length)) xs = v;
-  if (!xs) return "";
-  const done = xs.filter(x => x.done).length, next = xs.filter(x => !x.done).sort((a, b) => a.due_at - b.due_at)[0];
-  const t = filed?.threads?.find(t => t.id === xs[0].thread);
-  const sub = next ? `next: ${next.text} · ${dueWord(next.due_at).w}` : "every line ticked";
-  return `<span class="dk-launch" role="img" aria-label="Launch: ${done} of ${xs.length} lines ticked" data-tip="${esc(t ? t.name : "launch")}: ${done} of ${xs.length} lines ticked" data-tip-sub="${esc(sub)}">${done}/${xs.length}</span>`;
-}
-
 /* The desk's keys: a slot at the head's right, against + -- where it once
  * floated mid-head, Left off and the tabs splitting the space around it
  * (audit 2dbcf2e538) -- there whether or not the desk has any, so nothing
@@ -167,7 +148,7 @@ function launchMark(d, esc) {
  * takes a new one. 1.80: every key is the vault's (src/vault.rs); a new one
  * goes in granted to this desk's organization, to this desk only, or to
  * every organization, and taking one away or narrowing it is done in the
- * organization's Settings, Keys, where the whole vault is. */
+ * organization's Keys (ui/org.js), where the whole vault is. */
 const PROVIDERS = [
   ["OpenRouter", "OPENROUTER_API_KEY"], ["ElevenLabs", "ELEVENLABS_API_KEY"], ["GitHub", "GH_TOKEN"],
   ["AWS", "AWS_ACCESS_KEY_ID"], ["AWS secret", "AWS_SECRET_ACCESS_KEY"], ["OpenAI", "OPENAI_API_KEY"],
@@ -540,7 +521,7 @@ function draw() {
   const { docEl } = ctx;
   if (!d) {
     // /desks itself is Home (app.js `showDesk`): only a desk that is gone lands here.
-    docEl.innerHTML = `<div class="inbox-head"><h1>No such desk</h1><p>It was closed, here or in another window. <a href="/">Home</a> has the rest.</p></div>`;
+    docEl.innerHTML = `<div class="inbox-head"><h1>No such desk</h1><p>It was closed, here or in another window. <a href="/">Today</a> has the rest.</p></div>`;
     ctx.tocEl.innerHTML = ctx.metaEl.innerHTML = "";
     ctx.rail.classList.add("empty");
     document.title = "Desks · snyvi";

@@ -1,8 +1,7 @@
 //! show_card and clear_card: the small things above the rail's foot while
 //! this panel has focus (`crate::card`, #162) -- a link to where the work
 //! can be seen, or a word on where it is -- each for as long as it says.
-//! A number on the organization's dashboard is the lasting figure; a card
-//! is the panel's passing word.
+//! A card is the panel's passing word.
 //! pin_link: the desk's lasting doorways, in the rail's foot itself
 //! (`crate::links`) -- the live site, a preview, a dashboard.
 

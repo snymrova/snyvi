@@ -19,11 +19,6 @@ mod api_friend;
 mod api_gallery;
 mod api_groups;
 mod api_layout;
-mod api_news;
-mod api_org;
-mod api_org_agent;
-mod api_org_num;
-mod api_org_run;
 mod api_orgs;
 mod api_peep;
 mod api_peer;
@@ -31,7 +26,6 @@ mod api_restore;
 mod api_routine;
 mod api_thread;
 mod api_vault;
-mod api_week;
 mod assets;
 mod auth;
 mod events;
@@ -42,7 +36,6 @@ mod restore_run;
 mod routine_gate;
 mod routine_offer;
 mod routine_run;
-mod script_run;
 mod shell_path;
 #[cfg(test)]
 mod tests;
@@ -59,11 +52,6 @@ use api_friend::*;
 use api_gallery::*;
 use api_groups::*;
 use api_layout::*;
-use api_news::*;
-use api_org::*;
-use api_org_agent::*;
-use api_org_num::*;
-use api_org_run::*;
 use api_orgs::*;
 use api_peep::*;
 use api_peer::*;
@@ -71,7 +59,6 @@ use api_restore::*;
 use api_routine::*;
 use api_thread::*;
 use api_vault::*;
-use api_week::*;
 use assets::*;
 use auth::*;
 use events::*;
@@ -629,61 +616,17 @@ fn routine_routes() -> Router<Arc<App>> {
             get(routine_sheet).post(save_routine),
         )
         .route("/api/desks/{id}/routines/{row}/{act}", post(routine_act))
-        // 1.66: News, seen and undone (`api_news`).
-        .route("/api/news/seen", post(news_seen))
-        .route("/api/news/{id}/undo", post(news_undo))
 }
 
-/// 1.71: an organization's records (`api_org`, the page's on the desk gate;
-/// `api_org_agent`, an agent's on the token and its own pane).
+/// 1.77: organizations above desks (`api_orgs`) and their keys (`api_vault`),
+/// the reader's alone.
 fn org_routes() -> Router<Arc<App>> {
     Router::new()
-        .route("/api/desks/{id}/org", get(org_get))
-        .route(
-            "/api/desks/{id}/org/record",
-            get(org_record).post(org_write),
-        )
-        .route("/api/desks/{id}/org/paste", post(org_paste))
-        .route("/api/desks/{id}/org/proposals/{proposal}", post(org_answer))
-        .route("/api/desks/{id}/org/batches/{batch}", post(org_batch))
-        .route("/api/desks/{id}/org/access", post(org_access))
-        .route("/api/desks/{id}/org/pause", post(org_pause))
-        .route("/api/desks/{id}/org/gaps/{gap}", post(org_gap))
-        .route("/api/desks/{id}/org/log/{line}/undo", post(org_undo))
-        .route("/api/desks/{id}/org/task", post(org_task))
-        .route("/api/desks/{id}/org/for", post(org_for))
-        .route("/api/desks/{id}/org/talk", post(org_talk))
-        .route("/api/desks/{id}/org/out", post(org_out))
-        .route("/api/desks/{id}/org/replay", get(org_replay))
-        .route("/api/desks/{id}/org/seen", get(org_seen))
-        .route("/api/desks/{id}/org/find", get(org_find))
-        .route("/api/panes/{id}/org/brief", get(pane_org_brief))
-        .route("/api/panes/{id}/org/find", get(pane_org_find))
-        .route("/api/panes/{id}/org/read", get(pane_org_read))
-        .route("/api/panes/{id}/org/changed", get(pane_org_changed))
-        .route("/api/panes/{id}/org/propose", post(pane_org_propose))
-        .route("/api/panes/{id}/org/gap", post(pane_org_gap))
-        .route("/api/panes/{id}/org/set", post(pane_org_set))
-        .route("/api/desks/{id}/org/field", post(org_field))
-        .route("/api/panes/{id}/org/task", post(pane_org_task))
-        .route("/api/panes/{id}/org/reply", post(pane_org_reply))
-        .route("/api/panes/{id}/org/send", post(pane_org_send))
-        .route("/api/panes/{id}/org/on", get(pane_org_on))
-        .route("/api/desks/{id}/org/run", get(org_run))
-        .route("/api/desks/{id}/org/routine", post(org_routine))
-        .route("/api/desks/{id}/org/leave", post(org_leave))
-        .route("/api/org/all", get(org_all))
-        // 1.78: Numbers (`api_org_num`): the window's, and a collector's on the token.
-        .route("/api/desks/{id}/org/numbers", get(org_numbers))
-        .route("/api/org/measure", post(org_measure))
-        .route("/api/panes/{id}/org/routine", post(pane_org_routine))
-        .route("/api/panes/{id}/org/review", post(pane_org_review))
-        // 1.77: organizations above desks (`api_orgs`), the reader's alone.
-        .route("/org/{id}", get(shell_org))
         .route("/api/orgs", get(orgs).post(make_org))
         .route("/api/orgs/{id}", post(set_org))
         .route("/api/orgs/{id}/desks", post(move_desk))
         .route("/api/orgs/{id}/remove", post(remove_org))
+        .route("/api/orgs/{id}/about", get(org_about).post(set_org_about))
         // 1.80: one key vault, granted to organizations (`api_vault`).
         .route("/api/vault", get(vault_page).post(add_vault_key))
         .route("/api/vault/{id}", post(edit_vault_key))
@@ -711,7 +654,6 @@ fn account_routes() -> Router<Arc<App>> {
 fn thread_routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/panes/{id}/thread", post(pane_start_thread))
-        .route("/api/panes/{id}/thread/move", post(pane_move_thread))
         .route("/api/panes/{id}/ask", post(pane_ask))
         .route("/api/panes/{id}/handover", post(pane_hand_over))
         .route("/api/panes/{id}/settle", post(pane_settle))
@@ -737,14 +679,12 @@ fn thread_routes() -> Router<Arc<App>> {
             "/api/desks/{id}/panes/{pane}/cards/{card}/{act}",
             post(desk_card_act),
         )
-        .route("/api/desks/{id}/threads/{row}/move", post(desk_move_thread))
         .route("/api/desks/{id}/threads/{row}/{act}", post(desk_thread_act))
         .route("/api/desks/{id}/turns/{row}/answer", post(desk_answer_turn))
         .route("/api/desks/{id}/turns/{row}/{act}", post(desk_turn_act))
         // Approve on a plan's head (1.47, `crate::waiting`).
         .route("/api/desks/{id}/plans/{doc}/approve", post(approve_plan))
         // Home's week: its fields, Not this week, Hide (1.48, `crate::week`).
-        .route("/api/home/week", post(home_week))
         .route(
             "/api/desks/{id}/suggestions/{row}/{act}",
             post(desk_suggestion_act),
@@ -772,9 +712,10 @@ fn router(app: Arc<App>) -> Router {
         .route("/inbox", get(shell_inbox))
         .route("/api/home", get(home))
         .route("/connect", get(shell_connect))
-        .route("/start", get(shell_start))
-        .route("/welcome", get(shell_welcome))
-        .route("/library", get(shell_library))
+        .route("/help", get(shell_help))
+        .route("/start", get(shell_help))
+        .route("/welcome", get(shell_help))
+        .route("/library", get(shell_inbox))
         .route("/d/{id}", get(shell_doc))
         .route("/b/{id}", get(shell_browse))
         .route("/b/{id}/{*path}", get(shell_browse_file))
@@ -783,7 +724,6 @@ fn router(app: Arc<App>) -> Router {
         .route("/assets/mermaid.js", get(asset_mermaid))
         .route("/assets/{name}", get(asset_named))
         .route("/assets/fonts/{name}", get(asset_font))
-        .route("/assets/tour/{name}", get(asset_tour))
         .route("/api/health", get(health))
         .route("/api/about", get(about))
         .route("/api/agents", get(agents))
@@ -927,7 +867,6 @@ fn spawn_runners(app: &Arc<App>) {
     crate::watch::spawn_ui_watcher(app.clone());
     shell_path::spawn();
     routine_run::spawn(app.clone());
-    script_run::spawn(app.clone());
 }
 
 /// The marks the last daemon left (`desk::marks`): the planned restart's,
@@ -1179,7 +1118,7 @@ async fn whats_new_at_start(app: &Arc<App>, applied_before: Option<String>) {
             whats_new::told(&running, from.as_ref(), &entries, doc, now)
         }
     };
-    // 1.77: an organization's records in a folder inside a git repository
+    // 1.77: an organization's files in a folder inside a git repository
     // (one carried over from 1.76, or one the reader picked) stay out of its
     // commits: the folder is in that repository's own exclude file.
     let _ = app.store.clocked(|c, _| crate::org::exclude_all(c));

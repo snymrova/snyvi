@@ -712,6 +712,9 @@ async fn an_unwatched_pane_is_caught_up_when_a_page_attaches() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(said.exists(), "the shell never printed its second line");
+    // The file says it was printed, not that the daemon has read it: a
+    // moment for the reading, well short of the next unwatched frame.
+    tokio::time::sleep(Duration::from_millis(150)).await;
     let (first, _rx) = live.attach();
     let snap = first.last().unwrap();
     assert!(snap.contains("late"), "{snap}");

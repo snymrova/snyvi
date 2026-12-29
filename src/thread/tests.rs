@@ -85,7 +85,7 @@ fn a_thread_groups_notes_and_its_name_again_is_the_same_thread() {
     let Started::New(t) = start_as(&mut conn, d, "Home + friends", "p1", &n[..2]) else {
         panic!()
     };
-    assert_eq!(t.stage, "planned");
+    assert!(!t.done);
     assert_eq!(t.notes, n[..2]);
     let Started::Again(again) = start_as(&mut conn, d, "home + FRIENDS", "p2", &n[2..]) else {
         panic!()
@@ -114,53 +114,94 @@ fn a_note_moves_to_the_thread_it_was_last_put_in() {
     assert_eq!(get(&conn, d, b.id).unwrap().unwrap().notes, n[..1]);
 }
 
-/// `move_thread` with no id is the pane's thread; parked keeps a next step,
-/// and leaving parked drops it. Only shipped stamps a date.
+/// A thread is open or done (2.6): done by its agent when there is no PR,
+/// never over an open PR, and said twice it is the same thread.
 #[test]
-fn moving_the_panes_thread_parks_and_ships_it() {
+fn an_agent_ends_a_thread_that_has_no_pr() {
+    let mut conn = db();
+    let (d, _) = desk(&mut conn);
+    let say = |conn: &mut Connection, name: &str, pr: &str, done: bool, pane: &str, now: i64| {
+        let s = Start {
+            name: name.into(),
+            pr: pr.into(),
+            done,
+            pane: pane.into(),
+            ..Start::default()
+        };
+        start(conn, d, &s, now).unwrap()
+    };
+    assert_eq!(say(&mut conn, "", "", true, "p1", 10), Started::Empty);
+    start_as(&mut conn, d, "A", "p1", &[]);
+    // No name is the panel's own thread.
+    let Started::Again(a) = say(&mut conn, "", "", true, "p1", 20) else {
+        panic!()
+    };
+    assert_eq!((a.name.as_str(), a.done, a.done_at), ("A", true, 20));
+    let Started::Again(twice) = say(&mut conn, "a", "", true, "p1", 25) else {
+        panic!()
+    };
+    assert_eq!((twice.id, twice.done_at), (a.id, 20));
+    // Its name again, for new work, is a new thread.
+    let Started::New(b) = say(&mut conn, "A", "", false, "p1", 30) else {
+        panic!()
+    };
+    assert!(b.id != a.id && !b.done);
+    // A PR given with `done` ends it at its merge, not now.
+    let Started::Again(b) = say(&mut conn, "", "#57", true, "p1", 40) else {
+        panic!()
+    };
+    assert_eq!((b.pr.as_str(), b.done), ("57", false));
+    assert_eq!(
+        say(&mut conn, "", "not one", false, "p1", 41),
+        Started::BadPr
+    );
+    conn.execute("UPDATE threads SET pr_state = 'open' WHERE id = ?1", [b.id])
+        .unwrap();
+    assert_eq!(
+        say(&mut conn, "", "", true, "p1", 50),
+        Started::PrOpen("57".into())
+    );
+}
+
+/// The reader's Done, its Undo, and a new name.
+#[test]
+fn the_reader_ends_a_thread_opens_it_again_and_names_it() {
+    let mut conn = db();
+    let (d, _) = desk(&mut conn);
+    let Started::New(t) = start_as(&mut conn, d, "A", "p1", &[]) else {
+        panic!()
+    };
+    let now = |c: &Connection| get(c, d, t.id).unwrap().unwrap();
+    assert!(finish(&conn, d, t.id, true, 20).unwrap());
+    assert_eq!((now(&conn).done, now(&conn).done_at), (true, 20));
+    assert!(!finish(&conn, d, t.id, true, 21).unwrap(), "once");
+    assert!(finish(&conn, d, t.id, false, 22).unwrap());
+    assert_eq!((now(&conn).done, now(&conn).done_at), (false, 0));
+    assert!(rename(&conn, d, t.id, "  The trim ").unwrap());
+    assert!(!rename(&conn, d, t.id, "  ").unwrap());
+    assert_eq!(now(&conn).name, "The trim");
+    assert!(!finish(&conn, d + 1, t.id, true, 30).unwrap(), "its desk's");
+}
+
+/// Two weeks with nothing new and a thread rests: off the lists, still
+/// there to be found, and back when its panel takes it up.
+#[test]
+fn a_thread_two_weeks_still_rests_until_it_is_taken_up() {
     let mut conn = db();
     let (d, _) = desk(&mut conn);
     start_as(&mut conn, d, "A", "p1", &[]);
-    let mv = |stage: &str, next: &str| Move {
-        stage: stage.into(),
-        next: next.into(),
+    assert_eq!(for_desk(&conn, d, 10 + IDLE_S).unwrap().len(), 1);
+    let late = 11 + IDLE_S;
+    assert!(for_desk(&conn, d, late).unwrap().is_empty());
+    let all = all_for_desk(&conn, d, late).unwrap();
+    assert_eq!((all.len(), all[0].rest.as_str()), (1, "resting"));
+    let s = Start {
+        name: "A".into(),
         pane: "p1".into(),
-        ..Move::default()
+        ..Start::default()
     };
-    let Moved::Thread(t) =
-        move_thread(&mut conn, d, None, &mv("parked", "rebase first"), 20).unwrap()
-    else {
-        panic!()
-    };
-    assert_eq!(
-        (t.stage.as_str(), t.next.as_str()),
-        ("parked", "rebase first")
-    );
-    let Moved::Thread(t) = move_thread(&mut conn, d, None, &mv("building", ""), 30).unwrap() else {
-        panic!()
-    };
-    assert_eq!(
-        (t.stage.as_str(), t.next.as_str(), t.shipped_at),
-        ("building", "", 0)
-    );
-    let Moved::Thread(t) = move_thread(&mut conn, d, None, &mv("shipped", ""), 40).unwrap() else {
-        panic!()
-    };
-    assert_eq!(t.shipped_at, 40);
-    // Another pane has no thread to move.
-    let other = Move {
-        stage: "review".into(),
-        pane: "p9".into(),
-        ..Move::default()
-    };
-    assert_eq!(
-        move_thread(&mut conn, d, None, &other, 50).unwrap(),
-        Moved::NoThread
-    );
-    assert_eq!(
-        move_thread(&mut conn, d, None, &mv("done", ""), 50).unwrap(),
-        Moved::BadStage
-    );
+    start(&mut conn, d, &s, late).unwrap();
+    assert_eq!(for_desk(&conn, d, late + 1).unwrap().len(), 1);
 }
 
 /// What the mod sees lands on the pane's thread and is marked seen; a
@@ -206,10 +247,7 @@ fn what_the_mod_saw_is_filed_on_the_panes_thread() {
         (t.pr.as_str(), t.merged.as_str(), t.merged_at, changed),
         ("57", "7e1c0a2", 6, true)
     );
-    assert_eq!(
-        (t.pr_state.as_str(), t.stage.as_str()),
-        ("merged", "shipped")
-    );
+    assert_eq!((t.pr_state.as_str(), t.done), ("merged", true));
     // The same sighting again changes nothing: the mod's CI watch says the
     // same thing every minute, and only the first time is an event.
     let (t, changed) = seen(&mut conn, d, "p1", &m, 7).unwrap().unwrap();
@@ -292,7 +330,7 @@ fn a_merge_with_no_commits_known_ticks_nothing() {
     };
     seen(&mut conn, d, "p1", &m, 3).unwrap();
     let t = of_pane(&conn, d, "p1").unwrap().unwrap();
-    assert_eq!(t.stage, "shipped");
+    assert!(t.done);
     assert!(crate::desk::notes(&conn, d)
         .unwrap()
         .iter()
@@ -308,7 +346,7 @@ fn a_merge_no_panel_saw_ships_and_ticks_nothing() {
     start_as(&mut conn, d, "A", "p1", &n[..2]);
     let t = of_pane(&conn, d, "p1").unwrap().unwrap().id;
     assert!(
-        sweep_due(&conn, d).unwrap().is_empty(),
+        sweep_due(&conn, d, 10).unwrap().is_empty(),
         "no branch, no question"
     );
     let b = Seen {
@@ -316,10 +354,11 @@ fn a_merge_no_panel_saw_ships_and_ticks_nothing() {
         ..Seen::default()
     };
     seen(&mut conn, d, "p1", &b, 2).unwrap();
-    assert!(sweep_due(&conn, d).unwrap().is_empty(), "still at its plan");
-    conn.execute("UPDATE threads SET stage = 'review' WHERE id = ?1", [t])
-        .unwrap();
-    let u = sweep_due(&conn, d).unwrap();
+    assert!(
+        sweep_due(&conn, d, 11 + IDLE_S).unwrap().is_empty(),
+        "two weeks still, it is not asked about"
+    );
+    let u = sweep_due(&conn, d, 10).unwrap();
     assert_eq!(u.len(), 1);
     assert_eq!(
         (u[0].id, u[0].dir.as_str(), u[0].branch.as_str(), u[0].own),
@@ -331,14 +370,14 @@ fn a_merge_no_panel_saw_ships_and_ticks_nothing() {
     assert!(!landed(&conn, d, t, "cb8d8a5", 6).unwrap(), "once");
     let t = get(&conn, d, t).unwrap().unwrap();
     assert_eq!(
-        (t.stage.as_str(), t.merged.as_str(), t.merged_at),
-        ("shipped", "cb8d8a5", 5)
+        (t.done, t.merged.as_str(), t.merged_at),
+        (true, "cb8d8a5", 5)
     );
     assert!(crate::desk::notes(&conn, d)
         .unwrap()
         .iter()
         .all(|x| !x.done));
-    let u = sweep_due(&conn, d).unwrap();
+    let u = sweep_due(&conn, d, 10).unwrap();
     assert_eq!(
         (u.len(), u[0].merged),
         (1, true),
@@ -346,7 +385,7 @@ fn a_merge_no_panel_saw_ships_and_ticks_nothing() {
     );
     assert!(no_pr(&conn, d, t.id).unwrap());
     assert!(
-        sweep_due(&conn, d).unwrap().is_empty(),
+        sweep_due(&conn, d, 10).unwrap().is_empty(),
         "and then not again"
     );
 }
@@ -437,10 +476,7 @@ fn only_the_readers_merge_ticks() {
     };
     let (t, changed) = seen(&mut conn, d, "p1", &m, 3).unwrap().unwrap();
     assert!(changed);
-    assert_eq!(
-        (t.stage.as_str(), t.pr_state.as_str()),
-        ("shipped", "merged")
-    );
+    assert_eq!((t.done, t.pr_state.as_str()), (true, "merged"));
     let notes = crate::desk::notes(&conn, d).unwrap();
     let mine: Vec<_> = notes.iter().filter(|x| n[..2].contains(&x.id)).collect();
     assert!(mine.iter().all(|x| !x.done && x.landed_commit == "b6e235b"));
@@ -522,11 +558,11 @@ fn the_prs_word_settles_its_own_card() {
     assert_eq!(
         (
             foot.merged.as_str(),
-            foot.stage.as_str(),
+            foot.done,
             foot.pr_state.as_str(),
             foot.ci.as_str()
         ),
-        ("", "review", "open", "9/13")
+        ("", false, "open", "9/13")
     );
     let merged = PrFacts {
         state: "merged".into(),
@@ -541,8 +577,8 @@ fn the_prs_word_settles_its_own_card() {
     assert!(pr_facts(&conn, &foot, &merged, true, "", 8).unwrap());
     let foot = get(&conn, d, foot.id).unwrap().unwrap();
     assert_eq!(
-        (foot.merged.as_str(), foot.merged_at, foot.stage.as_str()),
-        ("5294d9e", 7, "shipped")
+        (foot.merged.as_str(), foot.merged_at, foot.done),
+        ("5294d9e", 7, true)
     );
     assert!(crate::desk::notes(&conn, d)
         .unwrap()
@@ -973,15 +1009,8 @@ fn a_panel_holds_one_thread_and_the_rest_rest() {
     start_as(&mut conn, d, "B", "p1", &[]);
     start_as(&mut conn, d, "C", "gone", &[]);
     start_as(&mut conn, d, "D", "gone2", &[]);
-    let park = Move {
-        stage: "parked".into(),
-        next: "rebase first".into(),
-        pane: "gone".into(),
-        ..Move::default()
-    };
-    move_thread(&mut conn, d, None, &park, 10).unwrap();
     // Every thread, marked as the lists mark them, and what the lists keep.
-    let all = |conn: &Connection| -> Vec<(String, String, String)> {
+    let all = |conn: &Connection| -> Vec<(String, bool, String)> {
         let mut st = conn
             .prepare(&format!(
                 "SELECT {THREAD_COLS} FROM threads WHERE desk_id = ?1 AND removed_at = 0"
@@ -992,38 +1021,33 @@ fn a_panel_holds_one_thread_and_the_rest_rest() {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
-        mark_rest(conn, &mut v).unwrap();
-        let mut v: Vec<_> = v.into_iter().map(|t| (t.name, t.stage, t.rest)).collect();
+        mark_rest(conn, &mut v, 40).unwrap();
+        let mut v: Vec<_> = v.into_iter().map(|t| (t.name, t.done, t.rest)).collect();
         v.sort();
         v
     };
-    let rest = |conn: &Connection| -> Vec<(String, String, String)> {
-        let mut v: Vec<_> = for_desk(conn, d)
+    let rest = |conn: &Connection| -> Vec<(String, bool, String)> {
+        let mut v: Vec<_> = for_desk(conn, d, 40)
             .unwrap()
             .into_iter()
-            .map(|t| (t.name, t.stage, t.rest))
+            .map(|t| (t.name, t.done, t.rest))
             .collect();
         v.sort();
         v
     };
-    let row = |n: &str, s: &str, r: &str| (n.to_string(), s.to_string(), r.to_string());
+    let row = |n: &str, done: bool, r: &str| (n.to_string(), done, r.to_string());
     assert_eq!(
         all(&conn),
         [
-            row("A", "planned", "moved on"),
-            row("B", "planned", ""),
-            row("C", "parked", "parked"),
-            row("D", "planned", "panel closed"),
+            row("A", false, "moved on"),
+            row("B", false, ""),
+            row("C", false, "panel closed"),
+            row("D", false, "panel closed"),
         ]
     );
     // Only the one a panel holds is listed.
-    assert_eq!(rest(&conn), [row("B", "planned", "")]);
+    assert_eq!(rest(&conn), [row("B", false, "")]);
     // Done on the rail, for work that shipped somewhere the panel did not see.
-    let done = Move {
-        stage: "shipped".into(),
-        reader: true,
-        ..Move::default()
-    };
     let a = conn
         .query_row(
             "SELECT id FROM threads WHERE desk_id = ?1 AND name = 'A'",
@@ -1031,12 +1055,12 @@ fn a_panel_holds_one_thread_and_the_rest_rest() {
             |r| r.get::<_, i64>(0),
         )
         .unwrap();
-    move_thread(&mut conn, d, Some(a), &done, 30).unwrap();
+    assert!(finish(&conn, d, a, true, 30).unwrap());
     assert_eq!(of_pane(&conn, d, "p1").unwrap().unwrap().name, "B");
-    // Shipped, it is listed again, as shipped ones are.
+    // Done, it is listed again, as done ones are.
     assert_eq!(
         rest(&conn),
-        [row("A", "shipped", "moved on"), row("B", "planned", "")]
+        [row("A", true, "moved on"), row("B", false, "")]
     );
     // Kept off the lists: started again by its name, it is back.
     assert!(matches!(
@@ -1656,7 +1680,7 @@ fn a_panel_hears_its_own_open_hand_overs() {
     assert_eq!(got, ["phone", "deploy", "token"]);
     let lines = crate::brief::answer_lines(&open_chores(&conn, d, "p1").unwrap());
     assert_eq!(lines.len(), 1);
-    assert!(lines[0].starts_with("Your hand-overs still in On you's To do: #"));
+    assert!(lines[0].starts_with("Your hand-overs still on the user's Today: #"));
     assert!(lines[0].contains("settle it with ids and why"));
 }
 
@@ -1814,10 +1838,10 @@ fn an_answer_given_here_can_be_changed_until_it_is_told() {
     );
 }
 
-/// snyvi's own "Who should know?" card, on no panel, retires after a day
-/// rather than three (C8, U10).
+/// The "Who should know?" cards an older snyvi left open are put away, and
+/// nothing else is (2.6).
 #[test]
-fn a_tell_on_no_panel_retires_after_a_day() {
+fn a_tell_from_before_2_6_is_put_away() {
     let mut conn = db();
     let (d, _) = desk(&mut conn);
     conn.execute(
@@ -1825,8 +1849,8 @@ fn a_tell_on_no_panel_retires_after_a_day() {
         params![d],
     )
     .unwrap();
-    assert_eq!(retire(&conn, TELL_RETIRE_S - 1).unwrap(), 0);
-    assert_eq!(retire(&conn, TELL_RETIRE_S + 1).unwrap(), 1);
+    assert_eq!(retire(&conn, 1).unwrap(), 1);
+    assert_eq!(retire(&conn, 2).unwrap(), 0);
 }
 
 /// 1.67: a question does not age off On you; and what the reader said in
@@ -1938,46 +1962,4 @@ fn a_panels_stop_takes_its_own_answers_once() {
         "once"
     );
     assert_eq!(turn(&conn, d, theirs.id).unwrap().unwrap().told_at, 0);
-}
-
-#[test]
-fn a_first_commit_is_building_and_an_open_pr_is_review() {
-    let conn = db();
-    let d = crate::desk::create(&conn, "/p", Some("a"), 1).unwrap().id;
-    conn.execute(
-        "INSERT INTO threads (desk_id, name, stage, commits, created_at, moved_at) VALUES (?1, 't', 'idea', 2, 1, 1)",
-        params![d],
-    )
-    .unwrap();
-    let id = conn.last_insert_rowid();
-    let at = |c: &Connection| -> String {
-        c.query_row(
-            "SELECT stage FROM threads WHERE id = ?1",
-            params![id],
-            |r| r.get(0),
-        )
-        .unwrap()
-    };
-    assert!(facts::stage(&conn, d, id).unwrap());
-    assert_eq!(at(&conn), "building");
-    assert!(
-        !facts::stage(&conn, d, id).unwrap(),
-        "the same facts move nothing twice"
-    );
-    conn.execute(
-        "UPDATE threads SET pr = '12', pr_state = 'open' WHERE id = ?1",
-        params![id],
-    )
-    .unwrap();
-    assert!(facts::stage(&conn, d, id).unwrap());
-    assert_eq!(at(&conn), "review");
-    conn.execute(
-        "UPDATE threads SET stage = 'parked' WHERE id = ?1",
-        params![id],
-    )
-    .unwrap();
-    assert!(
-        !facts::stage(&conn, d, id).unwrap(),
-        "a parked thread stays parked"
-    );
 }

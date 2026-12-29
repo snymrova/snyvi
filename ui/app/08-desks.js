@@ -43,7 +43,6 @@
     api: (path, body, type) => deskApi(path, body, type),
     load: () => loadDesks(),
     show: (id, push, slot) => showDesk(id, push, slot),
-    welcomed: id => pages().then(m => m.welcomed(id), () => showDesk(id, true)),
     browse: (root, path, push) => showBrowse(root, path, push),
     drawTree: () => renderTree(),
     forget: id => { if (lastDesk === id) lastDesk = null; },
@@ -59,15 +58,15 @@
     // A row of the list on the Stage (ui/library.js) is a document the page
     // holds nowhere else: its menu reads it from the list.
     listDoc: id => libOn && state.view === libOn ? libMod.doc(id) : null,
-    // Projects hidden from the Inbox (04a-library.js), and the Library's own
+    // Projects hidden from Documents (04a-library.js), and the list's own
     // name field for its project's Rename.
     away, hideProject, renameInList: () => libOn && state.view === libOn && libMod.renaming(),
     applyRename: (what, id) => applyRename(what, id),
     places: () => deskPlaces(),
     // The desks moved in the reader's order (menu.js, `moveDesk`).
     drawDesks: () => renderDesks(),
-    // 1.77: the organization on screen, and the way into one's section.
-    orgNow: () => orgNow(), showOrg: (v, id) => showOrg(v, true, id),
+    // 1.77: the organization on the left side, and another in its place.
+    orgNow: () => orgNow(), pickOrg: id => pickOrg(id),
     focusDesk: id => deskNav.querySelector(`a[data-desk="${id}"]`)?.focus({ preventScroll: false }),
     deskSaid: (id, text, e) => { clearTimeout(deskSaid?.timer); deskSaid = { id, text, why: e ? sayErr(e).why : "", timer: setTimeout(() => { deskSaid = null; renderDesks(); }, 4000) }; renderDesks(); },
   };
@@ -135,16 +134,12 @@
     // A page's foot reads the same panels: a desk's change is its change too.
     turnLine();
     renderNav();
-    // The left side is one organization's (1.77, 11-orgs.js): its rows, then
-    // its desks. The rail's badge counts every desk's blocked panels still.
-    const all = state.desks ? state.desks.desks : [], org = orgNow(), [orgTop, orgFoot] = orgBlock(org);
+    // The left side is one organization's (1.77, 11-orgs.js): its desks. The rail's badge counts every desk's blocked panels still.
+    const all = state.desks ? state.desks.desks : [], org = orgNow();
     const list = org ? all.filter(d => org.desks.includes(d.id)) : all;
     let blocked = 0;
     for (const d of all) for (const p of d.panes) if (p.status && p.status.blocked) blocked++;
     const on = state.view === "desk" || state.deskBehind != null;   // a document read over a desk is still the desk
-    // The focus (`snyvi.focus`, Home's Focus): its desks, and the one on screen.
-    let fz = []; try { fz = (JSON.parse(localStorage.getItem("snyvi.focus")) || []).filter(id => list.some(d => d.id === id)); } catch {}
-    const shown = fz.length ? list.filter(d => fz.includes(d.id) || on && state.deskId === d.id) : list;
     badge('[data-pop="desks"]', blocked, " blk");
     if (blocked) snyviSays("blocked");
     // Blocked panes stay said on the head, so folding Desks cannot hide them.
@@ -157,14 +152,12 @@
         // The word, said while there is one desk to say it of. It stayed
         // over ten while a first-run card waited on Home, and read as
         // clutter at the top of the list.
-        : list.length === 1 ? `<li class="s-empty">A desk is one project: its folder, its agents, and what they write.</li>`
-        // The focus zone (#241, home.js): the list is the desks picked for today, and says so.
-        : fz.length ? `<li class="s-empty">Focus: ${shown.length} of ${list.length} · <a href="/" data-nav="home">change</a></li>` : "");
+        : list.length === 1 ? `<li class="s-empty">A desk is one project: its folder, its agents, and what they write.</li>` : "");
     // The head's + is the one way to a new desk from the list: a "+ New desk"
     // row under a lone desk came and went with the second, and moved the
     // sidebar as it did (audit 67d008cb6f). Welcome's Got another one? and
     // Welcome's Got another project? asks for one now (about.js).
-    const rows = shown.map(d => {
+    const rows = list.map(d => {
       const m = mark3(d.panes), n = d.panes.length, full = fullest(d);
       const say = m === "!" ? needYou(d.panes.filter(p => p.status && p.status.blocked).length) : m === "●" ? "An agent is working" : "Idle";
       // The row's end says only what is unusual: a panel that needs you, a
@@ -199,11 +192,10 @@
     // row and let go on the new one would not be a click. So what changed
     // is written, and only that -- the mark column, the head -- and the list
     // is drawn whole only when a row itself is different.
-    const lis = deskNav.querySelectorAll(".t-desk"), same = deskNav.$org === orgTop + orgFoot && deskNav.$top === top && lis.length === rows.length && rows.every((r, i) => lis[i].$r === r[0] + r[2]);
+    const lis = deskNav.querySelectorAll(".t-desk"), same = deskNav.$top === top && lis.length === rows.length && rows.every((r, i) => lis[i].$r === r[0] + r[2]);
     if (!same) {
-      deskNav.innerHTML = head + top + rows.map(r => r.join("")).join("") + `</ul>` + orgFoot;
-      deskNav.firstElementChild.insertAdjacentHTML("beforebegin", orgTop);
-      deskNav.$top = top; deskNav.$head = head; deskNav.$org = orgTop + orgFoot;
+      deskNav.innerHTML = head + top + rows.map(r => r.join("")).join("") + `</ul>`;
+      deskNav.$top = top; deskNav.$head = head;
       deskNav.querySelectorAll(".t-desk").forEach((li, i) => { li.$r = rows[i][0] + rows[i][2]; li.$e = rows[i][1]; });
       return;
     }
@@ -248,7 +240,7 @@
     catch (e) { deskLoading = null; toast("Could not open the desk", { sub: e }); return; }
     if (state.view !== "desk") return;
     if (!state.desks) await loadDesks();
-    desk.open({ id, slot, grp, push, was, icons: ICONS, who: whoIco, mascot: mascotHead, desks: state.desks, connect: connectClaude, api: deskApi, blob: deskBlob, socket: deskSocket, toast: toast4, sayErr, esc, secHead, secFolded, fold: toggleFold, gallery: openGallery, layout: () => layout, glyph, keyHint, plural, rel, relShort, fmt, read: id => showDoc(id, true, false, true), browse: (r, p, o) => showBrowse(r, p, true, false, o), reveal: openFolder, tilde, paths: pathsUse, sized: () => { paintControls(); toast("Text size", { sub: desk.textSize().name }); }, go: showDesk, home: () => showHome(true), swap: swapDesk, make: (el, byKey) => el ? askWhere(el, byKey) : act("make", null), refresh: loadDesks, menu: (el, x, y, byKey) => menuFor(el, x, y, byKey), nav: navStep, done: markDone, main, docEl, tocEl, metaEl, rail, root, corner: () => cornerMod, peer: peerCtx, vault: i => showOrg("keys", true, (state.desks.orgs || []).find(o => o.desks.includes(i))?.id) });
+    desk.open({ id, slot, grp, push, was, icons: ICONS, who: whoIco, mascot: mascotHead, desks: state.desks, connect: connectClaude, api: deskApi, blob: deskBlob, socket: deskSocket, toast: toast4, sayErr, esc, secHead, secFolded, fold: toggleFold, gallery: openGallery, layout: () => layout, glyph, keyHint, plural, rel, relShort, fmt, read: id => showDoc(id, true, false, true), browse: (r, p, o) => showBrowse(r, p, true, false, o), reveal: openFolder, tilde, paths: pathsUse, sized: () => { paintControls(); toast("Text size", { sub: desk.textSize().name }); }, go: showDesk, home: () => showHome(true), swap: swapDesk, make: (el, byKey) => el ? askWhere(el, byKey) : act("make", null), refresh: loadDesks, menu: (el, x, y, byKey) => menuFor(el, x, y, byKey), nav: navStep, done: markDone, main, docEl, tocEl, metaEl, rail, root, corner: () => cornerMod, peer: peerCtx, vault: () => act("orgOpen", "keys", orgNow()) });
     cornerMod?.draw();
   }
   /** Out of the desk view, to wherever the page is going next. */
@@ -274,19 +266,17 @@
     overBar();
   }
   /** The screen a document or a file was opened from, for its ✕ to go back
-   *  to: Home, the Inbox, a folder's contents, the agents page, a desk. Asked just
+   *  to: Today, Documents, a folder's contents, the agents page, a desk. Asked just
    *  before the page leaves it. Read on from one document to the next, with
    *  `j`, a link or the palette, and the reader is still on the same visit:
    *  the entry being left already knows where that visit began. */
   function cameFrom() {
     if (state.view === "doc" || (state.view === "browse" && state.browsePath)) return (history.state && history.state.back) || null;
     if (state.view === "home") return { home: true };
-    if (state.view === "org") return { org: state.org, v: state.orgView, k: state.orgAt || "" };
     if (state.view === "inbox") return { inbox: true };
     if (state.view === "browse" && state.browseRoot) return { browse: state.browseRoot.id, path: "" };
     if (state.view === "connect") return { connect: true };
-    if (state.view === "start") return { start: true };
-    if (state.view === "welcome") return { welcome: true };
+    if (state.view === "help") return { help: true };
     if (state.view === "desk") return { desk: state.deskId };
     return null;
   }
@@ -294,8 +284,8 @@
    *  back to the panel that sent it, which the desk names and opens on
    *  (desk.js `back`, `open`), or to the panels as they were left. Otherwise the screen it was opened from, past every document
    *  read in between -- a step to that screen, not a walk back through
-   *  history. With none, a file goes to its folder and anything else to the
-   *  Inbox: a deep link, a first load and a new window have no screen
+   *  history. With none, a file goes to its folder and anything else to
+   *  Documents: a deep link, a first load and a new window have no screen
    *  behind them. */
   function backTo() {
     let b = history.state && history.state.back;
@@ -308,15 +298,14 @@
       const r = state.browse.find(x => x.id === b.browse);
       return { name: r ? r.name : "the folder", go: () => showBrowse(b.browse, "", true) };
     }
-    if (b && b.home) return { name: "Home", go: () => showHome(true) };
+    if (b && b.home) return { name: "Today", go: () => showHome(true) };
     if (b && b.connect) return { name: "Agents", go: () => showConnect(true) };
-    if (b && b.start) return { name: "How snyvi works", go: () => showStart(true, "") };
-    if (b && b.welcome) return { name: "Welcome", go: () => showWelcome(true) };
+    if (b && b.help) return { name: "Help", go: () => showHelp(true, "") };
     if (b && "desk" in b) {
       const d = b.desk != null && state.desks && state.desks.desks.find(x => x.id === b.desk);
       return { name: d ? d.name : "Desks", go: () => showDesk(b.desk, true) };
     }
-    return { name: "Inbox", go: () => showInbox(true) };
+    return { name: "Documents", go: () => showInbox(true) };
   }
   /** Out of what is being read. A comparison is left first, as `c` does. */
   function goBack() {
@@ -325,7 +314,7 @@
   }
   /** The name of what is being read and a ✕ in the head (app.css, #chrome
    *  .over), on every document and every file -- the way back to where it
-   *  was opened from. Not on a list: the Inbox, a folder or a desk is where
+   *  was opened from. Not on a list: Documents, a folder or a desk is where
    *  the reader goes back to, not something to leave. */
   const overEl = $("#chrome .over"), overX = overEl.lastChild;
   function overBar() {
@@ -377,7 +366,7 @@
    * document, for its Copy. Anywhere else in the window, WebKit's Back,
    * Forward and Reload are not snyvi's, and do not show. */
   const MENU_AT = ".brand-mark, .b-dir > details > summary, a[data-browse], [data-only], a[data-id], .k-row[data-id], a[data-desk], " +
-    ".dk-pane, .pn-head, .pn-body, .dk-doc, .dk-list > .dk-note:not(.gone), .dk-pth, .nv-b, #side .sec-head, #rail .sec-head";
+    ".dk-pane, .pn-head, .pn-body, .dk-doc, .dk-list > .dk-note:not(.gone), .nv-b, #side .sec-head, #rail .sec-head";
   const menuFor = (el, x, y, byKey) => act("open", el, x, y, byKey);
   document.addEventListener("contextmenu", e => {
     if (e.target.closest("input, textarea, [contenteditable]")) return;
@@ -509,13 +498,14 @@
       deskDocs();
       return;
     }
-    // Something new in a project hidden from the Inbox brings it back.
+    // Something new in a project hidden from Documents brings it back.
     if (d.project_id != null) hideProject(d.project_id, false);
     // An arrival joins the queue and the page stays where it is. The one
-    // place it opens by itself is the inbox with nothing waiting: the empty
+    // place it opens by itself is Documents with no row on it: the empty
     // state exists to be filled, and a reader there has nothing to lose.
-    // An inbox with a queue on it is the queue, and the arrival is a row.
-    const opens = state.view === "inbox" && !state.waiting;
+    // Over a list, which since 2.6 is where a reader with nothing waiting
+    // browses all of them, the arrival is a row.
+    const opens = state.view === "inbox" && !state.waiting && !docEl.querySelector(".k-row");
     // The document on screen has just been sent again. The page stays where
     // it is -- a reader mid-paragraph did not ask to be moved -- and the
     // arrival is offered instead of taken.
@@ -567,10 +557,6 @@
     else listAgain();
   
   }
-
-  /* 1.72: an organization's records moved. Its screens are a chunk of their
-   * own (org.js) and hear it from the window, when they are open. */
-  const orgMoved = ev => window.dispatchEvent(new CustomEvent("snyvi-org", { detail: parse(ev) }));
 
   function connect() {
     // The page's own name rides the stream (05-notes.js `pageMark`): when
@@ -657,7 +643,7 @@
     es.addEventListener("deskdocs", deskDocs);
     // A desk was made, renamed, closed, or a pane opened or closed. The event
     // is empty on purpose -- it reaches tabs too -- so a window asks again.
-    es.addEventListener("desks", () => loadDesks()); es.addEventListener("org", orgMoved); es.addEventListener("orgs", () => loadDesks());
+    es.addEventListener("desks", () => loadDesks()); es.addEventListener("orgs", () => loadDesks());
     // An output landed in a desk's gallery: its rail's Gallery, if shown.
     es.addEventListener("gallery", ev => { const j = parse(ev); if (j) desk?.gallerySaid?.(j); });
     // The reader arranged the sidebars, here or in another window.

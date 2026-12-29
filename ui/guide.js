@@ -1,10 +1,8 @@
-/* What's new and the first three steps (#191): one chunk for the three ways
- * snyvi points at its own controls.
+/* Show me and the first three steps (#191): one chunk for the two ways snyvi
+ * points at its own controls.
  *
  *   Show me →   a link on the What's new page (`/show?f=<id>`): the view the
  *               feature lives in, then a ring round it for a moment.
- *   The dots    for two weeks after an update, a small accent dot on each
- *               control that page told of, until the reader first presses it.
  *   The steps   a first desk's three moments -- Connect, Ask Claude, read
  *               Claude's page and answer -- each ringed in turn, with a card
  *               that says which of three it is and a way to skip them.
@@ -15,7 +13,7 @@
  * cannot make Show me ring anything snyvi did not name itself.
  *
  * Everything drawn here is an overlay: the ring and the card are fixed
- * layers over the page, and a dot is a background on the control, so
+ * layers over the page, so
  * nothing that comes and goes moves the page (no layout shift). The steps
  * watch the page on a slow clock rather than hooking into the desk's code:
  * a panel's strip, its state and the rail's rows are what they read, which
@@ -39,7 +37,6 @@ const CSS = `
 .gd-card p { margin: 0; color: var(--fg-2); }
 .gd-skip { margin-top: 6px; padding: 0; font: inherit; font-size: var(--fs-micro); color: var(--fg-3); background: none; border: 0; cursor: pointer; }
 .gd-skip:hover { color: var(--fg); text-decoration: underline; }
-[data-gd-new] { background-image: radial-gradient(circle at calc(100% - 4px) 4px, var(--accent) 3px, transparent 3.5px); }
 @media (prefers-reduced-motion: reduce) { .gd-ring.on { animation: none; } }
 `;
 
@@ -94,7 +91,6 @@ export async function show(u, swap, toast) {
     const el = first(f.sel);
     if (el) {
       el.scrollIntoView({ block: "nearest" });
-      used([f.id]);
       // Found again on every beat: a view that has just opened draws its
       // parts more than once, and the element found first may be gone.
       const until = Date.now() + 2600;
@@ -105,67 +101,6 @@ export async function show(u, swap, toast) {
     await sleep(100);
   }
   toast(`${f.title} isn't on this page`, { sub: f.view === "desk" ? "it's on a desk: open one, then press Show me again" : "" });
-}
-
-// ---------- the dots ----------
-const USED = "snyvi.guide.used";
-const usedSet = (() => { try { return new Set(JSON.parse(localStorage.getItem(USED) || "[]")); } catch { return new Set(); } })();
-/** A control pressed once is known: its dot goes, in this browser. Kept per
- *  viewer, a convenience -- lost, a dot shows again, and that is all. */
-function used(ids) {
-  let more = false;
-  for (const id of ids) if (!usedSet.has(id)) { usedSet.add(id); more = true; }
-  if (!more) return;
-  try { localStorage.setItem(USED, JSON.stringify([...usedSet].slice(-200))); } catch { /* this window only */ }
-  for (const el of document.querySelectorAll("[data-gd-new]")) {
-    const left = el.dataset.gdNew.split(" ").filter(id => !usedSet.has(id));
-    if (left.length) el.dataset.gdNew = left.join(" "); else undot(el);
-  }
-}
-function undot(el) {
-  delete el.dataset.gdNew;
-  if (el.dataset.gdTip === "") delete el.dataset.tip; else if (el.dataset.gdTip != null) el.dataset.tipSub = el.dataset.gdTip;
-  if (el.dataset.gdTip === "") delete el.dataset.tipSub;
-  delete el.dataset.gdTip;
-}
-
-let dotting = false, dotClock = 0;
-/** The dots, for the controls the last What's new page told of -- started
- *  by a desk's opening (ui/desk/20-first.js), first paint carrying none of
- *  it; a dot on a page's head shows from then on too. At most
- *  three, newest first, each until its first press or until the page is two
- *  weeks old (the daemon stops naming the page then). The page redraws its
- *  parts often, so a slow clock puts a dot back on a control drawn again. */
-export async function dots() {
-  if (dotting) return;
-  dotting = true;
-  const t = await table(), page = t && t.whats_new;
-  if (!page) return;
-  const on = t.features.filter(f => (page.ids || []).includes(f.id) && !usedSet.has(f.id)).slice(0, 3);
-  if (!on.length) return;
-  style();
-  document.addEventListener("pointerdown", e => {
-    const el = e.target.closest && e.target.closest("[data-gd-new]");
-    if (el) used(el.dataset.gdNew.split(" "));
-  }, true);
-  const mark = () => {
-    if (document.hidden) return;
-    const live = on.filter(f => !usedSet.has(f.id));
-    if (!live.length) { clearInterval(dotClock); return; }
-    const by = new Map();
-    for (const f of live) { const el = first(f.sel); if (el) by.set(el, [...(by.get(el) || []), f]); }
-    for (const [el, fs] of by) {
-      const ids = fs.map(f => f.id).join(" ");
-      if (el.dataset.gdNew === ids) continue;
-      const sub = fs.map(f => `New in ${f.since.replace(/\.0$/, "")} · ${f.title}`).join(" · ");
-      if (el.dataset.gdNew == null) el.dataset.gdTip = el.dataset.tip ? el.dataset.tipSub || "" : "";
-      el.dataset.gdNew = ids;
-      if (el.dataset.tip) el.dataset.tipSub = sub;
-      else { el.dataset.tip = fs[0].title; el.dataset.tipSub = sub; }
-    }
-  };
-  mark();
-  dotClock = setInterval(mark, 1200);
 }
 
 // ---------- the first three steps ----------

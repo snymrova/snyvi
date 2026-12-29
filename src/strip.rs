@@ -437,7 +437,6 @@ mod tests {
             "mmd.js",
             "desk.js",
             "board.js",
-            "game.js",
             "about.js",
             "find.js",
             "keys.js",

@@ -146,7 +146,7 @@ export const KEYMAP = [
     "]": c => { const [sib, si] = sibs(c); if (si > 0) go(c, sib[si - 1]); } }],
   ["Move", ["n"], "The next document waiting", "", { n: c => { c.openNext(); } }],
   ["Move", ["h"], "Today", "", { h: c => { c.showHome(true); } }],
-  ["Move", ["i"], "Inbox", "", { i: c => { c.showInbox(true); } }],
+  ["Move", ["i"], "Documents", "", { i: c => { c.showInbox(true); } }],
   // A note, from Today's bar; anywhere else the key is not one of these.
   ["Move", ["a"], "A note, on Today", "", { a: c => c.noteBar() }],
   // 2.1: Needs you a row at a time (ui/peep.js); on Today only.

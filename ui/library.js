@@ -1,13 +1,12 @@
-/* ui/library.js: the list of documents (plan bc3cece875, wireframe
- * wf-inbox). The first screen on the kit (ui/kit.js). The Inbox and the
- * Library are this one screen: the Inbox opens it on what waits, the Library
- * on everything, and the tabs go between the two.
+/* ui/library.js: Documents (plan bc3cece875, wireframe wf-inbox). The first
+ * screen on the kit (ui/kit.js), and the one place every document is. Until
+ * 2.6 the Inbox and the Library were two rows of the Nav onto it: it opens
+ * on what waits when something does, on everything when nothing does, and
+ * the tabs go between the two.
  *
- * The Nav used to carry a list of documents and the Inbox page another; the
- * Library is the one place the whole of them is, newest first. A row in it
- * is looked at before it is opened: the arrows (or j and k) move down the
- * list and the Side shows the document under them, so finding one is a
- * matter of moving, not of opening and going back. Enter opens it.
+ * A row in it is looked at before it is opened: the arrows (or j and k) move
+ * down the list and the Side shows the document under them, so finding one is
+ * a matter of moving, not of opening and going back. Enter opens it.
  *
  * It holds what it shows in one store and draws from that: the filter, the
  * tab and the row under the keys are three keys of it, and a change to one
@@ -63,7 +62,7 @@ function head(s, rows) {
   const desk = s.desk && (s.items.find(d => d.desk?.id === s.desk)?.desk.name || "this desk");
   const total = docs ? s.items.length : s.gone.length;
   const live = rows.filter(d => !d.ghost).length;
-  // Hidden from the Inbox (04a-library.js `away`): said once in the bar, and
+  // Hidden from Documents (04a-library.js `away`): said once in the bar, and
   // the way back is there, whichever tab is up.
   const hid = docs && !s.project ? projects.filter(([id]) => cx.away().has(String(id))) : [];
   return html`<div class="lb-bar">
@@ -73,9 +72,9 @@ function head(s, rows) {
         : html`<select class="lb-sel" aria-label="Project" @change=${e => st.set({ project: +e.target.value || 0, at: 0 })}>
         <option value="0" ?selected=${!s.project}>Every project</option>
         ${projects.map(([id, name]) => html`<option value=${id} ?selected=${s.project === id}>${name}${cx.away().has(String(id)) ? " · hidden" : ""}</option>`)}
-      </select>${s.project ? html`<button type="button" class="k-btn quiet lb-more" data-only=${s.project} aria-label="This project" aria-haspopup="menu" data-tip="This project" data-tip-sub="Rename, hide from the Inbox, a desk on it"
+      </select>${s.project ? html`<button type="button" class="k-btn quiet lb-more" data-only=${s.project} aria-label="This project" aria-haspopup="menu" data-tip="This project" data-tip-sub="Rename, hide from Documents, a desk on it"
         @click=${e => cx.menu(e.currentTarget, e.detail === 0)}>${K.icon("more", 14)}</button>` : nothing}`}
-      ${hid.length ? html`<button type="button" class="lb-chip quiet${s.hidNew ? " lb-new" : ""}" data-away aria-haspopup="menu" data-tip="Hidden from the Inbox" data-tip-sub=${hid.map(p => p[1]).join(", ")}
+      ${hid.length ? html`<button type="button" class="lb-chip quiet${s.hidNew ? " lb-new" : ""}" data-away aria-haspopup="menu" data-tip="Hidden from Documents" data-tip-sub=${hid.map(p => p[1]).join(", ")}
         @click=${e => cx.menu(e.currentTarget, e.detail === 0)}>${K.icon("eye-off", 12)}${hid.length} hidden</button>` : nothing}
       ${docs && desk ? html`<button type="button" class="lb-chip" aria-label="Show every desk's" @click=${() => st.set({ desk: 0, at: 0 })}>From ${desk}${K.icon("x", 12)}</button>` : nothing}
       <span class="lb-n" role="status">${live !== total ? `${live} of ${total}` : docs ? cx.plural(total, "document") : `${total} removed`}${docs && total >= MAX ? ", the newest" : ""}</span>
@@ -245,15 +244,15 @@ async function load() {
   if (!st) return;
   if (!items) return st.set({ off: true, loaded: true });
   const s = st.state, keep = s.tab === "removed" ? null : shown(s)[s.at]?.id;
-  // Opened as the Inbox, it starts on what waits when something does.
-  const first = !s.loaded && cx.mode === "inbox" && !cx.recent && items.some(cx.waiting);
+  // It starts on what waits when something does; one desk's, on all of them.
+  const first = !s.loaded && !cx.recent && !s.desk && items.some(cx.waiting);
   if (s.loaded) landing(items, s.items);
   st.set({ items, gone: gone || s.gone, loaded: true, ...(first ? { tab: "waiting" } : {}) });
   if (keep) { const i = shown(s).findIndex(d => d.id === keep); if (i >= 0) st.set({ at: i }); }
 }
 
 /** Open it in `c.host`. `c.side` is the Side's list, where the preview goes;
- *  `c.mode` is "inbox" or "library", `c.desk` one desk's documents only. */
+ *  `c.recent` opens it on All, `c.desk` is one desk's documents only. */
 export async function show(c) {
   hide();
   leaving = false;
@@ -289,10 +288,10 @@ export function hide() {
 }
 
 const CSS = `
-.lb { box-sizing: border-box; max-width: 880px; margin: 0 auto; padding: 0 var(--sp-9); }
+.lb { box-sizing: border-box; container-type: inline-size; max-width: 880px; margin: 0 auto; padding: 0 var(--sp-9); }
 .lb-bar { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-6) 0 var(--sp-4); }
-.lb-bar > .k-field { flex: 0 1 320px; }
-.lb-sel { height: 28px; max-width: 200px; padding: 0 var(--sp-4); border: 1px solid var(--rule-2); border-radius: var(--r-1); background: var(--bg-raise); color: var(--fg); font: inherit; font-size: var(--fs-3); }
+.lb-bar > .k-field { flex: 0 1 320px; min-width: 96px; }
+.lb-sel { height: 28px; min-width: 72px; max-width: 200px; padding: 0 var(--sp-4); border: 1px solid var(--rule-2); border-radius: var(--r-1); background: var(--bg-raise); color: var(--fg); font: inherit; font-size: var(--fs-3); }
 .lb-chip { display: inline-flex; align-items: center; gap: var(--sp-3); height: 28px; padding: 0 var(--sp-4); border: 1px solid var(--accent); border-radius: var(--r-pill); background: var(--accent-bg); color: var(--accent); font: inherit; font-size: var(--fs-2); cursor: pointer; }
 .lb-ren { width: 200px; }
 .lb-more { width: 28px; height: 28px; padding: 0; justify-content: center; }
@@ -304,6 +303,14 @@ const CSS = `
 @keyframes lb-wash { from { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); } }
 @media (prefers-reduced-motion: reduce) { .lb-chip.lb-new { animation: none; } }
 .lb-n { margin-left: auto; font-size: var(--fs-2); color: var(--fg-3); white-space: nowrap; }
+/* Beside an open Side the bar has no room for the count, which the tabs say
+   too: read out, not drawn, and the find box takes what it had. */
+@container (max-width: 700px) {
+  .lb-n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lb-bar > .k-field { flex: 1 1 96px; }
+  .lb-sel { flex: 0 1 116px; }
+  .lb-bar > .k-btn { flex: none; }
+}
 .lb-list { margin: var(--sp-2) calc(var(--sp-4) * -1) var(--sp-9); }
 /* The ghost of a row just removed: the row's height, its Undo, and the time left under it. */
 .lb-ghost { position: relative; color: var(--fg-3); cursor: default; }

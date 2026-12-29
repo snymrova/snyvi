@@ -52,8 +52,8 @@ CREATE TABLE IF NOT EXISTS lately_seen (
 pub const NEWS_DAYS: i64 = 14;
 /// Rows to a page of the tray; older ones come with `before`.
 pub const PAGE: usize = 50;
-pub const KINDS: [&str; 9] = [
-    "doc", "version", "aside", "line", "reply", "tick", "answered", "offered", "told",
+pub const KINDS: [&str; 8] = [
+    "doc", "version", "aside", "line", "reply", "tick", "answered", "offered",
 ];
 
 /// A row as the page reads it.

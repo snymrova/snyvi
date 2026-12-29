@@ -943,38 +943,6 @@ pub fn pane_desk(paths: &Paths, pane: &str, sections: &str, query: &str) -> Resu
     )
 }
 
-/// A read of the records of the desk `pane` is on (`api_org_agent`):
-/// `brief`, `find?q=`, `read?key=`, `changed?since=`. A refusal comes back
-/// in its own words, which say what the access table allows.
-pub fn pane_org(paths: &Paths, pane: &str, what: &str) -> Result<Value> {
-    let token = config::read_token(paths).ok_or_else(|| {
-        anyhow!(
-            "no token at {}; is the daemon running as this user?",
-            paths.token_path.display()
-        )
-    })?;
-    let mut resp = agent()
-        .get(&format!(
-            "{}/api/panes/{pane}/org/{what}",
-            config::base_url()
-        ))
-        .header("Authorization", &format!("Bearer {token}"))
-        .config()
-        .timeout_global(Some(Duration::from_secs(5)))
-        .http_status_as_error(false)
-        .build()
-        .call()
-        .context("asking snyvi")?;
-    match resp.status().as_u16() {
-        200 => Ok(resp.body_mut().read_json()?),
-        400 | 409 => bail!("{}", said(&mut resp)),
-        404 => {
-            bail!("snyvi has no running pane by this id (or the daemon is older than this tool)")
-        }
-        s => bail!("snyvi answered {s}"),
-    }
-}
-
 /// A board route of the desk `pane` is on (docs/BOARD.md): `GET` when
 /// `body` is `None`, else `POST`. The status and the JSON, whatever the
 /// status: a board says "no such board" (404) and "not yet" (501) in words
@@ -1232,61 +1200,6 @@ pub fn leave_off(
     }
 }
 
-/// `snyvi measure` (1.78): values for a figure of a named organization.
-/// What was added, in a line.
-pub fn measure(
-    paths: &Paths,
-    org: &str,
-    cwd: &str,
-    name: &str,
-    values: &[(String, f64)],
-    source: &str,
-    by: &str,
-) -> Result<String> {
-    ensure_daemon()?;
-    let (status, j) = post(
-        paths,
-        "/api/org/measure",
-        serde_json::json!({ "org": org, "cwd": cwd, "key": name, "values": values, "source": source, "by": by }),
-        Duration::from_secs(30),
-    )?;
-    match status {
-        200 => {
-            let m = &j["measured"];
-            let at = j["org"].as_str().unwrap_or("the organization");
-            let latest = m["latest"]["value"]
-                .as_f64()
-                .map(|v| {
-                    format!(
-                        ", newest {} on {}",
-                        crate::record::number::fmt(v),
-                        m["latest"]["date"].as_str().unwrap_or("")
-                    )
-                })
-                .unwrap_or_default();
-            let made = if m["made"].as_bool() == Some(true) {
-                " (made)"
-            } else {
-                ""
-            };
-            let mut line = format!(
-                "{} in {at}{made}: {} added{latest}",
-                m["key"].as_str().unwrap_or(name),
-                m["n"].as_u64().unwrap_or(0)
-            );
-            for c in m["crossed"].as_array().into_iter().flatten() {
-                line.push_str(&format!("\ncrossed: {}", c.as_str().unwrap_or("")));
-            }
-            Ok(line)
-        }
-        401 => bail!("the daemon refused the token; is this the same user it runs as?"),
-        404 if j["error"].is_null() => {
-            bail!("this daemon is older than `snyvi measure`; run `snyvi restart`")
-        }
-        _ => bail!("{}", j["error"].as_str().unwrap_or("the daemon said no")),
-    }
-}
-
 /// An agent's routine, made or updated in one call: `offer_routine` (1.66).
 pub fn offer_routine(paths: &Paths, pane: &str, body: Value) -> Result<(u16, Value)> {
     let mut resp = pane_post(paths, &format!("{pane}/routine"), body)?;
@@ -1331,14 +1244,13 @@ pub fn suggest_desk_note(
     pane: &str,
     text: &str,
     due: &str,
-    lines: &Value,
     routine: &Value,
     by: &str,
 ) -> Result<Value> {
     let mut resp = pane_post(
         paths,
         &format!("{pane}/suggest"),
-        serde_json::json!({ "text": text, "due": due, "lines": lines, "by": by,
+        serde_json::json!({ "text": text, "due": due, "by": by,
             "every": routine.get("every").unwrap_or(&Value::Null), "waits": routine.get("waits").unwrap_or(&Value::Null),
             "times": routine.get("times").unwrap_or(&Value::Null), "gate": routine.get("gate").unwrap_or(&Value::Null),
             "model": routine.get("model").unwrap_or(&Value::Null), "effort": routine.get("effort").unwrap_or(&Value::Null),

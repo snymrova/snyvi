@@ -1,5 +1,4 @@
 use super::*;
-use time::{Date, Month};
 
 fn db() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
@@ -49,91 +48,6 @@ fn db() -> Connection {
         .unwrap();
     crate::desk::groups::for_tests(&conn);
     conn
-}
-
-fn ist() -> UtcOffset {
-    UtcOffset::from_hms(5, 30, 0).unwrap()
-}
-
-/// A wall-clock time in IST in October 2026.
-fn at(d: u8, h: u8, m: u8) -> i64 {
-    PrimitiveDateTime::new(
-        Date::from_calendar_date(2026, Month::October, d).unwrap(),
-        Time::from_hms(h, m, 0).unwrap(),
-    )
-    .assume_offset(ist())
-    .unix_timestamp()
-}
-
-/// 25 October 2026 is a Sunday.
-#[test]
-fn the_week_is_sunday_at_eight() {
-    assert_eq!(sunday_at(at(25, 20, 0), ist()), at(25, 20, 0));
-    assert_eq!(sunday_at(at(25, 19, 59), ist()), at(18, 20, 0));
-    assert_eq!(sunday_at(at(27, 5, 0), ist()), at(25, 20, 0));
-    assert_eq!(sunday_at(at(31, 23, 0), ist()), at(25, 20, 0));
-}
-
-#[test]
-fn the_box_is_up_from_sunday_eight_to_tuesday_six_and_files_lines() {
-    let conn = db();
-    let d = crate::desk::create(&conn, "/w", None, 0).unwrap().id;
-    let s = sunday(1_800_000_000);
-    assert!(week(&conn, s - 1).unwrap().is_none_or(|w| w.at < s));
-    let w = week(&conn, s + 60).unwrap().expect("up on Sunday evening");
-    assert_eq!(w.at, s);
-    assert!(
-        week(&conn, s + SHOWN_S).unwrap().is_none(),
-        "gone on Tuesday 06:00"
-    );
-
-    let ship = Field {
-        text: "the PDF button".into(),
-        desk: d,
-        thread: 0,
-    };
-    let ids = file(&conn, Some(&ship), None, s + 120).unwrap();
-    assert_eq!(ids.len(), 1);
-    assert!(
-        week(&conn, s + 180).unwrap().is_none(),
-        "filed: put away for this Sunday"
-    );
-    let (text, due) = ship_line(&conn, d, s + 200).unwrap().unwrap();
-    assert_eq!(text, "the PDF button");
-    assert!(due > s, "due on Friday");
-    assert!(ship_line(&conn, d + 1, s + 200).unwrap().is_none());
-    assert!(
-        week(&conn, s + 7 * 86_400 + 60).unwrap().is_some(),
-        "next Sunday again"
-    );
-
-    set_off(&conn, true).unwrap();
-    assert!(
-        week(&conn, s + 7 * 86_400 + 60).unwrap().is_none(),
-        "hidden for good"
-    );
-}
-
-#[test]
-fn the_numbers_come_from_the_rows() {
-    let mut conn = db();
-    let d = crate::desk::create(&conn, "/w", None, 0).unwrap().id;
-    for (i, t) in ["a", "b", "c"].iter().enumerate() {
-        let n = crate::desk::add_note(&mut conn, d, t, 100)
-            .unwrap()
-            .unwrap();
-        conn.execute(
-            "UPDATE desk_notes SET done_at = ?2, done_by = ?3 WHERE id = ?1",
-            params![
-                n.id,
-                100 + 3600 * (i as i64 + 1),
-                if i == 0 { "" } else { "Claude" }
-            ],
-        )
-        .unwrap();
-    }
-    let n = numbers(&conn, 0, 20_000).unwrap();
-    assert_eq!((n.ticked, n.without_you, n.median_s), (3, 2, 7200));
 }
 
 #[test]

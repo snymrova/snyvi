@@ -144,7 +144,7 @@ export async function leaveAndReturn() {
   const url = location.pathname;
   if (!await until(() => document.querySelector('.mmd[data-state="queued"]')))
     return { ok: false, why: "no diagram was ever queued, so nothing was interrupted" };
-  document.querySelector("#side [data-nav=library]").click();
+  document.querySelector("#side [data-nav=inbox]").click();
   await new Promise(r => setTimeout(r, 200));
   const leftBehind = document.querySelectorAll(".mmd").length;
   const link = document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
@@ -214,7 +214,7 @@ export async function revisitUsesCache() {
     return real.call(this, id, src, ...rest);
   };
   try {
-    document.querySelector("#side [data-nav=library]").click();
+    document.querySelector("#side [data-nav=inbox]").click();
     await new Promise(r => setTimeout(r, 200));
     const link = document.querySelector(`#doc .k-row[data-id="${url.split("/").pop()}"]`);
     if (!link) return { ok: false, why: "no link back to the document" };

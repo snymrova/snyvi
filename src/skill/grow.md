@@ -2,7 +2,7 @@
 
 # After it ships: telling people, by channel
 
-Read `SKILL.md` and [launch.md](launch.md) first. Use this when the user
+Read `SKILL.md` first. Use this when the user
 wants to launch, post, announce, get users or grow what they built, and
 before you draft any post: Show HN, Reddit, X or Bluesky, a blog post, a
 release note, a listing.
@@ -38,6 +38,9 @@ Pick the two or three that fit the project; never all of them at once.
 | The blog | within a week | The story: what was hard, what you learned, the numbers. It is what the other posts link to. |
 | Listings | any week | Alternatives and "best X" lists, awesome-lists, directories for the ecosystem. A comparison page ("<name> vs <what people use instead>") is what search engines and LLMs cite most. |
 
+A post with a day of its own is a line for the user's notes, `suggest` note
+with `due` (`tue 15:00`), one a post and a handful at most.
+
 ## Each draft: check before you send it
 
 Say which of these you checked, in the draft's foot:
@@ -51,11 +54,9 @@ Say which of these you checked, in the draft's foot:
 
 ## After the post
 
-- The user posts, and the post's line is theirs to tick. When they say
-  where it went, `move_thread` with `told` and that `url` marks the thread
-  told.
-- The numbers a week on (stars, downloads, replies) go on the T+7 line's
-  tick as its `say`, with where they came from as its `evidence`.
+- The user posts, and the post's line is theirs to tick.
+- A week on, when they ask what came of it: the numbers (stars, downloads,
+  replies) and where each came from, as a document.
 - Watching whether the project is named by ChatGPT, Claude or Perplexity is
   a routine (`offer` routine, with the asking put in `waits`), never a thing
   you check on your own.

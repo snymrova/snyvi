@@ -263,34 +263,6 @@
     landLine: n => { history.replaceState(history.state, "", `${location.pathname}#L${n}`); jumpToHash(); } }), e => { pathsLoading = null; throw e; }));
   addEventListener("keydown", e => { if (e.key === "Control" && capability && !pathsLoading) pathsUse().catch(() => {}); });
 
-  /** The Inbox: the list of documents (04a-library.js), opened on what
-   *  waits. As Recent (`/inbox?recent`) it opens on everything. Asked for
-   *  again in place, the list on screen reads its rows again. */
-  async function showInbox(push = true, recent = push ? false : !!state.recent) {
-    if (!push && libOn === "inbox" && state.view === "inbox") return libMod.refresh();
-    if (push) leave();
-    offDesk();
-    state.recent = recent;
-    state.view = "inbox"; state.doc = null; state.previous = null; state.browseRoot = null;
-    const items = boot.inbox;
-    boot.inbox = null; boot.agents = null;
-    document.title = "snyvi";
-    if (push) history.pushState({ inbox: true }, "", recent ? "/inbox?recent" : "/inbox");
-    // Nothing to read, and no desk yet: the page at `/` is Welcome -- which
-    // project first. The Inbox asked for by name -- a click, or `/inbox`
-    // drawn again by a refresh -- is the list's own empty state, as is a
-    // window that has desks and no documents yet.
-    if (items && !items.length && !push && location.pathname === "/") {
-      if (capability && !state.desks) await loadDesks();
-      if (!capability || !(state.desks && state.desks.desks.length)) {
-        const w = await welcomePage();
-        if (state.view !== "inbox") return;
-        if (w) { docEl.innerHTML = w; afterRender(); return; }
-      }
-    }
-    await listOn("inbox", push);
-  }
-
   /** A friend's snyvi (docs/PEER.md): pairing, Send to…, a line, an agent's
    *  offer. All of it is peer.js, fetched on the first of those and never on
    *  a read; first paint has no room to spare, so only the wiring is here.
@@ -303,28 +275,18 @@
     showDoc: id => showDoc(id, true), rise: card => corner(m => m.rise(card)), openDesk: id => id && showDesk(id, true), friend: id => showFriend(id, true) };
 
   // ---------- connect an agent ----------
-  /* The page the empty library is, and the page `?` reaches once it is not:
-   * one row per agent, saying what its own config file has of snyvi, what
-   * fixes it, the line for its instructions file, and when it last sent
-   * something. It is not a tour: it appears to exactly the person who
-   * needs it, and the first document to arrive replaces it. The page, the
-   * first ten minutes and Welcome are drawn by ui/about.js, and since 1.25
-   * their wiring lives there too (`pages`): what a reader with documents to
-   * read never opens, first paint never carries. Each of the three names
-   * below is what it was, returning once the chunk has done it. */
+  /* The Agents page: one row per agent, saying what its own config file has
+   * of snyvi, what fixes it, the line for its instructions file, and when it
+   * last sent something. It and Help are drawn, routed and wired by
+   * ui/about.js (`pages`): what a reader with documents to read never opens,
+   * first paint never carries. */
   let panelLoading = null, pagesMod = null;
   const panelMod = () => (panelLoading ||= chunk("about"));
   const pagesCtx = () => ({ state, docEl, main, boot, capability, esc, rel, toast, sayErr, leave, offDesk, swapIn, afterRender, loadDesks, deskApi, mascotHead,
-    places: () => (capability ? deskPlaces() : []), tilde,
-    // Welcome's ways to a desk (about.js): one made goes to Got another
-    // project? unless `welcome` is false (Start something new), and its Open
-    // goes to the desk.
-    make: (f, welcome = true) => act("make", f, welcome), go: id => showDesk(id, true) });
+    tilde });
   const pages = () => pagesMod ? Promise.resolve(pagesMod) : panelMod().then(m => (pagesMod ||= m.pages(pagesCtx())), e => { panelLoading = null; toast("Could not open that page", { sub: e }); throw e; });
   const showConnect = (push = true) => pages().then(m => m.showConnect(push), () => {});
-  const showStart = (push = true, at = location.hash) => pages().then(m => m.showStart(push, at), () => {});
-  const showWelcome = (push = true) => pages().then(m => m.showWelcome(push), () => {});
-  const welcomePage = () => pages().then(m => m.welcomePage(), () => "");
+  const showHelp = (push = true, at = location.hash) => pages().then(m => m.showHelp(push, at), () => {});
   const connectClaude = (b, done) => pages().then(m => m.connectClaude(b, done), () => {});
   const refreshAgents = () => pagesMod?.refreshAgents();
   /** /sidebars: the two sidebars arranged (ui/sidebars.js, a chunk:
@@ -367,15 +329,13 @@
   /** Something Home shows moved: read it again, soon. */
   const homeTick = e => { if (/^peer|^pairing/.test(e.type)) frMod?.refresh(); if (tdOn) tdMod.soon(); else if (state.view === "friend") friendMod?.refresh(); };
 
-  // Welcome's question, and Connect wherever it is offered.
+  // Today's question, and Connect wherever it is offered.
   docEl.addEventListener("click", async e => {
     const b = e.target.closest("[data-w]");
     if (!b || !docEl.contains(b)) return;
     const w = b.dataset.w;
-    // Home's Another project? is the sheet (menu.js `anotherSheet`), over Home.
-    if (w === "pick") b.dataset.another ? act("anotherSheet") : act("pick", b.closest(".welcome") ? "welcome" : true);
-    else if (w === "place") { const f = pagesMod && pagesMod.place(+b.dataset.i); if (f) act("make", f, true); }
-    else if (w.startsWith("w-")) pages().then(m => m.welcomeAct(b), () => {});
+    // Today with no desk asks for one: the sheet (menu.js `anotherSheet`).
+    if (w === "pick") act("anotherSheet");
     else if (w === "connect") connectClaude(b);
     // A friend's buttons in a document's head: Send to…, Keep on a desk…, Save.
     else if (w === "send") peerUse().then(m => m.head(peerCtx, b), () => toast("Could not open that"));

@@ -295,13 +295,15 @@ function loosen() {
 
 /** Back to the list of every document, so the next open is an open and not
  *  a no-op. 2.0: the rows are the list's on the Stage, so each open leaves
- *  them; All documents rather than the Inbox, which lets go of what was read. */
+ *  them; its All tab, since Documents opens on Waiting while anything waits,
+ *  and Waiting lets go of what was read. */
 async function goInbox() {
-  const nav = document.querySelector('#side [data-nav="library"]');
+  const nav = document.querySelector('#side [data-nav="inbox"]');
   if (!nav) return false;
   nav.click();
-  const there = () => location.pathname === "/library" && !!document.querySelector("#doc .k-row[data-id]");
+  const there = () => location.pathname === "/inbox" && !!document.querySelector("#doc .k-row[data-id]");
   for (let i = 0; i < 300 && !there(); i++) await new Promise(r => setTimeout(r, 10));
+  [...document.querySelectorAll("#doc .k-tabs [role=tab]")].find(t => t.textContent.startsWith("All"))?.click();
   return there();
 }
 
@@ -322,7 +324,10 @@ async function churn(ids, n) {
     const id = ids[i % ids.length];
     // The list again first, outside the clock: the open is what is timed.
     if (!document.querySelector(`#doc .k-row[data-id="${id}"]`)) {
-      document.querySelector('#side [data-nav="library"]').click();
+      document.querySelector('#side [data-nav="inbox"]').click();
+      // Its rows first: the list picks its own opening tab as they land.
+      for (let k = 0; k < 300 && !document.querySelector("#doc .k-row[data-id]"); k++) await new Promise(r => setTimeout(r, 10));
+      [...document.querySelectorAll("#doc .k-tabs [role=tab]")].find(t => t.textContent.startsWith("All"))?.click();
       for (let k = 0; k < 300 && !document.querySelector(`#doc .k-row[data-id="${id}"]`); k++) await new Promise(r => setTimeout(r, 10));
       if (!document.querySelector(`#doc .k-row[data-id="${id}"]`))
         throw new Error(`open ${i + 1}: no row for ${id} on ${location.pathname}, rows ${[...document.querySelectorAll("#doc .k-row[data-id]")].map(r => r.dataset.id).join(",")}; main at ${document.querySelector("#main").scrollTop}, list ${document.querySelector(".k-list")?.style.height}, wrap ${document.querySelector(".k-list-w")?.style.transform}, html ${document.querySelector("#doc").innerHTML.length}`);

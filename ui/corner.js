@@ -39,10 +39,10 @@ const TODAY_ROWS = 10;
 const SAID_MS = 6000;
 
 /** snyvi's own asides, by the moment that says each (app.js `snyviSays`),
- *  and the part of /start each one points into. */
+ *  and the part of /help each one points into. */
 const OWN = {
   "first-doc": ["Your first document. What arrives stays, filed with its project: nothing scrolls away.", "arrives"],
-  "two-waiting": ["Two are waiting now. n opens the newest and takes it off; one key each, from the latest back.", "waiting"],
+  "two-waiting": ["Two are waiting now. n opens the newest and takes it off; one key each, from the latest back.", "arrives"],
   "blocked": ["A panel needs you. Its row stays amber until you answer it, and Desks counts it.", "desks"],
   "version": ["A newer version of this file came in. c shows what changed; the older one is still here.", "versions"],
 };
@@ -82,20 +82,11 @@ const CSS = `
 .oy-sent { margin: 2px 2px 6px; font-size: var(--fs-small); color: var(--fg-2); }
 .cn-nodoc { font-size: var(--fs-micro); color: var(--fg-3); }
 .cn-doc { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oy-tabs { display: flex; gap: 2px; margin: 0 0 6px; border-bottom: 1px solid var(--rule); }
-.oy-tab { position: relative; padding: 4px 8px 5px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; font: inherit; font-size: var(--fs-small); color: var(--fg-2); cursor: pointer; }
-.oy-tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
-.oy-tab .n { font-variant-numeric: tabular-nums; color: var(--fg-3); }
-.oy-dot { position: absolute; top: 4px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.oy-shelf { margin-top: 10px; }
 .oy-rl { display: block; font-size: var(--fs-micro); color: var(--fg-2); margin-top: 2px; }
 .oy-rk { color: var(--fg-3); }
 .oy-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .oy-chip { padding: 0 6px; border: 1px solid var(--rule); border-radius: var(--r-pill); font-size: var(--fs-micro); color: var(--fg-2); }
 .oy-stuck .cn-t { color: var(--warn, var(--fg)); }
-.oy-news .oy-new .cn-t { font-weight: 600; }
-.oy-what summary { font-size: var(--fs-micro); color: var(--fg-3); cursor: pointer; }
-.oy-what pre { margin: 4px 0 0; max-height: 160px; overflow: auto; font-size: var(--fs-micro); white-space: pre-wrap; }
 .oy-fold, .oy-grey { margin: 4px 2px; font-size: var(--fs-micro); color: var(--fg-3); }
 .oy-fold button { padding: 0; border: 0; background: none; font: inherit; color: var(--fg-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .oy-hi { display: grid; place-items: center; width: 14px; margin-right: 4px; color: var(--fg-3); }
@@ -218,12 +209,6 @@ button.cn-t:hover { color: var(--fg); text-decoration: underline; }
    the ask and then its facts in one column, its buttons at the end, the
    clock for Later in the corner. One look for every button, the step filled
    and the rest plain: the accent's star read as danger in a red accent. */
-.td-seg { display: inline-flex; gap: 2px; margin: 0 0 4px; padding: 2px; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--bg-raise); }
-.td-seg > button { position: relative; padding: 3px 10px; border: 0; border-radius: var(--r-1); background: none; font: inherit; font-size: var(--fs-2); color: var(--fg-2); cursor: pointer; }
-.td-seg > button:hover { color: var(--fg); }
-.td-seg > button[aria-selected="true"] { background: var(--rule); color: var(--fg); font-weight: 600; }
-.td-seg .n { font-weight: 400; color: var(--fg-3); font-variant-numeric: tabular-nums; }
-.td-seg .oy-dot { top: 4px; right: 3px; }
 .td-dh { display: flex; align-items: center; gap: 8px; margin: 16px 0 2px; padding: 0 8px; font-size: var(--fs-3); }
 .td-dh > b { font-weight: 600; }
 .td-av { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1); background: hsl(var(--h) 60% 62%); color: var(--bg); font-size: var(--fs-1); font-weight: 700; }
@@ -339,12 +324,14 @@ export function init(ctx) {
      *  list as read, and a desk's share of it (#202): `here`, its own rows
      *  the desk does not count from its own list (a dated line, a routine's
      *  line, a plan, a left-off), and `others`, every other desk's. */
-    onyouHtml, onyou: () => L.onyou, shelf: shelfNow, tabs: oyTabs, counts,
+    onyouHtml, onyou: () => L.onyou,
     /** 2.1: Today's Needs you, the keys of its rows in the order drawn
      *  (`fresh`, `old`), how many there are, a row's thing for a Peep, a
      *  row's own HTML for the Walk's card, and refs as chips. */
     todayHtml, tdKeys: () => { const p = tdPick(); return { fresh: p.fresh.map(oyKey), old: p.old.map(oyKey) }; },
-    tdCount: () => { const t = tdRows(); return t ? t.waiting.length + t.todo.length : 0; },
+    /** How many things Today's list holds, the folded ones and a friend's
+     *  among them: the number on Today's row in the sidebar. */
+    tdCount: () => (L.onyou ? L.onyou.rows.length : 0) + liveOffers().length + liveLines().length,
     peepOf, rowHtml: key => { const r = tdFind(key); return r ? tdRow(r) : ""; },
     isSaid: key => L.said.has(key), refs,
     /** The Peep that held the tray was put away (Esc, its ✕, the scrim). */
@@ -354,8 +341,6 @@ export function init(ctx) {
     /** A desk's own count and its To do (1.67). */
     deskLeft: desk => agentsOf(oyPart(desk, "desk", L.onyou?.rows)),
     deskTodo: desk => oyPart(desk, "here", L.onyou?.rows).filter(r => r.shelf === "todo").length,
-    /** A desk's own News (1.66), for its tray, seen as it is shown. */
-    deskNews: desk => { const xs = (L.onyou?.news || []).filter(i => i.desk_id === desk); if (xs.length) newsSeen(xs); return newsHtml(xs); },
     here: desk => oyPart(desk, "here", L.onyou?.rows).filter(r => !r.quiet).length,
     /** The asks waiting on the other desks, newest first, for a desk's head line. */
     asks: desk => (L.turns || []).filter(w => w.desk_id !== desk && !w.stale && !w.answered_at && !w.quiet_at).sort((a, b) => b.id - a.id),
@@ -470,7 +455,7 @@ function event(j) {
 }
 
 /* ---------- snyvi's own lines ---------- */
-/* Five lines at five first moments, each once, each pointing into /start
+/* Five lines at five first moments, each once, each pointing into /help
  * (app.js `snyviSays` names them). Kept in this browser, as Lately rows of
  * kind `snyvi`; a moment that comes inside the ten quiet minutes is held in
  * `snyvi.own.held` and said when the way is clear. */
@@ -480,7 +465,7 @@ function ownRows() {
   let said = [];
   try { said = JSON.parse(c.store.get("snyvi.own.said") || "[]"); } catch {}
   const seenAt = +c.store.get("snyvi.own.seen") || 0;
-  return said.filter(s => OWN[s.key]).map(s => ({ id: `snyvi:${s.key}`, kind: "snyvi", at: s.at, text: OWN[s.key][0], href: `/start#${OWN[s.key][1]}`, who: "snyvi", seen: s.at <= seenAt, data: {} }));
+  return said.filter(s => OWN[s.key]).map(s => ({ id: `snyvi:${s.key}`, kind: "snyvi", at: s.at, text: OWN[s.key][0], href: `/help#${OWN[s.key][1]}`, who: "snyvi", seen: s.at <= seenAt, data: {} }));
 }
 function says(key) {
   const { store } = c;
@@ -759,17 +744,6 @@ const oyKey = r => r.kind === "prompt" ? `q${r.pane}` : r.kind === "card" ? `t${
 const OY_BY = { due: "A dated line", plan: "A plan", suggested: "A line to keep" };
 const OY_STEP = { due: ["Done", "cn-oy-done"], routine: ["Go ahead", "cn-oy-go"], plan: ["Approve", "cn-oy-approve"], suggested: ["Keep", "cn-oy-keep"], routine_start: ["Start", "cn-oy-start"], routine_new: ["Allow", "cn-oy-allow"] };
 const OY_TIP = { "cn-oy-go": "its next step is Claude's: a routine resumes inside its Waits", "cn-oy-approve": "its panel hears it next", "cn-oy-keep": "on the desk's notes", "cn-oy-done": "ticks the line", "cn-oy-start": "it runs on its own from now, at its times", "cn-oy-allow": "it may run what it asks to, from its next run" };
-/** On you's three shelves (1.66, plan e7fda1ca90): what blocks an agent,
- *  what only the reader can do, and what changed without their press. */
-const SHELVES = [["waiting", "Waiting"], ["todo", "To do"], ["news", "News"]];
-const SHELF_KEY = "snyvi.onyou.shelf";
-function shelfNow() {
-  if (L.shelf) return L.shelf;
-  try { L.shelf = localStorage.getItem(SHELF_KEY) || ""; } catch { L.shelf = ""; }
-  if (!SHELVES.some(([k]) => k === L.shelf)) L.shelf = "waiting";
-  return L.shelf;
-}
-
 /** The list's rows, and the ones answered here, which keep their place while
  *  their words and Undo stand, after the read that no longer has them (undo
  *  where the click was). */
@@ -791,21 +765,6 @@ function oyPart(desk, part, rows = oyRows()) {
   return (rows || []).filter(r => part === "desk" ? r.desk === desk : part === "here" ? r.desk === desk && r.kind !== "card" && r.kind !== "suggested" : r.desk !== desk);
 }
 
-/** The focus zone (#241, ui/home.js): the desks the reader picked for
- *  today, or none for all. On you shows their rows only -- and says, in one
- *  line, how many agents wait outside it, so a focus hides nothing that is
- *  stuck. A friend's line or an offer is no desk's and always shows. */
-function focusIds() {
-  try { const v = JSON.parse(localStorage.getItem("snyvi.focus") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
-}
-const inFocus = (r, f = focusIds()) => !f.length || !r.desk || f.includes(r.desk);
-/** What waits in the focus, and outside it, counted by agent. */
-function counts() {
-  const rows = L.onyou?.rows || [], f = focusIds();
-  return { left: agentsOf(rows.filter(r => inFocus(r, f))), out: agentsOf(rows.filter(r => !inFocus(r, f))), focus: f.length };
-}
-addEventListener("snyvi-focus", () => redraw());
-
 /** The one count (1.67): the agents stuck on the reader among `rows`, as
  *  the daemon counts them (`onyou::agents`) -- a panel that asked four
  *  questions is one, and so is a routine or a plan. A desk says its own. */
@@ -814,88 +773,23 @@ function agentsOf(rows) {
     r.turn ? (r.turn.pane ? `p${r.turn.pane}` : `t${r.turn.id}`) : r.pane ? `p${r.pane}` : r.routine_id ? `r${r.routine_id}` : `${r.kind}${r.desk}${r.doc || ""}`)).size;
 }
 
-/** The three tabs, each with its count: the same on Home, in the corner
- *  and on a desk (1.67). */
-function oyTabs(n, dot = "") {
-  const cur = shelfNow();
-  return `<div class="oy-tabs" role="tablist" aria-label="On you">${SHELVES.map(([k, l]) =>
-    `<button type="button" role="tab" class="oy-tab" data-a="cn-shelf" data-k="${k}" aria-selected="${k === cur}">${l}${n[k] ? ` <span class="n">${n[k]}</span>` : ""}${k === "news" ? dot : ""}</button>`).join("")}</div>`;
-}
-
-/** The sentence, the rows (seven in the tray, all on Home), the fold, the
- *  two grey lines. On a desk (`desk`), `part` says which share: `here`, its
- *  own rows, whole; `others`, the rest of the list, with the fold and the
- *  grey lines, which are every desk's. */
-function onyouHtml(all = false, desk = 0, part = "", only = "") {
+/** The list in the corner's tray, and a desk's share of it. 2.6 (plan
+ *  e7ba646c34): one list. It was three tabs, Waiting, To do and News, so a
+ *  row was found by knowing its shelf; the rows come in that order still
+ *  (`onyou::ordered`): the agents stuck on the reader, then what only the
+ *  reader can do, then the quiet ones, whose panel was prompted since,
+ *  under their own word. On a desk (`desk`), `part` is `here`, its own rows
+ *  the desk does not draw itself, or `others`, the rest of the list. */
+function onyouHtml(all = false, desk = 0, part = "") {
   const o = L.onyou, { esc } = c;
   if (!o || !c.capability) return "";
-  // A desk's own rows are its own whatever the focus; every other list is
-  // the focus's.
-  const foc = part === "here" ? [] : focusIds(), base = desk ? oyPart(desk, part) : oyRows();
-  const every = base.filter(r => inFocus(r, foc) && (!only || r.shelf === only));
+  const every = desk ? oyPart(desk, part) : oyRows();
   if (part === "here") return every.length ? oyGroups(every, false) : "";
-  const out = foc.length ? agentsOf(base.filter(r => !inFocus(r, foc))) : 0;
-  // 1.66: three shelves. Waiting is agents stuck on the reader, counted by
-  // agent; To do what only the reader can do, never aged; News what
-  // changed, not counted. The quiet ones, whose panel was prompted since,
-  // last on Waiting and apart. The tray shows one shelf at a time, Home all.
-  const on = k => every.filter(r => r.shelf === k);
-  const waiting = on("waiting"), rows = { waiting: waiting.filter(r => !r.quiet), todo: on("todo"), news: on("news") };
-  const quiet = waiting.filter(r => r.quiet);
-  const news = (o.news || []).filter(i => (!desk || i.desk_id === desk) && (!foc.length || !i.desk_id || foc.includes(i.desk_id)));
-  const grey = (o.ran_quiet ? `<p class="oy-grey">${o.ran_quiet} routine${o.ran_quiet === 1 ? "" : "s"} ran today with nothing for you.</p>` : "") +
-    (o.older ? `<p class="oy-grey">${o.older} thread${o.older === 1 ? "" : "s"} on ${o.older_desks} desk${o.older_desks === 1 ? "" : "s"} still for two weeks: Sunday's week has them.</p>` : "");
-  const quietHtml = quiet.length ? `<p class="oy-qh">Quiet · its panel was prompted since</p>` + oyGroups(quiet, all) : "";
-  const shelf = k => k === "news" ? oyGroups(rows.news, all) + newsHtml(news)
-    : k === "waiting" ? oyGroups(rows.waiting, all) + quietHtml : oyGroups(rows.todo, all);
-  const none = { waiting: "No agent is waiting on you.", todo: "Nothing only you can do.", news: "Nothing changed this week." };
-  const body = k => shelf(k) || `<p class="oy-none">${none[k]}</p>`;
-  // 1.67: one layout. Home stacked the three shelves and a desk had
-  // sections of its own, so the same rows read as three different lists.
-  // Tabs everywhere; Home's head says the count and the clauses, so only
-  // the tray says the sentence.
-  const n = { waiting: agentsOf(desk || foc.length ? every : o.rows), todo: desk || foc.length ? rows.todo.length : o.todo, news: 0 };
-  const outside = out ? `<p class="oy-grey oy-out">${out} outside your focus ${out === 1 ? "is" : "are"} waiting on you · <button type="button" class="cn-link" data-a="cn-focus-all" data-tip="All desks" data-tip-sub="the focus is put away; Home's Focus picks it again">Show all desks</button></p>` : "";
-  const cur = shelfNow();
-  if (cur === "news") newsSeen(news);
-  const dot = o.news_unseen > 0 && cur !== "news" ? `<span class="oy-dot" aria-label="new"></span>` : "";
-  // The sentence is of every desk: under a focus the tabs' counts say it.
-  const sent = desk || all || foc.length ? "" : `<p class="oy-sent">${esc(o.sentence)}</p>`;
-  return oyTabs(n, dot) + (cur === "waiting" ? sent : "") + body(cur) + (cur === "waiting" ? outside : "") + (cur === "waiting" && !desk ? grey : "");
-}
-
-/** News (1.66, `crate::news`): what changed that the reader did not press,
- *  newest first, with what changed folded under it and Undo where an
- *  agent's change can be taken back. No count: it blocks nothing. */
-function newsHtml(items) {
-  const { esc } = c;
-  if (!items.length) return "";
-  return `<ul class="cn-list oy-news" data-part="corner.news">${items.map(i => {
-    const s = L.said.get(`w${i.id}`);
-    const undo = s ? `<span class="cn-said" role="status">${esc(s.text)}</span>`
-      : i.undo && !i.undone ? `<button type="button" class="cn-undo" data-a="cn-news-undo" data-k="${i.id}" data-tip="Undo" data-tip-sub="put it back as it was">Undo</button>`
-      : i.undone ? `<span class="cn-said">Undone</span>` : "";
-    const more = i.detail ? `<details class="oy-what"><summary>What changed</summary><pre>${esc(i.detail)}</pre></details>` : "";
-    return `<li class="cn-row${i.seen ? "" : " oy-new"}"><span class="cn-ico">${c.glyph("aside", 12)}</span><span class="cn-b">` +
-      `<span class="cn-by">${i.by ? `<b>${esc(i.by)}</b> · ` : ""}${esc(i.desk_name || "a desk")} · ${c.relShort(i.at)}</span>` +
-      `<span class="cn-t">${code(i.text)}</span>${more}${undo || i.desk_id ? `<span class="cn-acts">${undo}<button type="button" class="cn-link" data-a="cn-desk" data-k="${i.desk_id}" data-v="0">Go to desk</button></span>` : ""}</span></li>`;
-  }).join("")}</ul>`;
-}
-
-/** The reader saw News: told once for what is shown, so its dot goes. */
-function newsSeen(items) {
-  if (!c.capability || !items.some(i => !i.seen) || L.newsSeen) return;
-  L.newsSeen = true;
-  c.deskApi("/api/news/seen", {}).catch(() => {}).then(() => { L.newsSeen = false; load(); });
-}
-
-/** A News line's Undo, said in its row. */
-async function newsUndo(id) {
-  L.said.set(`w${id}`, { text: "Putting it back…" }); redraw();
-  try { await c.deskApi(`/api/news/${id}/undo`, {}); L.said.set(`w${id}`, { text: "Put back" }); }
-  catch (e) { L.said.set(`w${id}`, { text: `Could not: ${c.sayErr(e).why}` }); }
-  load();
-  setTimeout(() => { L.said.delete(`w${id}`); redraw(); }, SAID_MS);
+  const rows = every.filter(r => !r.quiet), quiet = every.filter(r => r.quiet);
+  const sent = desk || all ? "" : `<p class="oy-sent">${esc(o.sentence)}</p>`;
+  const grey = !desk && o.ran_quiet ? `<p class="oy-grey">${o.ran_quiet} routine${o.ran_quiet === 1 ? "" : "s"} ran today with nothing for you.</p>` : "";
+  return sent + (oyGroups(rows, all) || `<p class="oy-none">Nothing needs you.</p>`) +
+    (quiet.length ? `<p class="oy-qh">Quiet · its panel was prompted since</p>` + oyGroups(quiet, all) : "") + grey;
 }
 
 /** The rows as one list, or on Home past four desks under a head per desk,
@@ -909,68 +803,41 @@ function oyGroups(rows, all) {
   return desks.map(d => { const rs = rows.filter(r => r.desk === d); return `<p class="oy-h">${c.esc(rs[0].desk_name || "a desk")}</p>${ul(rs)}`; }).join("");
 }
 
-/* ---------- Today's Needs you (2.1, plan 356e300854) ----------
- * The same rows as the tray's, drawn one way. Until 2.1 Today stacked three
- * shapes of row (a hand-over, a turn card, a command), each with its buttons
- * where it put them, under counts that did not add up: Needs you 20 over
- * Waiting 10 and To do 26. Now: All, Answer and Do, where All is Answer and
- * Do together, and News apart, since it blocks nothing; a desk is a head of
- * its own, so a row no longer says which desk it is; and only what came
- * since yesterday stands open. The rest folds into one line, which a Walk
- * goes through (ui/peep.js), so "still yours?" is asked once, of them all,
- * and not in orange on every row. */
-const TD_SHELVES = [["all", "All"], ["waiting", "Answer"], ["todo", "Do"], ["news", "News"]];
-const TD_KEY = "snyvi.today.shelf", DAY_S = 86400;
+/* ---------- Today's list (2.1, plan 356e300854) ----------
+ * The same rows as the tray's, drawn one way: a desk is a head of its own,
+ * so a row no longer says which desk it is, and only what came since
+ * yesterday stands open. The rest folds into one line, which a Walk goes
+ * through (ui/peep.js), so "still yours?" is asked once, of them all.
+ *
+ * 2.6 (plan e7ba646c34): one list. It had four tabs over it, All, Answer,
+ * Do and News: two that cut the list in halves no one asked for apart, and
+ * News, which said what an agent had taken back. */
+const DAY_S = 86400;
 /** Drawing Today's rows: grouped under their desk, refs as chips. */
 let TD = 0;
-function tdShelf() {
-  if (!L.td) { let k = ""; try { k = localStorage.getItem(TD_KEY) || ""; } catch {} L.td = TD_SHELVES.some(([x]) => x === k) ? k : "all"; }
-  return L.td;
-}
 const rowAt = r => r.at || r.turn?.created_at || 0;
 /** A row from before yesterday, or one whose panel was prompted since. */
 const older = r => !!r.quiet || (rowAt(r) > 0 && Date.now() / 1000 - rowAt(r) > DAY_S);
-/** Today's rows by shelf, as counted: Answer, Do, and News. */
-function tdRows() {
-  const o = L.onyou, foc = focusIds();
-  if (!o) return null;
-  const rows = oyRows().filter(r => inFocus(r, foc)), on = k => rows.filter(r => r.shelf === k);
-  const news = (o.news || []).filter(i => !foc.length || !i.desk_id || foc.includes(i.desk_id));
-  return { waiting: on("waiting"), todo: on("todo"), newsRows: on("news"), news };
-}
-/** The rows the shelf shows, open and folded, in the order they are drawn:
- *  the Walk and the keys go through them in that order. */
+/** Today's rows in the order they are drawn, open and folded: the Walk and
+ *  the keys go through them in that order. */
 function tdPick() {
-  const t = tdRows(), cur = tdShelf();
-  if (!t || cur === "news") return { fresh: [], old: [] };
-  const pick = cur === "all" ? t.waiting.concat(t.todo) : t[cur];
-  return { fresh: byDesk(pick.filter(r => !older(r))), old: byDesk(pick.filter(older)) };
+  const rows = L.onyou ? oyRows() : [];
+  return { fresh: byDesk(rows.filter(r => !older(r))), old: byDesk(rows.filter(older)) };
 }
 /** Rows grouped by desk, the desk of the first-ranked row first. */
 function byDesk(rows) {
   const desks = [...new Set(rows.map(r => r.desk))];
   return desks.flatMap(d => rows.filter(r => r.desk === d));
 }
-/** Needs you on Today: the four tabs, the rows under their desks, the fold. */
+/** What needs you, on Today: the rows under their desks, then the fold. */
 function todayHtml() {
-  const t = tdRows();
-  if (!t || !c.capability) return "";
-  const cur = tdShelf(), n = { waiting: t.waiting.length, todo: t.todo.length, news: t.news.length + t.newsRows.length };
-  n.all = n.waiting + n.todo;
-  const dot = L.onyou.news_unseen > 0 && cur !== "news" ? `<span class="oy-dot" aria-label="new"></span>` : "";
-  const tabs = `<div class="td-seg" role="tablist" aria-label="Needs you">${TD_SHELVES.map(([k, l]) =>
-    `<button type="button" role="tab" data-a="cn-td-shelf" data-k="${k}" aria-selected="${k === cur}">${l}${n[k] ? ` <span class="n">${n[k]}</span>` : ""}${k === "news" ? dot : ""}</button>`).join("")}</div>`;
-  if (cur === "news") {
-    newsSeen(t.news);
-    return tabs + (tdDesks(t.newsRows) + newsHtml(t.news) || `<p class="oy-none">Nothing changed this week.</p>`);
-  }
+  if (!L.onyou || !c.capability) return "";
   const { fresh, old } = tdPick();
-  const none = { all: "Nothing needs you.", waiting: "No agent is waiting on you.", todo: "Nothing only you can do." }[cur];
   const fold = old.length ? `<div class="td-old"><button type="button" class="td-old-h" data-a="cn-td-old" aria-expanded="${!!L.tdOld}">` +
     `<span aria-hidden="true">${L.tdOld ? "▾" : "▸"}</span> <b>${old.length} older than a day</b> · still yours?</button>` +
     `<button type="button" class="cn-opt" data-a="cn-td-walk" data-tip="Walk them" data-tip-sub="one at a time, a key each" data-key="w">Walk them <kbd>W</kbd></button></div>` +
     (L.tdOld ? tdDesks(old) : "") : "";
-  return tabs + (fresh.length ? tdDesks(fresh) : old.length ? `<p class="oy-none">Nothing new since yesterday.</p>` : `<p class="oy-none">${none}</p>`) + fold;
+  return (fresh.length ? tdDesks(fresh) : old.length ? `<p class="oy-none">Nothing new since yesterday.</p>` : "") + fold;
 }
 /** A desk's head and its rows, for each desk among `rows`. */
 function tdDesks(rows) {
@@ -1208,10 +1075,10 @@ function lineRow(n) {
   const { esc } = c, s = L.said.get(`l${n.id}`), open = L.keepOpen === n.id && !s;
   const ds = L.desks || [], desks = [...ds.filter(d => !d.parked), ...ds.filter(d => d.parked)];
   const list = open ? `<span class="cn-acts cn-keepl" role="menu" aria-label="Keep it on">${!L.desks ? `<span class="cn-said">…</span>` : desks.length ? desks.map(d =>
-    `<button type="button" role="menuitem" class="cn-opt" data-a="cn-keepto" data-k="${n.id}" data-v="${d.id}">${esc(d.name)}${d.parked ? " · parked" : ""}</button>`).join("") : `<span class="cn-said">No desk yet: Home has it</span>`}</span>` : "";
+    `<button type="button" role="menuitem" class="cn-opt" data-a="cn-keepto" data-k="${n.id}" data-v="${d.id}">${esc(d.name)}${d.parked ? " · parked" : ""}</button>`).join("") : `<span class="cn-said">No desk yet: Today has it</span>`}</span>` : "";
   const keep = c.capability ? `<button type="button" class="cn-opt rec" data-a="cn-keep" data-k="${n.id}" aria-haspopup="menu" aria-expanded="${open}" data-tip="Keep it on a desk" data-tip-sub="a note there, from ${esc(n.from)}">Keep on ▾</button>` : "";
   const acts = s ? `<span class="cn-said" role="status">${esc(s.text)}</span>${s.undo ? `<button type="button" class="cn-undo" data-a="cn-lundo" data-k="${n.id}">Undo</button>` : ""}`
-    : `${keep}<button type="button" class="cn-link" data-a="cn-home">Home</button>`;
+    : `${keep}<button type="button" class="cn-link" data-a="cn-home">Today</button>`;
   return `<li class="cn-row cn-ask${s ? " mine" : ""}"><span class="cn-ico">${c.who(n.from)}</span><span class="cn-b">` +
     `<span class="cn-by"><b>${esc(n.from)}</b> · a line · ${c.relShort(n.arrived_at)}</span>` +
     `<span class="cn-t">${code(n.text)}</span><span class="cn-acts">${acts}</span>${list}</span>` +
@@ -1261,7 +1128,6 @@ function rowText(r) {
     case "tick": return [`Ticked your line: ${r.text}`, "home"];
     case "line": return [`“${r.text}”`, d.desk ? "desk" : "home"];
     case "answered": return [`You chose “${d.answer || ""}” · ${r.text}`, ""];
-    case "told": return [`Told: ${r.text}${d.url ? ` · ${d.url.replace(/^https?:\/\//, "")}` : ""}`, "desk"];
     case "offered": return [`${d.sent ? "Sent" : "Not sent"} to ${d.to || "a friend"}: ${r.text}`, ""];
     case "aside": return [r.text, r.doc ? "doc" : r.from ? "desk" : ""];
     case "snyvi": return [r.text, "start"];
@@ -1332,7 +1198,7 @@ function rowHtml(r) {
   const ico = rowIco(r);
   return `<li class="cn-row${unseen && !mine ? " new" : ""}${mine ? " mine" : ""}${open ? " open" : ""}" data-part="corner.lately.${r.kind}">${ico ? `<span class="cn-ico">${ico}</span>` : ""}<span class="cn-b">` +
     `<span class="cn-tl">${t}</span><span class="cn-bl">${byline(r, n)}</span></span>` +
-    `<button type="button" class="cn-rx" data-a="cn-x" data-r="${esc(String(ids))}" aria-label="Remove" data-tip="Remove" data-tip-sub="Undo brings it back, and so does Removed on Home">${c.glyph("x", 10)}</button></li>`;
+    `<button type="button" class="cn-rx" data-a="cn-x" data-r="${esc(String(ids))}" aria-label="Remove" data-tip="Remove" data-tip-sub="Undo brings it back, and so does Removed in Documents">${c.glyph("x", 10)}</button></li>`;
 }
 
 /** Lately: Today, then Earlier folded (open when Today is empty). `large`
@@ -1404,18 +1270,6 @@ function cardHtml(desk) {
 function act(a, b) {
   if (!a?.startsWith("cn-")) return false;
   if (a.startsWith("cn-oy-")) { oyAct(a, b); return true; }
-  if (a === "cn-focus-all") {
-    try { localStorage.removeItem("snyvi.focus"); } catch {}
-    dispatchEvent(new Event("snyvi-focus"));
-    return true;
-  }
-  if (a === "cn-shelf") {
-    L.shelf = b.dataset.k;
-    try { localStorage.setItem(SHELF_KEY, L.shelf); } catch { /* a per-viewer convenience */ }
-    redraw();
-    return true;
-  }
-  if (a === "cn-news-undo") { newsUndo(+b.dataset.k); return true; }
   if (a.startsWith("cn-tn-")) { tnAct(a.slice(3), b); return true; }
   const k = b.dataset.k, r = b.dataset.r;
   const go = {
@@ -1443,8 +1297,7 @@ function act(a, b) {
     "cn-ldrop": () => dropLine(+k),
     "cn-lundo": () => lineUndo(+k),
     "cn-home": () => { settle(); if (L.open && !c.onDesk()) closeTray(false); c.showHome(true); },
-    // 2.1: Today's tabs, its fold and its Walk; a ref's chip.
-    "cn-td-shelf": () => { L.td = k; try { localStorage.setItem(TD_KEY, k); } catch {} redraw(); },
+    // 2.1: Today's fold and its Walk; a ref's chip.
     "cn-td-old": () => { L.tdOld = !L.tdOld; redraw(); },
     "cn-td-walk": () => c.walk?.("old"),
     "cn-rf": () => rfOpen(b),
@@ -1457,7 +1310,7 @@ function act(a, b) {
 const findRow = id => L.rows.concat(ownRows()).find(x => String(x.id) === String(id));
 
 /** Where a row leads: its document, read over the page; an aside's panel;
- *  a friend's word on Home; snyvi's own line into /start. */
+ *  a friend's word on Home; snyvi's own line into /help. */
 function follow(r) {
   const [, to] = rowText(r);
   if (L.open && !c.onDesk()) closeTray(false);
@@ -1465,7 +1318,7 @@ function follow(r) {
   if (to === "doc" && r.doc) c.showDoc(r.doc);
   else if (to === "desk" && r.from && c.capability) c.showDesk(r.from.id, true, r.from.slot || 0);
   else if (to === "desk" && r.data?.desk && c.capability) c.showDesk(r.data.desk, true, 0);
-  else if (to === "start") c.showStart(true, r.href.slice(r.href.indexOf("#")));
+  else if (to === "start") c.showHelp(true, r.href.slice(r.href.indexOf("#")));
   else if (to === "home" || to === "desk") c.showHome(true);
 }
 
@@ -1544,7 +1397,6 @@ const tnRowOf = w => (L.onyou?.rows || []).find(r => r.kind === "card" && (r.tur
 function sayFor(w, v) {
   if (w.routine && (v === "Run" || v === "Run anyway")) return `Running in ${w.routine}'s panel: ${w.cmd}`;
   if (w.kind === "due") return v === "Done" ? `Ticked: ${w.text}` : `Moved to ${v.toLowerCase()}: ${w.text}`;
-  if (w.kind === "tell") return v === "No one" ? "Told no one: it counts as told" : `${v}: a dated line is on its desk${v === "A post" || v === "Release note" ? " · a panel drafts it when you ask" : ""}`;
   return `You said “${v}”`;
 }
 /** And once the daemon says what became of it (1.67): typed into the panel
@@ -1594,9 +1446,8 @@ async function tnAnswer(w, v) {
     try { await post(); } catch (e) { Object.assign(x, was); t.errs.set(`w${w.id}`, `Could not answer it: ${c.sayErr(e).why}`); }
     return load();
   }
-  // A dated line ticked, a routine started, a tell's line made: done, not
-  // taken back from here.
-  const undo = !(w.kind === "due" || w.kind === "tell" || (w.routine && /^Run/.test(v)));
+  // A dated line ticked, a routine started: done, not taken back from here.
+  const undo = !(w.kind === "due" || (w.routine && /^Run/.test(v)));
   return tnDo(w, sayFor(w, v), post, undo ? () => c.deskApi(`/api/desks/${w.desk_id}/turns/${w.id}/restore`, {}) : null, undo ? sentFor(w, v) : null);
 }
 

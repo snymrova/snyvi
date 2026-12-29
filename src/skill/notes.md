@@ -39,9 +39,8 @@ call, by `ids`.
 A note can carry a date the user gave it (`by fri 10`); the brief says what
 is due today. A due note is still acted on only when asked.
 `suggest` note takes `due` in the user's words when a line has a
-natural day: a launch step, a follow-up; at that hour snyvi raises one card
-on their On you list. A launch is several dated lines as one set,
-`suggest` launch: read [launch.md](launch.md) first.
+natural day: a post, a follow-up; at that hour snyvi raises one card on
+their Today.
 
 ## The tick
 
@@ -69,7 +68,5 @@ it: fix that, not the note as first written.
 
 The user's merge closes only the notes its PR's commits name, and ticks the
 thread's notes those commits name; a merge by anyone else lands them for
-the user's check. When a thread ships by a merge, snyvi asks the user who
-should know. You never post: draft the release note or the post as a
-document when asked, and `move_thread` with `told` and its `url` once they
-say where it went.
+the user's check. You never post: draft the release note or the post as a
+document when asked.

@@ -6,8 +6,8 @@
 //! changes side (`Layout::normalize`). The reader's folds are not here:
 //! they are the page's, per reader (`snyvi.fold`).
 //!
-//! This was `widget.rs` until 1.79, when widgets went in favour of the
-//! organization's dashboards. Their tables stay, as nothing is deleted:
+//! This was `widget.rs` until 1.79, when widgets went.
+//! Their tables stay, as nothing is deleted:
 //! `SCHEMA` still makes them, and the migrations that grew them keep their
 //! constants here, for `store::MIGRATIONS`. Only `ui_layout` and the
 //! gallery's `gallery_items` are read now.

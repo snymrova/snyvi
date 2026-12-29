@@ -68,7 +68,7 @@ the version the user allowed.
 Changing the file or a script later makes a new version. The routine runs
 on as the user allowed it, and they are asked once: allow the new one, or
 keep the old. Say so in your reply. A change of words alone runs on, and
-News shows the diff.
+Its row shows the diff.
 
 ## 2. Try it once, here
 
@@ -101,6 +101,4 @@ it waits for their Start in Waiting. You never start one.
 
 When the brief says this panel is a routine, you are that run: do the
 command, end on its one line as step 1 says, and keep inside 25 minutes.
-When it says it is a try, the user is watching. When snyvi started the
-panel for an organization's routine, `org_routine start` hands you its
-steps (`org.md`).
+When it says it is a try, the user is watching.

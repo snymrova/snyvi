@@ -1,30 +1,46 @@
-//! 1.77: desks in an organization (plan d97a1140ca).
+//! 1.77: desks in an organization (plan d97a1140ca). 2.6 (plan
+//! e7ba646c34): an organization is a group, and that is all it is -- a name
+//! above its desks, the keys they get (`crate::vault`) and an About page
+//! their new sessions are told (`about`). The records it kept through 2.5
+//! are in `past`.
 //!
-//! Through 1.76 an organization was a desk: its records lay in `org/` in the
-//! desk's folder and every `org_*` row was keyed by the desk. From 1.77 an
-//! organization is a name above its desks. Every desk is in exactly one
-//! (`org_desks`, the desk its primary key), an organization has a folder of
-//! its own for its records (`root`), and the `org_*` tables are keyed by the
-//! organization.
+//! Every desk is in exactly one (`org_desks`, the desk its primary key), and
+//! an organization has a folder of its own (`root`). This file owns the two
+//! tables and the one place a desk becomes its organization (`of`).
 //!
-//! This file owns the two tables and the one place a desk becomes its
-//! organization (`of`). `crate::record` still takes a number and a folder;
-//! from here on they are an organization's, never a desk's.
-//!
-//! There is no home desk. An organization made in 1.77 keeps its records
-//! under snyvi's data folder (`<data>/orgs/<id>/`), outside every git
-//! repository. One carried over from 1.76 keeps its files where they are,
-//! `<desk>/org/`, and that folder is written into the repository's own
-//! `.git/info/exclude` so a `git add -A` does not publish them (`exclude`).
+//! An organization made in 1.77 or later has its folder under snyvi's data
+//! folder (`<data>/orgs/<id>/`), outside every git repository. One carried
+//! over from 1.76 keeps its files where they are, `<desk>/org/`, and that
+//! folder is written into the repository's own `.git/info/exclude` so a
+//! `git add -A` does not publish them (`exclude`).
 //!
 //! An agent never calls anything here that writes: making an organization,
 //! naming it and moving a desk are the reader's, behind the capability.
 
-use crate::record::{refuse, Refused};
+pub mod about;
+pub mod past;
+
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+
+/// What a caller got wrong, in words it can be told: a name taken, a desk
+/// that is not there. Apart from an error of ours, which is a 500.
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+pub(crate) fn refuse<T>(why: impl Into<String>) -> Result<T> {
+    Err(Refused(why.into()).into())
+}
 
 /// Version 48 of `store::MIGRATIONS`, in this order:
 ///
@@ -99,15 +115,14 @@ pub const NAME_CHARS: usize = 60;
 /// The folder under snyvi's data folder that holds each organization's own.
 pub const DIR: &str = "orgs";
 
-/// One organization. `root` is the folder its records are in, whole: the
-/// kinds' folders (`people/`, `knowledge/`) are directly under it.
+/// One organization. `root` is its folder, whole: `about.md` is in it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Org {
     pub id: i64,
     pub name: String,
     pub root: String,
-    /// Personal: where a desk is until the reader sorts it. It has Today
-    /// only (no records, keys or access of its own) until it is renamed.
+    /// Personal: where a desk is until the reader sorts it, with no keys or
+    /// About of its own until it is renamed.
     pub personal: bool,
     /// Whether the folder is the default one under snyvi's data folder.
     pub own_folder: bool,
@@ -121,11 +136,9 @@ pub struct Listed {
     pub org: Org,
     /// Its desks, open and closed, by id.
     pub desks: Vec<i64>,
-    /// What waits for the reader's yes in it: proposals and open gaps.
-    pub waiting: i64,
 }
 
-/// The folder an organization's records are in: the one it was given, or
+/// An organization's folder: the one it was given, or
 /// `<data>/orgs/<id>`.
 fn folder(data: &Path, id: i64, stored: &str) -> PathBuf {
     if stored.is_empty() {
@@ -182,7 +195,7 @@ pub fn personal(conn: &Connection, now: i64) -> Result<i64> {
 }
 
 /// The organization a desk is in. The one place a desk becomes its
-/// organization: every org route, tool and brief asks here.
+/// organization.
 ///
 /// A desk with no row (made by a path that did not say where it goes) is put
 /// in Personal on the spot, as is one whose organization was removed from
@@ -232,35 +245,6 @@ pub fn desks(conn: &Connection, org: i64) -> Result<Vec<i64>> {
     Ok(rows)
 }
 
-/// 1.78: a named organization's field lists and a record for each of its
-/// open desks, written out where there is none (`record::fields::ensure`).
-/// Personal keeps no records, so nothing is laid down for it.
-pub fn lay_fields(conn: &Connection, root: &str, org: i64, now: i64) -> Result<()> {
-    if root.is_empty() || !live(conn, org)? {
-        return Ok(());
-    }
-    let mut stmt = conn.prepare(
-        "SELECT d.name, d.root FROM org_desks od JOIN desks d ON d.id = od.desk_id
-         WHERE od.org_id = ?1 AND d.closed_at = 0 ORDER BY od.added_at, od.desk_id",
-    )?;
-    let desks: Vec<(String, String)> = stmt
-        .query_map(params![org], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    crate::record::fields::ensure(conn, root, org, &desks, now)
-}
-
-/// What waits for the reader in an organization: proposals not answered and
-/// gaps still open and not put off. The `▾` shows it beside each name, so another
-/// organization's news is not hidden while this one is on screen.
-pub fn waiting(conn: &Connection, org: i64) -> Result<i64> {
-    Ok(conn.query_row(
-        "SELECT (SELECT COUNT(*) FROM org_proposals WHERE org_id = ?1 AND answered_at = 0)
-              + (SELECT COUNT(*) FROM org_gaps WHERE org_id = ?1 AND answered_at = 0 AND later_at = 0)",
-        params![org],
-        |r| r.get(0),
-    )?)
-}
-
 /// Every organization in view, Personal last, each with its desks.
 ///
 /// A desk no path has placed yet (`POST /api/desks` says nothing of an
@@ -282,7 +266,6 @@ pub fn list(conn: &Connection, data: &Path, now: i64) -> Result<Vec<Listed>> {
         .map(|org| {
             Ok(Listed {
                 desks: desks(conn, org.id)?,
-                waiting: waiting(conn, org.id)?,
                 org,
             })
         })
@@ -350,7 +333,7 @@ pub fn make(conn: &Connection, name: &str, now: i64) -> Result<i64> {
 }
 
 /// Name an organization. Naming Personal makes it an organization like any
-/// other: from then on it has records, keys and access of its own.
+/// other: from then on it has keys and an About of its own.
 pub fn rename(conn: &Connection, id: i64, name: &str) -> Result<()> {
     let name = clean(name);
     if name.is_empty() {
@@ -373,8 +356,7 @@ pub fn rename(conn: &Connection, id: i64, name: &str) -> Result<()> {
 }
 
 /// Put a desk in an organization; it leaves the one it was in. Its own
-/// files stay where they are, and the organization it left keeps its
-/// records. Whether it moved (false: it was there already).
+/// files stay where they are. Whether it moved (false: it was there already).
 pub fn place(conn: &Connection, desk: i64, org: i64, now: i64) -> Result<bool> {
     if id_of(conn, desk)? == org {
         return Ok(false);
@@ -417,17 +399,6 @@ pub fn remove(conn: &Connection, id: i64, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Whether an organization's agents are handed its tools and its brief:
-/// any organization the reader named. Personal is not one until it is
-/// renamed, so a desk nobody sorted costs its agents nothing.
-pub fn live(conn: &Connection, org: i64) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM orgs WHERE id = ?1 AND removed_at = 0 AND personal = 0)",
-        params![org],
-        |r| r.get(0),
-    )?)
-}
-
 /// The top of the git work tree a folder is in, if it is in one. Looks for
 /// `.git` (a folder, or a worktree's file) from the folder upwards; it runs
 /// no program.
@@ -442,37 +413,7 @@ pub fn work_tree(folder: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Give an organization a folder the reader picked. One inside a git work
-/// tree is refused unless `in_repo` says they were told; then the folder is
-/// written into that repository's exclude file. An empty path goes back to
-/// the default folder. The files are not moved: that is the reader's.
-pub fn set_root(conn: &Connection, id: i64, root: &str, in_repo: bool) -> Result<()> {
-    let root = root.trim();
-    if !root.is_empty() {
-        let p = Path::new(root);
-        if !p.is_absolute() {
-            return refuse("the folder must be a whole path");
-        }
-        if work_tree(p).is_some() {
-            if !in_repo {
-                return refuse(
-                    "that folder is inside a git repository, where a commit could publish the records; say so again to use it",
-                );
-            }
-            exclude(p)?;
-        }
-    }
-    let n = conn.execute(
-        "UPDATE orgs SET root = ?2 WHERE id = ?1 AND removed_at = 0",
-        params![id, root],
-    )?;
-    if n == 0 {
-        return refuse("there is no such organization");
-    }
-    Ok(())
-}
-
-/// Write a records folder into its repository's `.git/info/exclude`, so git
+/// Write such a folder into its repository's `.git/info/exclude`, so git
 /// does not offer its files to a commit. Nothing happens outside a work
 /// tree, in a worktree whose `.git` is a file (its exclude is the main
 /// checkout's, which we do not go looking for), or when the line is there.
@@ -508,8 +449,8 @@ pub fn exclude(folder: &Path) -> Result<()> {
     std::fs::write(&file, text).with_context(|| format!("writing {}", file.display()))
 }
 
-/// At the daemon's start: every organization whose folder is one the reader
-/// gave, or one carried over from 1.76 (`<desk>/org`), is kept out of its
+/// At the daemon's start: every organization whose folder is one carried
+/// over from 1.76 (`<desk>/org`), or picked before 2.6, is kept out of its
 /// repository's commits. A failure is one organization's and is skipped.
 pub fn exclude_all(conn: &Connection) -> Result<()> {
     let mut stmt = conn.prepare("SELECT root FROM orgs WHERE removed_at = 0 AND root != ''")?;
@@ -523,55 +464,15 @@ pub fn exclude_all(conn: &Connection) -> Result<()> {
 }
 
 /// The names of the keys every desk of an organization gets
-/// (`vault::names_for_org`). A move into it says them before the press, and
-/// its log after.
+/// (`vault::names_for_org`). A move into it says them before the press.
 pub fn key_names(conn: &Connection, org: i64) -> Result<Vec<String>> {
     crate::vault::names_for_org(conn, org)
 }
 
-/// Say which desk an agent was in for what its panel just filed: its
-/// proposals, gaps and routine runs not yet tagged, and the log lines of
-/// this very call (`now` is one value through a `clocked` call). Today shows
-/// the tag beside each row, and a desk's row counts its own.
-///
-/// It is written after the fact, by the route, so that nothing in
-/// `crate::record` has to know what a desk is.
-pub fn tag(conn: &Connection, org: i64, pane: &str, desk: i64, now: i64) -> Result<()> {
-    for table in ["org_proposals", "org_gaps", "org_runs"] {
-        conn.execute(
-            &format!(
-                "UPDATE {table} SET from_desk = ?3 WHERE org_id = ?1 AND pane = ?2 AND from_desk = 0"
-            ),
-            params![org, pane, desk],
-        )?;
-    }
-    conn.execute(
-        "UPDATE org_log SET from_desk = ?2 WHERE org_id = ?1 AND at = ?3 AND who != 'you' AND from_desk = 0",
-        params![org, desk, now],
-    )?;
-    Ok(())
-}
-
-/// Which desk each open proposal and gap came from: `(kind, id, desk)`,
-/// `kind` being `p` or `g`. Beside the lists and not in them, so the shapes
-/// `crate::record` hands out are as they were; Today draws the tag from it.
-pub fn tags(conn: &Connection, org: i64) -> Result<Vec<(&'static str, i64, i64)>> {
-    let mut out = Vec::new();
-    for (kind, table) in [("p", "org_proposals"), ("g", "org_gaps")] {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id, from_desk FROM {table} WHERE org_id = ?1 AND answered_at = 0 AND from_desk != 0"
-        ))?;
-        for row in stmt.query_map(params![org], |r| Ok((r.get(0)?, r.get(1)?)))? {
-            let (id, desk): (i64, i64) = row?;
-            out.push((kind, id, desk));
-        }
-    }
-    Ok(out)
-}
-
 /// A reset's part of this file: every organization and every desk's place,
-/// gone. The folders are the reader's own and stay where they are.
+/// and what they kept (`past`), gone. The folders stay where they are.
 pub fn clear(conn: &Connection) -> Result<()> {
+    past::clear(conn)?;
     conn.execute_batch("DELETE FROM org_desks; DELETE FROM orgs;")?;
     Ok(())
 }

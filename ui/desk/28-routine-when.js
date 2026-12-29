@@ -38,10 +38,6 @@ const rtWhenNow = j => rtOpen.form ? rtOpen.form.when : j.when || "";
  *  keeps two lines of room, so what it says never moves the parts under it. */
 function rtWhenPart(j, e) {
   const r = j.routine;
-  if (r.org_id) {
-    return `<div class="rt-part"><h4>When</h4><p>${e(r.every || "by hand")}</p>` +
-      `<p class="rt-fine">${r.due_at ? `next ${e(rtNextAt(r.next_at || r.due_at))} · ` : ""}its when is on its page, under the organization's Routines</p></div>`;
-  }
   return `<div class="rt-part rt-whenp"><h4>When</h4>` +
     `<input name="when" value="${e(rtWhenNow(j))}" placeholder="every day 9 · every mon 9:30 · tomorrow 9" spellcheck="false" autocomplete="off" aria-label="When it runs, in one line" aria-describedby="rt-when-said">` +
     `<p class="rt-fine rt-when-said" id="rt-when-said" aria-live="polite">${e(rtWhenSaid(j.times || [], r))}</p>` +

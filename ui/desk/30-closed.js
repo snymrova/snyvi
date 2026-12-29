@@ -133,11 +133,11 @@ const CLOSED_CSS = `
 .dk-cl-said { margin: 6px 0 0; min-height: 16px; color: var(--fg-3); font-size: var(--fs-micro); }
 `;
 
-/* ---------- the desk's documents, in the Inbox (1.67, #236) ---------- */
+/* ---------- the desk's documents, in Documents (1.67, #236) ---------- */
 
-/** The Inbox, on this desk's chip: where the rail's list of documents went.
- *  The chip is said once, for the Inbox to read as it draws (ui/home.js
- *  `inboxHtml`), and the way there is the page's own link to the Inbox. */
+/** Documents, on this desk's chip: where the rail's list goes on. The chip
+ *  is said once, for that screen to read as it draws (04a-library.js), and
+ *  the way there is the page's own link. */
 function docsInbox(d) {
   try { sessionStorage.setItem("snyvi.inbox.desk", String(d.id)); } catch {}
   const a = Object.assign(document.createElement("a"), { href: "/inbox", hidden: true });

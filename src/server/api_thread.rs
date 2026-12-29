@@ -4,7 +4,7 @@
 //! hands over and suggests on `/api/panes/{id}/…`, behind the token and a
 //! running pane (`agent_pane`); the snyvi mod in that panel reports what it
 //! saw git and gh do, mirrors Claude's own question and waits for its answer
-//! there too. The page answers, moves, parks and puts away on
+//! there too. The page answers, finishes and puts away on
 //! `/api/desks/{id}/…`, behind the desk's gate, with the desk in every
 //! `WHERE`. Every change is the `desknotes` event the list already sends,
 //! with the desk's id: a thread is the folder its notes sit in, the rail and
@@ -12,7 +12,7 @@
 //! new listener for it.
 
 use super::*;
-use crate::thread::{self, Ask, Asked, Move, Moved, Seen, Start, Started, Suggest, Suggested};
+use crate::thread::{self, Ask, Asked, Seen, Start, Started, Suggest, Suggested};
 use std::time::Duration;
 
 type Q = Query<std::collections::HashMap<String, String>>;
@@ -103,7 +103,8 @@ pub(crate) struct StartBody {
     name: String,
     notes: Vec<i64>,
     folder: String,
-    stage: String,
+    pr: String,
+    done: bool,
     by: String,
 }
 
@@ -121,7 +122,8 @@ pub(crate) async fn pane_start_thread(
         name: b.name,
         notes: b.notes,
         folder: b.folder,
-        stage: b.stage,
+        pr: b.pr,
+        done: b.done,
         by: b.by,
         pane: id,
     };
@@ -139,114 +141,25 @@ pub(crate) async fn pane_start_thread(
             threads_moved(&app, desk);
             Json(json!({ "thread": t, "again": true })).into_response()
         }
-        Ok(Started::Empty) => refused(StatusCode::BAD_REQUEST, "start_thread needs a name"),
-        Ok(Started::BadStage) => refused(
+        Ok(Started::Empty) => refused(
             StatusCode::BAD_REQUEST,
-            format!("a stage is one of {}", thread::STAGES.join(", ")),
+            "start_thread needs a name: this panel has no thread yet",
+        ),
+        Ok(Started::BadPr) => refused(StatusCode::BAD_REQUEST, "a PR is its number"),
+        Ok(Started::PrOpen(pr)) => refused(
+            StatusCode::CONFLICT,
+            format!("PR {pr} is still open: the thread is done when it merges; hand the merge over with hand_over"),
         ),
         Ok(Started::Full) => refused(
             StatusCode::CONFLICT,
             format!(
-                "this desk already has {} threads moving; ship, park or pick up one of them",
+                "this desk already has {} open threads; finish one with done, or pick one up",
                 thread::THREADS_PER_DESK
             ),
         ),
         Ok(Started::NoSuchDesk) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => err(e),
     }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub(crate) struct MoveBody {
-    stage: String,
-    next: String,
-    pr: String,
-    name: String,
-    notes: Vec<i64>,
-    /// The reader moved it from the panel (the mod's `/park`): told to the
-    /// panel's Claude at its next prompt, as a move on the page is.
-    reader: bool,
-    /// With `told`: where the world heard of it (`crate::told`).
-    url: String,
-}
-
-fn moved(app: &App, desk: i64, r: anyhow::Result<Moved>) -> Response {
-    match r {
-        Ok(Moved::Thread(t)) => {
-            // Told just now: a row in Lately, lit, with where (`crate::told`).
-            // Until 1.79 it offered the desk Out there, a widget, too.
-            if t.told_at != 0 && t.told_at >= t.moved_at {
-                lately_log(
-                    app,
-                    crate::lately::New {
-                        kind: "told",
-                        text: t.name.clone(),
-                        who: t.by.clone(),
-                        from: crate::receive::pane_origin(&app.store, Some(t.pane.as_str())),
-                        data: json!({ "url": t.told_url, "how": t.told_how, "desk": desk, "thread": t.id }),
-                        lit: true,
-                        ..Default::default()
-                    },
-                );
-            }
-            threads_moved(app, desk);
-            Json(json!({ "thread": t })).into_response()
-        }
-        Ok(Moved::BadStage) => refused(
-            StatusCode::BAD_REQUEST,
-            format!("a stage is one of {}", thread::STAGES.join(", ")),
-        ),
-        Ok(Moved::BadPr) => refused(StatusCode::BAD_REQUEST, "a PR is its number"),
-        Ok(Moved::BadUrl) => refused(
-            StatusCode::BAD_REQUEST,
-            "told needs an http(s) URL, one line",
-        ),
-        Ok(Moved::NoThread) => refused(
-            StatusCode::CONFLICT,
-            "this panel has no thread yet; start one with start_thread",
-        ),
-        Err(e) => err(e),
-    }
-}
-
-pub(crate) async fn pane_move_thread(
-    State(app): S,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-    Json(b): Json<MoveBody>,
-) -> Response {
-    let placed = match agent_pane(&app, &headers, &id) {
-        Ok(p) => p,
-        Err(no) => return *no,
-    };
-    let m = Move {
-        stage: b.stage,
-        next: b.next,
-        pr: b.pr,
-        name: String::new(),
-        notes: b.notes,
-        pane: id,
-        reader: b.reader,
-        url: b.url,
-    };
-    let desk = placed.desk_id;
-    // 1.67: building, review and shipped are read from git and the PR once
-    // they have been seen on the thread; the reader's own move is theirs.
-    if !m.reader {
-        let no = app
-            .store
-            .clocked(|c, _| thread::facts::not_yours(c, desk, &m.pane, &m.stage));
-        match no {
-            Ok(Some(why)) => return refused(StatusCode::CONFLICT, why),
-            Ok(None) => {}
-            Err(e) => return err(e),
-        }
-    }
-    let r = app
-        .store
-        .clocked(|c, now| thread::move_thread(c, desk, None, &m, now));
-    moved(&app, desk, r)
 }
 
 #[derive(Deserialize, Default)]
@@ -331,7 +244,7 @@ fn asked(app: &App, desk: i64, r: anyhow::Result<Asked>) -> Response {
             ),
         ),
         Ok(Asked::Empty) => refused(StatusCode::BAD_REQUEST, "it needs one sentence"),
-        Ok(Asked::BadKind) => refused(StatusCode::BAD_REQUEST, "kind is try, merge, key, run or do"),
+        Ok(Asked::BadKind) => refused(StatusCode::BAD_REQUEST, "kind is merge, key or run"),
         Ok(Asked::BadCmd) => refused(
             StatusCode::BAD_REQUEST,
             format!(
@@ -366,7 +279,7 @@ pub(crate) async fn pane_ask(
     pane_turn(app, headers, id, b, true).await
 }
 
-/// `hand_over`: try, merge, key, run or do.
+/// `hand_over`: a merge, a key or a run.
 pub(crate) async fn pane_hand_over(
     State(app): S,
     headers: HeaderMap,
@@ -375,6 +288,13 @@ pub(crate) async fn pane_hand_over(
 ) -> Response {
     pane_turn(app, headers, id, b, false).await
 }
+
+/// What an agent may hand over (2.6): what snyvi can carry out or see done.
+/// A `do` was anything else, and agents took back 111 of a month's 261 cards
+/// themselves (audit d027acc933). snyvi's own card for a routine that needs
+/// the reader is still a `do` (`routine_run::card`).
+const HANDED: [&str; 3] = ["merge", "key", "run"];
+const NOT_HANDED: &str = "a hand-over is a PR to merge (link), a key to add (key), or a command to run (cmd or steps); ask for anything else in your reply, and leave_off with needs: you if the work waits on it";
 
 async fn pane_turn(
     app: Arc<App>,
@@ -390,11 +310,8 @@ async fn pane_turn(
     // Each route takes its own kinds: a hand-over is not a question with no
     // options, and a question is not a hand-over.
     let kind = if decide { "decide".to_string() } else { b.kind };
-    if !decide && kind == "decide" {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            "kind is try, merge, key, run or do",
-        );
+    if !decide && !HANDED.contains(&kind.as_str()) {
+        return refused(StatusCode::BAD_REQUEST, NOT_HANDED);
     }
     // A dialog is Claude's own question, which replaces nothing.
     let dialog = decide && b.via == "dialog";
@@ -514,33 +431,10 @@ pub(crate) async fn pane_away(
     }
     let desk = placed.desk_id;
     let who = format!("panel {}", placed.pane.slot);
-    match app.store.clocked(|c, now| {
-        let t = thread::put_away(c, desk, b.turn, &who, &b.why, now)?;
-        // 1.66: said in News, with Undo (`crate::news`): nothing an agent
-        // takes off the reader's lists goes silently.
-        if let Some(t) = &t {
-            let text = format!(
-                "{who} took back \"{}\": {}",
-                crate::thread::line(&t.text, 90),
-                b.why.trim()
-            );
-            let undo = json!({ "turn": t.id }).to_string();
-            crate::news::add(
-                c,
-                desk,
-                &crate::news::New {
-                    kind: "took_back",
-                    text: &text,
-                    undo: &undo,
-                    by: &who,
-                    turn_id: t.id,
-                    ..Default::default()
-                },
-                now,
-            )?;
-        }
-        Ok(t)
-    }) {
+    match app
+        .store
+        .clocked(|c, now| thread::put_away(c, desk, b.turn, &who, &b.why, now))
+    {
         Ok(Some(t)) => {
             threads_moved(&app, desk);
             Json(json!({ "turn": t })).into_response()
@@ -728,9 +622,8 @@ async fn merged_by_reader(
 /// waiting on the reader. Empty when there is neither.
 pub(crate) fn band_line(t: Option<&thread::Thread>, waiting: &[thread::Turn]) -> String {
     let mut parts: Vec<String> = Vec::new();
-    if let Some(t) = t.filter(|t| t.stage != "shipped" || t.merged_at == 0) {
+    if let Some(t) = t.filter(|t| !t.done) {
         parts.push(format!("▸ {}", t.name));
-        parts.push(t.stage.clone());
         if !t.branch.is_empty() {
             parts.push(t.branch.clone());
         }
@@ -1045,9 +938,9 @@ struct Looked {
 async fn merges_unseen(app: Arc<App>, desk: i64) {
     static LOOKED: std::sync::Mutex<Vec<(i64, std::time::Instant)>> =
         std::sync::Mutex::new(Vec::new());
-    let Ok((open, asks)) = app.store.clocked(|c, _| {
+    let Ok((open, asks)) = app.store.clocked(|c, now| {
         Ok((
-            thread::sweep_due(c, desk)?,
+            thread::sweep_due(c, desk, now)?,
             thread::pr_turns::unfollowed(c, desk)?,
         ))
     }) else {
@@ -1178,8 +1071,6 @@ fn file_looked(c: &rusqlite::Connection, desk: i64, l: &Looked, now: i64) -> any
     } else if t.pr.is_empty() {
         moved |= thread::no_pr(c, desk, l.id)?;
     }
-    // 1.67: where the facts put it, whatever its agent last said.
-    moved |= thread::facts::stage(c, desk, l.id)?;
     Ok(moved)
 }
 
@@ -1283,7 +1174,7 @@ pub(crate) async fn desk_threads(
         let retired = thread::retire(c, now)? > 0;
         Ok((
             retired,
-            thread::for_desk(c, id)?,
+            thread::for_desk(c, id, now)?,
             thread::turns(c, id, now - ANSWERED_SHOWN, now)?,
             thread::suggestions(c, id)?,
             thread::put_away_lately(c, id, now)?,
@@ -1385,33 +1276,8 @@ pub(crate) async fn desk_decision_act(
     }
 }
 
-pub(crate) async fn desk_move_thread(
-    State(app): S,
-    headers: HeaderMap,
-    Path((id, t)): Path<(i64, i64)>,
-    Query(q): Q,
-    Json(b): Json<MoveBody>,
-) -> Response {
-    if let Some(no) = refuse_desk(&app, &headers, &q) {
-        return no;
-    }
-    let m = Move {
-        stage: b.stage,
-        next: b.next,
-        pr: b.pr,
-        name: b.name,
-        notes: b.notes,
-        pane: String::new(),
-        reader: true,
-        url: b.url,
-    };
-    let r = app
-        .store
-        .clocked(|c, now| thread::move_thread(c, id, Some(t), &m, now));
-    moved(&app, id, r)
-}
-
-/// ✕ and its Undo, for a thread, a turn or a suggestion -- and Open. For a
+/// ✕ and its Undo, for a thread, a turn or a suggestion -- a thread's Done
+/// and its new name (2.6) -- and Open. For a
 /// suggested panel Open only settles it: the page opens the panel on the
 /// route it always has, with the command the card showed. For a suggested
 /// desk the daemon makes the desk here, from the folder on the row: the page
@@ -1430,6 +1296,11 @@ fn row_act(app: &Arc<App>, id: i64, what: &str, row: i64, act: &str, body: &[u8]
         Ok(match (what, act) {
             ("threads", "remove") => thread::remove(c, id, row, now)?,
             ("threads", "restore") => thread::restore(c, id, row)?,
+            ("threads", "done") => thread::finish(c, id, row, true, now)?,
+            ("threads", "undone") => thread::finish(c, id, row, false, now)?,
+            ("threads", "rename") => {
+                thread::rename(c, id, row, said.name.as_deref().unwrap_or_default())?
+            }
             ("turns", "remove") => match (said.later.as_deref(), said.not.as_deref()) {
                 (Some(when), _) => {
                     let until = super::api_desk::later_until(when, now);
@@ -1463,6 +1334,9 @@ struct RemoveBody {
     later: Option<String>,
     #[serde(default)]
     not: Option<String>,
+    /// A thread's new name, with `rename`.
+    #[serde(default)]
+    name: Option<String>,
 }
 
 fn open_suggestion(app: &Arc<App>, id: i64, row: i64) -> Response {
@@ -1502,8 +1376,10 @@ pub(crate) async fn desk_thread_act(
     headers: HeaderMap,
     Path((id, row, act)): Path<(i64, i64, String)>,
     Query(q): Q,
+    body: axum::body::Bytes,
 ) -> Response {
-    refuse_desk(&app, &headers, &q).unwrap_or_else(|| row_act(&app, id, "threads", row, &act, b""))
+    refuse_desk(&app, &headers, &q)
+        .unwrap_or_else(|| row_act(&app, id, "threads", row, &act, &body))
 }
 
 pub(crate) async fn desk_turn_act(
@@ -1567,10 +1443,6 @@ pub(crate) async fn desk_answer_turn(
         .or((!b.answer.trim().eq_ignore_ascii_case("done")).then_some(b.answer.as_str()));
     match app.store.clocked(|c, now| match thread::turn(c, id, t)? {
         Some(due) if due.kind == crate::due::KIND => crate::due::answer(c, id, &due, later, now),
-        // Who should know (`crate::told`): a dated line on the thread, or told.
-        Some(tell) if tell.kind == crate::told::KIND => {
-            Ok(crate::told::answer(c, id, &tell, &b.answer, now)?.map(|(t, _)| t))
-        }
         _ => thread::answer(c, id, t, &b.answer, "snyvi", now),
     }) {
         Ok(Some(turn)) => {
@@ -1645,7 +1517,6 @@ mod tests {
     fn the_band_names_the_thread_and_what_is_waiting() {
         let t = thread::Thread {
             name: "Home + friends".into(),
-            stage: "building".into(),
             branch: "claude/asides".into(),
             commits: 3,
             ..thread::Thread::default()
@@ -1657,7 +1528,7 @@ mod tests {
         };
         assert_eq!(
             band_line(Some(&t), &[w.clone(), w]),
-            "▸ Home + friends · building · claude/asides · 3 commits · on you: Try it on 7871 (+1)"
+            "▸ Home + friends · claude/asides · 3 commits · on you: Try it on 7871 (+1)"
         );
         assert_eq!(band_line(None, &[]), "");
     }

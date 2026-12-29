@@ -59,17 +59,12 @@ pub fn title(desk: &Desk, slot: i64, name: &str) -> String {
 }
 
 /// What is filed on the desk beside its list (`crate::thread`): its threads
-/// that are not shipped, and what is waiting on the reader.
+/// that are not done, and what is waiting on the reader.
 #[derive(Default)]
 pub struct Work<'a> {
     pub notes: &'a [DeskNote],
     pub threads: &'a [Thread],
     pub waiting: &'a [Turn],
-    /// Threads shipped by a merge and not told, with when (`told::untold`).
-    pub untold: &'a [(String, i64)],
-    /// What the user said on Sunday they'd ship this week, on this desk,
-    /// and when it is due (`week::ship_line`).
-    pub ship: Option<(String, i64)>,
     /// The desk's routines (1.50, `crate::routine`): never among its notes.
     pub routines: &'a [crate::routine::Routine],
     /// What a recent update brought, in a line (`whats_new::brief_line`):
@@ -193,21 +188,6 @@ pub fn brief_of(
         .collect();
     lines.extend(loose_ends(&open));
     lines.extend(dated(&open, now));
-    // Up here since 1.61 (C5), before the open notes and the threads: the cap
-    // cuts from the end, and on a busy desk it took this line first, though
-    // it is the one that says what to do after a ship.
-    if !work.untold.is_empty() {
-        let named: Vec<String> = work
-            .untold
-            .iter()
-            .map(|(name, at)| format!("\"{}\" ({})", cut(name, 60), ago(now - at)))
-            .collect();
-        lines.push(format!(
-            "Shipped, not told ({}): {}. When the user says where it went out, move_thread told with url. To tell people, if they ask: suggest a launch, and drafts by the skill's grow.md; the posting is theirs.",
-            named.len(),
-            named.join(", ")
-        ));
-    }
     if !open.is_empty() {
         let named: Vec<String> = open
             .iter()
@@ -249,13 +229,6 @@ pub fn brief_of(
     lines.extend(nots(work.nots, now));
     lines.extend(routine_lines(desk, slot, work.routines, now));
     lines.extend(thread_lines(desk, slot, work.threads, work.waiting));
-    if let Some((text, due)) = &work.ship {
-        lines.push(format!(
-            "This week the user said they'd ship: \"{}\" (due {}).",
-            cut(text, LINE_CHARS),
-            crate::due::label(*due, now)
-        ));
-    }
     // Another panel's Claude is at work on these: a second one leaves them be.
     let elsewhere: Vec<String> = open
         .iter()
@@ -341,15 +314,6 @@ fn routine_lines(
         .collect();
     let here = pane_in(&desk.panes, slot);
     if let Some(r) = real.iter().find(|r| !here.is_empty() && r.pane == here) {
-        // 2.5: an organization's routine, started here by snyvi at its
-        // time: its steps are handed by `org_routine start`.
-        if r.org_id != 0 {
-            return vec![format!(
-                "This panel is run by snyvi for the organization's routine \"{}\" ({}), in a panel in the back. org_routine start hands you its steps: do them as written, then org_routine done with one line. Make that line the last line of your last message too, `nothing: <why>` when there was nothing to do. Ask each decision with ask; end with leave_off.",
-                cut(&r.name, 60),
-                cut(&r.cmd, 80),
-            )];
-        }
         // A draft runs only as a try (1.53), with the user watching.
         let what = if r.started_at == 0 {
             "a try of a draft the user is watching".to_string()
@@ -457,9 +421,6 @@ fn standing(r: &crate::routine::Routine, now: i64) -> String {
     // 2.5, two hints, each until it is acted on: sessions that keep finding
     // nothing want a check, and what a routine kept from before its file
     // could say it wants to be in the file's head.
-    if r.org_id != 0 {
-        return s;
-    }
     if r.idle >= crate::routine::IDLE_RUNS && r.gate.is_empty() && !r.words() {
         s.push_str(&format!(
             ", found nothing {} runs in a row: write .claude/routines/{}/gate.sh (exit 0 to run, 1 when there is nothing to do) so a look costs no session",
@@ -635,9 +596,9 @@ fn who(panes: &[Pane], pane: &str) -> String {
         .unwrap_or_else(|| "a panel since closed".into())
 }
 
-/// A thread in a few words: its stage, its notes, where it lives.
+/// A thread in a few words: its notes, where it lives, its PR.
 fn thread_brief(t: &Thread) -> String {
-    let mut parts = vec![t.stage.clone()];
+    let mut parts = vec![if t.done { "done" } else { "open" }.to_string()];
     if !t.notes.is_empty() {
         let ids: Vec<String> = t.notes.iter().map(|n| format!("#{n}")).collect();
         parts.push(ids.join(" "));
@@ -651,22 +612,19 @@ fn thread_brief(t: &Thread) -> String {
     if !t.pr.is_empty() {
         parts.push(format!("PR {}", t.pr));
     }
-    if !t.next.is_empty() {
-        parts.push(format!("next: {}", cut(&t.next, LINE_CHARS)));
-    }
     format!("{} ({})", cut(&t.name, 60), parts.join(", "))
 }
 
 /// The brief's two lines on what is filed: the threads moving on the desk,
-/// this panel's marked as its own, and the parked ones with their next step;
-/// not one a panel moved on from or left by closing (`thread::mark_rest`).
+/// this panel's marked as its own; not one that rests, or that a panel moved
+/// on from or left by closing (`thread::mark_rest`).
 /// Then what is on the reader.
 fn thread_lines(desk: &Desk, slot: i64, threads: &[Thread], waiting: &[Turn]) -> Vec<String> {
     let mut lines = Vec::new();
     let me = pane_in(&desk.panes, slot);
     let moving: Vec<String> = threads
         .iter()
-        .filter(|t| t.stage != "shipped" && (t.rest.is_empty() || t.rest == "parked"))
+        .filter(|t| !t.done && t.rest.is_empty())
         .take(THREADS_SHOWN)
         .map(|t| {
             let mine = if !me.is_empty() && t.pane == me {
@@ -708,15 +666,15 @@ fn thread_lines(desk: &Desk, slot: i64, threads: &[Thread], waiting: &[Turn]) ->
     match (on_user.is_empty(), older.is_empty()) {
         (true, true) => {}
         (false, true) => lines.push(format!(
-            "On the user (their On you list in snyvi): {}.",
+            "On the user (their Today in snyvi): {}.",
             on_user.join("; ")
         )),
         (false, false) => lines.push(format!(
-            "On the user (their On you list in snyvi): {}; and {older}.",
+            "On the user (their Today in snyvi): {}; and {older}.",
             on_user.join("; ")
         )),
         (true, false) => lines.push(format!(
-            "On the user's On you list in snyvi, from panels since closed or asked over half an hour ago: {older}."
+            "On the user's Today in snyvi, from panels since closed or asked over half an hour ago: {older}."
         )),
     }
     if n_older > 0 {
@@ -769,16 +727,6 @@ pub fn answer_lines(answers: &[Turn]) -> Vec<String> {
                     "The note \"{q}\" came due and the user moved it ({}).",
                     a.to_lowercase()
                 ),
-                // snyvi's own card after a merge (`crate::told`).
-                "tell" if a == crate::told::NO_ONE => {
-                    format!("You answered \"{q}\": no one; it counts as told.")
-                }
-                "tell" if a.starts_with("Tell ") => {
-                    format!("You answered \"{q}\": {a}. A dated line for it is on the desk.")
-                }
-                // A post or a release note (1.61, C5): the agent may be the
-                // one set on it, so it hears how it is drafted.
-                "tell" => format!("You answered \"{q}\": {a}. A dated line for it is on the desk; draft it when the user asks (the skill's grow.md)."),
                 _ => format!("You answered \"{q}\": {a}."),
             }
         })
@@ -810,7 +758,7 @@ pub fn answer_lines(answers: &[Turn]) -> Vec<String> {
         .any(|t| t.answered_at == 0 && t.kind != "decide" && t.quiet_at > 0);
     if !chores.is_empty() {
         lines.push(format!(
-            "Your hand-overs still in On you's To do: {}.{} If their message says one is done, settle it with ids and why; if not, leave it.",
+            "Your hand-overs still on the user's Today: {}.{} If their message says one is done, settle it with ids and why; if not, leave it.",
             chores.join("; "),
             if hushed { " They stay there until the user says Done or Can't." } else { "" }
         ));
@@ -910,15 +858,10 @@ fn filed_news(c: &Changes) -> Vec<String> {
             ));
         }
         if t.moved_at > c.since && t.moved_by != c.pane {
-            let next = if t.stage == "parked" && !t.next.is_empty() {
-                format!("; next: {}", cut(&t.next, LINE_CHARS))
-            } else {
-                String::new()
-            };
             lines.push(format!(
-                "Thread \"{}\" is {} (by {}{next}).",
+                "Thread \"{}\" is {} (by {}).",
                 cut(&t.name, 60),
-                t.stage,
+                if t.done { "done" } else { "open again" },
                 who(c.panes, &t.moved_by)
             ));
         }
@@ -1566,17 +1509,15 @@ mod tests {
             answered_at: 150,
             ..Turn::default()
         };
-        let parked = Thread {
+        let ended = Thread {
             name: "Home + friends".into(),
-            stage: "parked".into(),
-            next: "rebase first".into(),
+            done: true,
             moved_at: 150,
             moved_by: String::new(),
             ..Thread::default()
         };
         let merged = Thread {
             name: "Relay".into(),
-            stage: "waiting".into(),
             pr: "57".into(),
             merged: "7e1c0a2".into(),
             merged_at: 160,
@@ -1586,7 +1527,6 @@ mod tests {
         };
         let own = Thread {
             name: "Mine".into(),
-            stage: "review".into(),
             moved_at: 170,
             moved_by: "p1".into(),
             ..Thread::default()
@@ -1603,7 +1543,7 @@ mod tests {
             now: 200,
             panes: &[],
             answers: &[answered, tried, did],
-            threads: &[parked, merged, own],
+            threads: &[ended, merged, own],
             opened: &[],
         });
         assert_eq!(
@@ -1613,7 +1553,7 @@ mod tests {
                 "You answered \"Search box after how many docs?\": After 10.",
                 "You tried \"Try it on 7871\": needs changes: the box jumps.",
                 "You did: \"Add OpenRouter credits\".",
-                "Thread \"Home + friends\" is parked (by you; next: rebase first).",
+                "Thread \"Home + friends\" is done (by you).",
                 "PR #57 merged as 7e1c0a2 (thread \"Relay\").",
             ]
             .join("\n")
@@ -1627,7 +1567,6 @@ mod tests {
         let d = desk(2, None);
         let t = Thread {
             name: "Home + friends".into(),
-            stage: "building".into(),
             notes: vec![87, 91],
             branch: "claude/asides".into(),
             pane: d.panes[1].id.clone(),
@@ -1635,7 +1574,7 @@ mod tests {
         };
         let shipped = Thread {
             name: "Old".into(),
-            stage: "shipped".into(),
+            done: true,
             ..Thread::default()
         };
         let w = Turn {
@@ -1647,8 +1586,6 @@ mod tests {
             notes: &[],
             threads: &[t, shipped],
             waiting: &[w],
-            untold: &[("1.47 dates".into(), -3 * 86_400)],
-            ship: None,
             routines: &[],
             updated: None,
             nots: &[],
@@ -1656,11 +1593,10 @@ mod tests {
             focus: None,
         };
         let b = brief_of(&d, 2, &work, &[], &[], None, 0);
-        assert!(b.contains("Shipped, not told (1): \"1.47 dates\" (3 days ago). When the user says where it went out, move_thread told with url."), "{b}");
         assert!(b.contains(
-            "Threads on this desk: Home + friends (building, #87 #91, claude/asides; this panel's)."
+            "Threads on this desk: Home + friends (open, #87 #91, claude/asides; this panel's)."
         ));
-        assert!(b.contains("On the user (their On you list in snyvi): #0 try: Try it on 7871."));
+        assert!(b.contains("On the user (their Today in snyvi): #0 try: Try it on 7871."));
         assert!(!b.contains("Old"));
     }
 
@@ -1694,55 +1630,6 @@ mod tests {
         assert!(!lines.iter().any(|l| l.contains("#42 from")));
     }
 
-    /// 1.61 (C5): on a busy desk the cap cuts from the end, and the line
-    /// that says what to do after a ship is no longer what it cuts.
-    #[test]
-    fn a_busy_desk_still_hears_what_shipped_untold() {
-        let d = desk(3, None);
-        let long = "a line long enough to fill the brief with what the user wrote down for later on this desk";
-        let notes: Vec<DeskNote> = (1..=12)
-            .map(|i| note(i, &format!("{long} {i}"), false))
-            .collect();
-        let threads: Vec<Thread> = (1..=6)
-            .map(|i| Thread {
-                name: format!("a thread with a long name, number {i}, still being built"),
-                stage: "building".into(),
-                branch: format!("claude/a-long-branch-name-{i}"),
-                ..Thread::default()
-            })
-            .collect();
-        let work = Work {
-            notes: &notes,
-            threads: &threads,
-            waiting: &[],
-            untold: &[("murmur --watch".into(), -3600)],
-            ship: None,
-            routines: &[],
-            updated: None,
-            nots: &[],
-            grp: 0,
-            focus: None,
-        };
-        let b = brief_of(
-            &d,
-            1,
-            &work,
-            &[],
-            &["Trapti".into(), "Asha".into()],
-            None,
-            0,
-        );
-        assert!(b.len() <= BRIEF_BYTES, "{}", b.len());
-        assert!(
-            b.contains("Shipped, not told (1): \"murmur --watch\""),
-            "{b}"
-        );
-        assert!(
-            b.contains("suggest a launch, and drafts by the skill's grow.md"),
-            "{b}"
-        );
-    }
-
     /// 1.61 (C5): a post line due today says its kind, and how to draft it.
     #[test]
     fn a_due_post_line_says_how_it_is_drafted() {
@@ -1756,19 +1643,6 @@ mod tests {
         assert!(b.contains("if they set you on it, draft it as a document by the channel's rules (the skill's grow.md), and leave the posting to them."), "{b}");
         let b = brief(&desk(1, None), 1, &[chore], &[], &[], None, now);
         assert!(!b.contains("a post line") && !b.contains("grow.md"), "{b}");
-        // An answer to the card: a post's line, and how it is drafted.
-        let t = Turn {
-            kind: "tell".into(),
-            text: "Shipped: murmur --watch. Who should know?".into(),
-            answer: crate::told::POST.into(),
-            answered_at: now,
-            ..Turn::default()
-        };
-        let said = answer_lines(&[t]).join("\n");
-        assert!(
-            said.contains("draft it when the user asks (the skill's grow.md)"),
-            "{said}"
-        );
     }
 
     /// 1.50: the routine's own panel is told what this run is and what
@@ -1849,12 +1723,6 @@ mod tests {
             said.contains("ran 1 day ago, nothing, found nothing 3 runs in a row: write .claude/routines/newsroom/gate.sh"),
             "{said}"
         );
-        // An organization's row is never told to write files.
-        let org = crate::routine::Routine {
-            org_id: 4,
-            ..idle.clone()
-        };
-        assert!(!standing(&org, now).contains("gate.sh"));
         assert!(
             !mine.contains("bench"),
             "a routine's own panel hears only itself"

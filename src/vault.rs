@@ -28,7 +28,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::desk::DeskKey;
-use crate::record::refuse;
+use crate::org::refuse;
 
 /// Version 51 (1.80): the vault, its grants and the desks a grant is
 /// narrowed to, made from the keys there were. Each keeps the reach it had:
