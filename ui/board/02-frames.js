@@ -144,6 +144,8 @@ function paintFrames() {
     paintFrame(el, f);
   }
   world.append(fresh);
+  gaps();
+  stops();
   host.classList.toggle("bd-none", !want.size);
   lodSoon();
 }

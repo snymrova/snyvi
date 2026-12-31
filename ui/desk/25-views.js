@@ -112,11 +112,10 @@ function viewKey(e) {
   return true;
 }
 
-/* Esc steps out (1.70, plan 94e0a0f735 D3): a board back to
- * the panels, full view back to the grid, and the panels out to Home. Heard
- * as it bubbles, after the board has had it (Esc there drops the frames
- * picked first), after the desk's own keys (the drawer, rest, a list), and
- * only with nothing over the page -- a menu, a sheet, a dialog, the tray.
+/* Esc steps out (1.70, plan 94e0a0f735 D3): full view back to the grid, and
+ * the panels out to Home. Heard as it bubbles, after the desk's own keys (the
+ * drawer, rest, a list), and only with nothing over the page -- a sheet, a
+ * dialog, the tray; an open menu has had its Esc before this (ui/pop.js).
  * A panel's Esc is its program's and a field's is its own, so with the
  * keyboard in either Esc never leaves. Over the folder the page's own Esc
  * already goes back, as its ✕ did (app.js). */
@@ -125,11 +124,14 @@ document.addEventListener("keydown", e => {
   if (!ctx || deskId == null || reading != null || fdock || document.documentElement.dataset.view !== "desk") return;
   if (e.target.closest?.(".pn, .dk-dock, .dk-drawer, input, textarea, select, [contenteditable]")) return;
   const r = document.documentElement;
-  if (r.dataset.sheet || r.dataset.pop || document.querySelector("#ctx:not([hidden]), dialog[open], .dk-bl, #pal:not([hidden])")) return;
+  if (r.dataset.sheet || r.dataset.pop || document.querySelector("dialog[open], #pal:not([hidden])")) return;
   if (drawerOn || keysOpen || oy.open) return;
+  // A board is where Esc drops a pick, so one press too many must not cost
+  // the reader their place (2.8, plan e91e53a929): leaving it is the
+  // switch's, or ⌃⌥D.
+  if (viewOn && viewOn.desk === deskId) return;
   e.preventDefault();
-  if (viewOn && viewOn.desk === deskId) openView("panels");
-  else if (full) zoom();
+  if (full) zoom();
   else ctx.home?.();
 });
 
@@ -283,8 +285,6 @@ export function viewSaid(n, j) {
   if (n === "view") { viewAsked(j); return; }
   if (n === "look") { lookAsked(j); return; }
   const d = current();
-  // Who drew it, for the new board's card (33-switch.js).
-  if (n === "board" && j.board && j.by) swBy.set(j.board, j.by);
   if (n === "board" && d && j.board && !boardsOf(d).includes(j.board)) { ctx.refresh(); return; }
   if (n === "board" && boardMod && viewOn && viewOn.board === j.board) boardMod.changed(j);
   // A board drawn on while the reader is elsewhere on the desk: counted.

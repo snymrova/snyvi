@@ -214,6 +214,7 @@ async function dueAct(a, b, d) {
   const x = noteList.find(y => y.id === +b.dataset.n);
   if (a === "note-due") {
     dueOpen = dueOpen === x?.id ? 0 : x?.id || 0;
+    if (dueOpen) menuOpen(`[data-a="note-due"][data-n="${x.id}"]`, ".dk-due-pop", () => { if (dueOpen === x.id) { dueOpen = 0; rail(); } });
     rail();
     if (dueOpen) ctx.tocEl.querySelector(".dk-due-pop button")?.focus();
     return true;

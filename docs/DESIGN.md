@@ -706,6 +706,11 @@ five kinds plus the icon button.
 - **Cards** (the aside; later Home and the update card): `--bg-raise`,
   `--r-md`, `--shadow-1`, 16 px padding, a `.label` title, at most one
   primary action.
+- **What shuts a menu** is one rule, `ui/pop.js` (2.8), for `#ctx` and for
+  every box that opens under a button: its button again, a press outside
+  (which still does what it landed on), Esc (which gives the focus back to
+  the button and does nothing else), or another menu. A new one calls `open`
+  with its button, its box and how to shut it, and adds no listener.
 - **Menus** (`#ctx` is the model): arrows, Home/End, typeahead; Esc or a
   chosen item returns focus to the row it came from, unless the item moves
   focus itself (Rename, Show desk, Open). Order: open → change → rule →

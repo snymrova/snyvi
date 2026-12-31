@@ -24,6 +24,19 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "board-floor"
+since = "2.8.0"
+title = "A board you can find your way on"
+line = "The bar keeps its title, the list of every section and the zoom in place, however many sections there are, and names no longer cover each other. Double-click a section, or press Enter on it, to read it; Tab and the arrow keys step between them; a right-click has everything the bar has. Esc drops what you picked and stays on the board."
+
+[[feature]]
+id = "one-menu-rule"
+since = "2.8.0"
+title = "Press ⋯ again and it closes"
+line = "Every menu now closes the same way: its button again, a press anywhere else, or Esc, which gives the keyboard back to the button and leaves you where you were."
+small = "yes"
+
+[[feature]]
 id = "two-windows"
 since = "2.7.0"
 title = "Two organizations, two windows"

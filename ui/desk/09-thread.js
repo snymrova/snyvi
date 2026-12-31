@@ -114,7 +114,11 @@ function threadLine(d, pane, esc) {
 /** The one card (ui/turn.js, 1.64 C1): the desk's own, moved out so the
  *  corner and Home draw the very same. Fetched with the desk; a tray drawn
  *  before it is in is drawn again once it is. */
-let T = null;
+let T = null, menuRule = null;
+/** What shuts a menu: the one rule (ui/pop.js). Those the rail and the tray
+ *  draw from a value here tell it where their button and their box are. */
+import(`/assets/pop.js${new URL(import.meta.url).search}`).then(m => { menuRule = m; }, () => {});
+const menuOpen = (btn, box, shut) => menuRule?.open({ btn: () => menuRule.first(btn), box: () => menuRule.first(box), shut });
 import(`/assets/turn.js${new URL(import.meta.url).search}`).then(m => { T = m; m.style(); if (ctx && current()) rail(); }, () => {});
 
 /** The questions opened whole in the tray, by turn id; whether the rows
@@ -704,7 +708,16 @@ function laterTurns(key) {
  *  answers. */
 async function laterAct(a, b, d) {
   const key = b.dataset.k;
-  if (a === "tn-lt-open") { tLater.not = false; tLater.key = tLater.key === key ? "" : key; return rail(); }
+  if (a === "tn-lt-open") {
+    tLater.not = false; tLater.key = tLater.key === key ? "" : key;
+    if (tLater.key) menuOpen(`#onyou [data-a="tn-lt-open"][data-k="${key}"]`, "#onyou .tn-later", () => {
+      if (tLater.key !== key) return;
+      tLater.key = ""; tLater.not = false;
+      if (thField?.kind === "not") { thField = null; thDraft = ""; }
+      rail();
+    });
+    return rail();
+  }
   if (a === "tn-lt-not") { tLater.key = key; tLater.not = true; thField = { kind: "not", id: key }; thDraft = ""; return rail(); }
   if (a === "tn-lt") return laterGo(d, key, b.dataset.v, "");
 }

@@ -255,6 +255,10 @@ code > .rf { font-family: var(--sans); }
 let c = null, el = null;
 /** The one card (ui/turn.js, 1.64 C1): the desk's, drawn here too. */
 let T = null;
+/** What shuts a menu: the one rule (ui/pop.js). Later and Keep on are drawn
+ *  from a value here; they tell it where their button and their box are. */
+let P = null;
+const menuOpen = (btn, box, shut) => P?.open({ btn: () => P.first(btn), box: () => P.first(box), shut });
 /** On you's mark: a raised hand, what is handed to the reader (`hand_over`).
  *  It wore the Inbox's tray, and Inbox is what came to read, not what only
  *  the reader can do. The desk's corner draws it from here too. */
@@ -291,6 +295,7 @@ const L = {
 export function init(ctx) {
   c = ctx;
   document.head.append(Object.assign(document.createElement("style"), { id: "corner-drawn", textContent: CSS }));
+  import(`/assets/pop.js${new URL(import.meta.url).search}`).then(m => { P = m; }, () => {});
   import(`/assets/turn.js${new URL(import.meta.url).search}`).then(m => { T = m; T.style(); redraw(); }, () => {});
   document.addEventListener("pointerdown", pressed, true);
   // A card's field (Other…, Something's off…, Not mine…): Enter says it,
@@ -1003,7 +1008,11 @@ const dueWords = at => { const d = new Date(at * 1000); return `${d.toLocaleStri
 
 function oyAct(a, b) {
   const key = b.dataset.k, r = key && key[0] !== "/" ? oyFind(key) : null;
-  if (a === "cn-oy-x") { L.pop = L.pop === key ? "" : key; return redraw(); }
+  if (a === "cn-oy-x") {
+    L.pop = L.pop === key ? "" : key;
+    if (L.pop) menuOpen(`[data-a="cn-oy-x"][data-k="${window.CSS.escape(key)}"]`, ".tn-later", () => { if (L.pop === key) { L.pop = ""; redraw(); } });
+    return redraw();
+  }
   if (a === "cn-oy-open") { if (L.open && !c.onDesk()) closeTray(false); return c.showDoc(key); }
   if (a === "cn-oy-copy") return oyCopy(key, b);
   if (a === "cn-oy-undo") {
@@ -1412,7 +1421,17 @@ const sentFor = (w, v) => ({
 function tnAct(a, b) {
   const t = L.tn, id = +b.dataset.w || 0, w = id ? tnAll().get(id) : null;
   if (!a.startsWith("tn-lt")) { t.later = ""; t.not = false; }
-  if (a === "tn-lt-open") { const k = b.dataset.k; t.not = false; t.later = t.later === k ? "" : k; return redraw(); }
+  if (a === "tn-lt-open") {
+    const k = b.dataset.k;
+    t.not = false; t.later = t.later === k ? "" : k;
+    if (t.later) menuOpen(`[data-a="cn-tn-lt-open"][data-k="${k}"]`, ".tn-later", () => {
+      if (t.later !== k) return;
+      t.later = ""; t.not = false;
+      if (t.field?.kind === "not") { t.field = null; t.draft = ""; }
+      redraw();
+    });
+    return redraw();
+  }
   if (a === "tn-lt-not") { t.later = b.dataset.k; t.not = true; t.field = { kind: "not", id: b.dataset.k }; t.draft = ""; return redraw(); }
   if (a === "tn-lt") return tnLater(b.dataset.k, b.dataset.v, "");
   if (a === "tn-more") { if (!t.open.delete(id)) t.open.add(id); return redraw(); }
@@ -1552,6 +1571,7 @@ async function offerUndo(id) {
 /** Keep on ▾: the desks, read when the list first opens. */
 async function keepList(id) {
   L.keepOpen = L.keepOpen === id ? 0 : id;
+  if (L.keepOpen) menuOpen(`[data-a="cn-keep"][data-k="${id}"]`, ".cn-keepl", () => { if (L.keepOpen === id) { L.keepOpen = 0; redraw(); } });
   redraw();
   if (!L.keepOpen || L.desks) return;
   try { L.desks = (await c.deskApi("/api/desks")).desks || []; } catch { L.desks = []; }

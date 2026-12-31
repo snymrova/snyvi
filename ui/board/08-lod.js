@@ -244,6 +244,7 @@ function lod() {
     const f = byId.get(el.dataset.id);
     if (!f) continue;
     el.classList.toggle("bd-tiny", f.w * k < LABEL_PX);
+    el.classList.toggle("bd-in", nameIn(f));
     if (f.island) { paintFrame(el, f); continue; }
     const sheet = el.querySelector(".bd-sheet"), key = picKey(f), on = live.has(f.id);
     // Its picture: in the sheet while the section is near, seen while it

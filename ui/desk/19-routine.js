@@ -433,7 +433,12 @@ async function routineAct(a, b, d) {
     ctx.tocEl.querySelector(".rt-new")?.scrollIntoView({ block: "nearest" }); rtCompDraw();
     return true;
   }
-  if (a === "rt-menu") { rtMenu = rtMenu === id ? 0 : id; rail(); if (rtMenu) ctx.tocEl.querySelector(".rt-pop button")?.focus(); return true; }
+  if (a === "rt-menu") {
+    rtMenu = rtMenu === id ? 0 : id;
+    if (rtMenu) menuOpen(`[data-a="rt-menu"][data-r="${id}"]`, ".rt-pop", () => { if (rtMenu === id) { rtMenu = 0; rail(); } });
+    rail(); if (rtMenu) ctx.tocEl.querySelector(".rt-pop button")?.focus();
+    return true;
+  }
   rtMenu = 0;
   if (a === "rt-ended") { rtOpen = { ended: true, err: "" }; rtSheet(); rail(); return true; }
   if (a === "rt-sheet" || a === "rt-history") { rtSheetGet(id, a === "rt-history" ? "runs" : ""); rail(); return true; }

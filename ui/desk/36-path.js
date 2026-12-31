@@ -20,8 +20,8 @@
  * (menu.js `deskItems`), so Home's pill lists them the same way.
  *
  * The board dot -- something drawn since the reader looked -- rides on the
- * desk part, and "Claude made a board · Open" hangs under the pill
- * (33-switch.js), where the way in now is.
+ * desk part; the Undo of a board just removed hangs under the pill
+ * (33-switch.js).
  */
 
 /** The pill's slots, in the head's markup: drawn once, filled on every layout. */
@@ -59,7 +59,7 @@ function lastPart(d, on, bid, sep) {
   if (on === "folder") return "";
   if (on !== "panels") {
     const name = `Board · ${(boardMod && boardMod.name()) || (boardHeads(d).find(b => b.id === bid) || {}).name || bid}`;
-    return `${sep}<button type="button" class="dk-pp dk-pp-v1" data-path="desk" aria-haspopup="menu" aria-expanded="false" data-tip="${esc(name)}${viewBy ? ` · opened by ${esc(viewBy)}` : ""}" data-tip-sub="Esc goes back to the panels">${esc(name)}<i class="dk-pp-v" aria-hidden="true">▾</i></button>`;
+    return `${sep}<button type="button" class="dk-pp dk-pp-v1" data-path="desk" aria-haspopup="menu" aria-expanded="false" data-tip="${esc(name)}${viewBy ? ` · opened by ${esc(viewBy)}` : ""}" data-tip-sub="${ctx.keyHint("ctrl+alt+d")} goes back to the panels">${esc(name)}<i class="dk-pp-v" aria-hidden="true">▾</i></button>`;
   }
   const ps = gridPanes(d).map(p => views.get(p.id)).filter(Boolean);
   if (ps.length < 2) return "";
@@ -126,7 +126,7 @@ export function pathViews() {
   if (!d) return [];
   const on = viewNow(d), heads = boardHeads(d);
   return [
-    { label: "Panels", on: on === "panels", hint: "Esc", run: () => openView("panels") },
+    { label: "Panels", on: on === "panels", hint: on.startsWith("board:") ? "" : "Esc", key: on.startsWith("board:") ? ctx.keyHint("ctrl+alt+d") : "", run: () => openView("panels") },
     { label: "Folder", on: on === "folder", key: ctx.keyHint("ctrl+alt+f"), run: () => openView("folder") },
     ...heads.map(b => ({ label: `Board · ${b.name || b.id}`, on: on === `board:${b.id}`, hint: boardNew(d, b) ? `${boardNew(d, b)} new` : "", run: () => openView(`board:${b.id}`) })),
     { label: heads.length ? "New board…" : "+ New board…", about: "a canvas Claude draws on", run: () => boardsList(true) },
@@ -192,7 +192,9 @@ const PATH_CSS = `
 .dk-vs-b:hover { color: var(--fg); }
 .dk-vs-b[aria-pressed="true"] { color: var(--fg); background: var(--bg-raise, var(--bg)); box-shadow: 0 0 0 1px var(--rule-2); font-weight: 500; }
 .dk-vs-b[aria-expanded="true"] { color: var(--fg); background: var(--rule); }
-.dk-vs-b .dk-pp-dot { position: absolute; top: 4px; right: 6px; }
+/* How many boards have something new, on the segment's own corner: over it,
+   so it comes and goes and nothing in the head moves. */
+.dk-vs-n { position: absolute; top: -8px; right: 2px; padding: 0 5px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-size: var(--fs-micro); font-style: normal; font-weight: 600; line-height: 13px; white-space: nowrap; }
 .dk-head .dk-vs ~ .icon { margin-left: 0; }
 @media (max-width: 860px) { .dk-vs-b { width: 50px; } }
 /* + Panel is one button; what it makes is its menu. In words, at the

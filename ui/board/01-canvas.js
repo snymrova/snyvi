@@ -67,6 +67,7 @@ function applyView() {
   if (world) world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   if (host) host.style.setProperty("--bd-k", String(view.k));
   viewKept();
+  reachMoved();
   lodMoved();
 }
 
@@ -87,11 +88,12 @@ function fit(frames) {
   const fs = frames && frames.length ? frames : shown();
   if (!fs.length || !host) return;
   const x0 = Math.min(...fs.map(f => f.x)), y0 = Math.min(...fs.map(f => f.y));
-  const x1 = Math.max(...fs.map(f => f.x + f.w)), y1 = Math.max(...fs.map(f => f.y + heightOf(f) + 28));
-  const r = { width: hostBox.w, height: hostBox.h };
+  const x1 = Math.max(...fs.map(f => f.x + f.w)), y1 = Math.max(...fs.map(f => f.y + heightOf(f)));
+  // Between the two bars (2.8): the top row's names stood under the board's.
+  const r = { width: hostBox.w, height: Math.max(40, hostBox.h - READ_TOP - FOOT_PX) };
   const k = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN,
-    Math.min((r.width - 2 * FIT_PAD) / Math.max(1, x1 - x0), (r.height - 2 * FIT_PAD) / Math.max(1, y1 - y0))));
-  view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: (r.height - (y1 - y0 + 28) * k) / 2 - (y0 - 28) * k };
+    Math.min((r.width - 2 * FIT_PAD) / Math.max(1, x1 - x0), r.height / Math.max(1, y1 - y0))));
+  view = { k, x: (r.width - (x1 - x0) * k) / 2 - x0 * k, y: READ_TOP + (r.height - (y1 - y0) * k) / 2 - y0 * k };
   applyView();
 }
 
@@ -107,8 +109,9 @@ function wire() {
   wired = new AbortController();
   const on = (type, fn, opts) => host.addEventListener(type, fn, { ...opts, signal: wired.signal });
   on("pointerdown", e => {
-    if (e.button !== 0 || e.target.closest(".bd-bar, .bd-list")) return;
-    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, on: e.target.closest(".bd-frame") };
+    if (e.button !== 0 || e.target.closest(".bd-bar, .bd-list, .bd-ctx")) return;
+    // A press that shut a menu, on the empty board, only shut it (2.8).
+    drag = { spent: !!menuRule?.shutting(), x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, on: e.target.closest(".bd-frame") };
     host.setPointerCapture(e.pointerId);
   });
   on("pointermove", e => {
@@ -125,12 +128,20 @@ function wire() {
     if (!drag) return;
     const d = drag; drag = null;
     host.classList.remove("bd-panning");
-    if (!d.moved) pick(d.on && d.on.dataset.id, e.shiftKey || e.metaKey || e.ctrlKey);
+    if (d.moved || (d.spent && !d.on)) return;
+    const add = e.shiftKey || e.metaKey || e.ctrlKey, id = d.on && d.on.dataset.id;
+    pick(id, add);
+    if (!add) pressed(id, e);
   };
   on("pointerup", end);
   on("pointercancel", () => { drag = null; host.classList.remove("bd-panning"); });
   on("wheel", e => {
+    // Over a box that scrolls, the wheel is the box's; over the chips it
+    // moves along them.
+    if (e.target.closest(".bd-secbox, .bd-look, .bd-hidbox, .bd-ctx")) return;
     e.preventDefault();
+    const chips = e.target.closest(".bd-chips");
+    if (chips) { chips.scrollLeft += e.deltaX || e.deltaY; return; }
     touched = true;
     if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY / 300), e.clientX, e.clientY);
     else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
@@ -146,9 +157,11 @@ function wire() {
     else if (e.key === "f") fit(shown().filter(f => picked.includes(f.id)));
     else if (e.key === "+" || e.key === "=") { touched = true; zoomAt(1.25, cx, cy); }
     else if (e.key === "-") { touched = true; zoomAt(0.8, cx, cy); }
-    else if (e.key === "Escape" && (lookOpen || hiddenOpen)) { lookOpen = false; hiddenOpen = false; paintList(); }
-    else if (e.key === "Escape" && picked.length) pick(null, false);
-    else return;
+    // Esc drops the pick, and stops at the board (2.8): leaving is the
+    // switch's. A box open over it has had its Esc already (ui/pop.js).
+    else if (e.key === "Escape") { if (picked.length) pick(null, false); }
+    else if (!reachKey(e)) return;
     e.preventDefault();
   });
+  reachWire(on);
 }

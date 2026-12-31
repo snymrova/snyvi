@@ -69,7 +69,7 @@ Every `frame_write` is a document version: `board::send` puts the file through
 `ui/desk/33-switch.js`. Each board a row, in the reader's order -- the one
 on screen ticked, "3 new", how many sections -- and a ⋯ with Rename, Move
 up, Move down and Remove. Focus stays on the row acted on; ↑ ↓ move, Enter
-opens, F2 renames, ⌫ removes, Esc goes back out.
+opens, F2 renames, ⌫ removes, Esc shuts it.
 
 | What | Where |
 |---|---|
@@ -263,12 +263,27 @@ whole with `board_arrange`'s `css` (16 KB at most) and reads it in
 
 **What is new.** The desks list carries, for each board, when each shown
 section's file last changed (`marks`). The window counts those newer than
-when the reader last had the board on screen. Since 1.68 a dot on the
-switcher's Boards segment says so in every view, and the boards list counts
-each board's; a board an agent made that this window never had open gets a
-card under the segment once, `Claude made a board · pricing · Open`, naming
-the panel when the `board` event said it (`by`). It stays until opened, put
-away, or the desk left. Board versions stay out of the Inbox, as before.
+when the reader last had the board on screen. The views switch says how many
+other boards have something, `2 new` on Board's corner, over it so nothing in
+the head moves; its tip names them and the boards list counts each one's.
+Until 2.8 a board an agent made had a card under the switch, `Claude made a
+board · pricing · Open`, which lay over the board the reader was on. Board
+versions stay out of the Inbox, as before.
+
+## Reaching a section (2.8, plan e91e53a929)
+
+`ui/board/09-reach.js`. A board opens as a map at 12 to 20 %; this is how the
+reader gets from the map to a section and back.
+
+| | |
+|---|---|
+| The bar | The title left; every section (`10 sections ▾`), hidden, the look and the zoom right. Both keep their places. The chips take what is between, and fade where they are cut |
+| Zoom | `− 19 % +` and Fit, beside the keys `+` `-` `0` `1`. Fit keeps clear of the two bars |
+| To one section | Double-click it, Enter on it, or its row in `10 sections ▾`: full width, never over 100 %, from its top |
+| Keys | Tab reaches the sections (one stop); arrows go to the nearest one that way, what is straight ahead first; Enter zooms, Space picks |
+| Right-click | The foot bar's actions for that section (`actsOf`, one list for both) |
+| Names | Above the sheet where 24 px are free, else inside its top left corner. Never wider than the sheet; size and version on the picked one only |
+| Esc | Shuts what is open, then drops the pick, then does nothing: leaving a board is the views switch or ⌃⌥D |
 
 ## The agent
 

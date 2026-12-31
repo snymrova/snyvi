@@ -93,12 +93,12 @@ export function open(opts) {
   bar = host.querySelector(".bd-bar");
   list = host.querySelector(".bd-list");
   list.addEventListener("click", listClick);
+  list.addEventListener("keydown", secsKey);
   bar.addEventListener("click", barClick);
   bar.addEventListener("submit", barSubmit);
   verAt.clear(); verList.clear();
-  hiddenOpen = false; barMode = ""; barSaid = ""; barUndo = "";
+  boxOpen = ""; barMode = ""; barSaid = ""; barUndo = "";
   addEventListener("message", docSaid);
-  lookOpen = false;
   view = { x: 0, y: 0, k: 1 };
   picked = [];
   fitted = false; touched = false; measured = {};
@@ -106,7 +106,8 @@ export function open(opts) {
   style();
   wire();
   hostMeasure();
-  hostRO = new ResizeObserver(() => { hostMeasure(); lodSoon(); });
+  reachSized();
+  hostRO = new ResizeObserver(() => { hostMeasure(); reachSized(); lodSoon(); });
   hostRO.observe(host);
   applyView();
   paintBar();
@@ -120,10 +121,11 @@ export function close() {
   if (wired) { wired.abort(); wired = null; }
   if (hostRO) { hostRO.disconnect(); hostRO = null; }
   lodClose();
+  reachClose();
   dropDoc();
   htmlOf.clear();
-  if (host) { host.classList.remove("bd", "bd-none", "bd-panning"); host.replaceChildren(); }
-  o = null; host = null; world = null; bar = null; list = null; board = null; picked = []; lookOpen = false;
+  if (host) { host.classList.remove("bd", "bd-none", "bd-panning", "bd-slim"); host.replaceChildren(); }
+  o = null; host = null; world = null; bar = null; list = null; board = null; picked = [];
 }
 
 /** What is picked now, for the views part to carry when the dock changes. */
