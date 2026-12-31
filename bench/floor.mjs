@@ -45,7 +45,14 @@ async function daemon(base, token, win, tmp) {
   const pane = (await page(`/api/desks/${desk}/panes`)).pane.id;
   await page(`/api/panes/${pane}/start`, { cmd: "while :; do read -r x; done" });
   await sleep(400);
-  return { cap, page, agent, desk, pane };
+  // Its panel stopped, its desk gone and its folder closed: one left behind is
+  // the desk "touched last", which Home's note bar then writes to.
+  const end = async () => {
+    await page(`/api/panes/${pane}/stop`).catch(() => {});
+    await page(`/api/desks/${desk}/delete`).catch(() => {});
+    await agent(`/api/browse/${root}/close`).catch(() => {});
+  };
+  return { cap, page, agent, desk, pane, end };
 }
 
 const section = (h, word) => ({ html: `<style>body{margin:0;background:#fff;font:16px system-ui}</style><div style="height:${h}px;padding:20px;box-sizing:border-box">${word}</div>`, w: 760, h });
@@ -122,7 +129,7 @@ export async function menuRuleRows(cdp, base, token, win, tmp) {
       }
       rows.push([`${name}: its button, outside, Esc`, !why.length, why.length ? why.join("; ") : "opens, shuts, shuts, shuts, the focus on its button"]);
     }
-  } finally { await p.end(); }
+  } finally { await p.end(); await d.end(); }
   return rows;
 }
 
@@ -186,6 +193,6 @@ export async function boardFloorRows(cdp, base, token, win, tmp) {
     await sleep(200);
     rows.push(["Esc drops the pick and stops at the board", (await on()) === "" && (await p.ev("location.href")) === href && !!(await p.at(".bd-frame")), (await p.ev("location.href")) === href ? "four Escs, still here" : "it left the board"]);
     rows.push(["the bar keeps its height through all of it", new Set([...heights, await p.ev(`document.querySelector(".bd-list").getBoundingClientRect().height`)]).size === 1, heights.join(", ")]);
-  } finally { await p.end(); }
+  } finally { await p.end(); await d.end(); }
   return rows;
 }
