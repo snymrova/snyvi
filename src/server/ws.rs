@@ -32,8 +32,18 @@ pub(crate) enum Said {
     /// The panes this page is showing, which replaces whatever it showed
     /// before. Each is sent a status, its old text if it has any, and a
     /// snapshot, and then its frames.
+    ///
+    /// `glance` is the ones at the sides of Zen that no desk on this page
+    /// holds (2.9): each is sent its status and its screen, none of its old
+    /// text and none of its scrollback, and is framed once a second. One
+    /// named in both is watched. One that goes from `glance` to `panes` is
+    /// attached again, which is what brings its scrollback.
     #[serde(rename = "watch")]
-    Watch { panes: Vec<String> },
+    Watch {
+        panes: Vec<String>,
+        #[serde(default)]
+        glance: Vec<String>,
+    },
     /// Keys or a paste, for one pane this page is watching.
     #[serde(rename = "in")]
     In { p: String, d: String },
@@ -59,14 +69,47 @@ pub(crate) enum Said {
     },
 }
 
+/// What a page's `watch` comes to: each pane it may have, and whether it is
+/// only glanced at. The watched come first, so past `WATCH_MAX` it is a glance
+/// that goes without; an id that is no pane is left out.
+pub(crate) fn wanted(
+    panes: Vec<String>,
+    glance: Vec<String>,
+    known: impl Fn(&str) -> bool,
+) -> std::collections::HashMap<String, bool> {
+    let mut all = std::collections::HashMap::new();
+    let asked = panes
+        .into_iter()
+        .map(|id| (id, false))
+        .chain(glance.into_iter().map(|id| (id, true)));
+    for (id, glance) in asked {
+        if all.len() >= WATCH_MAX {
+            break;
+        }
+        if !all.contains_key(&id) && crate::pane::valid_id(&id) && known(&id) {
+            all.insert(id, glance);
+        }
+    }
+    all
+}
+
+/// A page coming to a pane: to watch it, or for a glance.
+fn arrive(live: &crate::pane::Live, glance: bool) -> (Vec<String>, broadcast::Receiver<Arc<str>>) {
+    if glance {
+        live.glance()
+    } else {
+        live.attach()
+    }
+}
+
 /// One pane's frames, from its broadcast to this socket. A page that falls so
 /// far behind that the broadcast drops frames for it is not sent the rest:
 /// it is sent a fresh snapshot, which is always right, instead of a diff
 /// against a screen it no longer holds.
 pub(crate) async fn forward(
     live: Arc<crate::pane::Live>,
-    first: Vec<String>,
-    mut rx: broadcast::Receiver<Arc<str>>,
+    glance: bool,
+    (first, mut rx): (Vec<String>, broadcast::Receiver<Arc<str>>),
     out: tokio::sync::mpsc::Sender<Arc<str>>,
 ) {
     for f in first {
@@ -82,7 +125,7 @@ pub(crate) async fn forward(
                 }
             }
             Err(broadcast::error::RecvError::Lagged(_)) => {
-                let (first, fresh) = live.attach();
+                let (first, fresh) = arrive(&live, glance);
                 rx = fresh;
                 for f in first {
                     if out.send(f.into()).await.is_err() {
@@ -184,7 +227,7 @@ pub(crate) async fn desk_session(app: Arc<App>, mut socket: WebSocket) {
     let mut going = app.shutdown.subscribe();
     let mut watching: std::collections::HashMap<
         String,
-        (Arc<crate::pane::Live>, tokio::task::JoinHandle<()>),
+        (Arc<crate::pane::Live>, bool, tokio::task::JoinHandle<()>),
     > = Default::default();
     // The panes this page has out of sight, each one `pace(true)` owed a
     // `pace(false)`: when the page says so, stops watching it, or goes --
@@ -209,53 +252,55 @@ pub(crate) async fn desk_session(app: Arc<App>, mut socket: WebSocket) {
                 };
                 let Ok(said) = serde_json::from_str::<Said>(text.as_str()) else { continue };
                 match said {
-                    Said::Watch { panes } => {
-                        let wanted: std::collections::HashSet<String> = panes
-                            .into_iter()
-                            .filter(|id| crate::pane::valid_id(id))
-                            .filter(|id| matches!(app.store.pane(id), Ok(Some(_))))
-                            .take(WATCH_MAX)
-                            .collect();
-                        watching.retain(|id, (live, task)| {
-                            let keep = wanted.contains(id);
+                    Said::Watch { panes, glance } => {
+                        let wanted = wanted(panes, glance, |id| {
+                            matches!(app.store.pane(id), Ok(Some(_)))
+                        });
+                        watching.retain(|id, (live, glance, task)| {
+                            let keep = wanted.get(id) == Some(&*glance);
                             if !keep {
                                 task.abort();
                                 slowed.set(id, live, false);
                             }
                             keep
                         });
-                        for id in wanted {
+                        for (id, glance) in wanted {
                             if watching.contains_key(&id) {
                                 continue;
                             }
                             let live = app.panes.get(&id);
-                            let (first, rx) = live.attach();
-                            let task = tokio::spawn(forward(live.clone(), first, rx, out.clone()));
-                            watching.insert(id, (live, task));
+                            if glance {
+                                slowed.set(&id, &live, true);
+                            }
+                            let first = arrive(&live, glance);
+                            let task =
+                                tokio::spawn(forward(live.clone(), glance, first, out.clone()));
+                            watching.insert(id, (live, glance, task));
                         }
                     }
                     // Only for a pane this page is watching: a page cannot type
-                    // into a pane it is not showing.
+                    // into a pane it is not showing, nor into one it only
+                    // glances at.
                     Said::In { p, d } => {
-                        if let Some((live, _)) = watching.get(&p) {
+                        if let Some((live, false, _)) = watching.get(&p) {
                             live.input(d.as_bytes(), &app.panes);
                         }
                     }
                     Said::Size { p, c, r } => {
-                        if let Some((live, _)) = watching.get(&p) {
+                        if let Some((live, ..)) = watching.get(&p) {
                             live.resize(c, r);
                         }
                     }
                     Said::Pace { slow } => {
-                        for (id, (live, _)) in &watching {
-                            slowed.set(id, live, slow.contains(id));
+                        for (id, (live, glance, _)) in &watching {
+                            slowed.set(id, live, *glance || slow.contains(id));
                         }
                     }
                     // Straight back on this socket, not the pane's broadcast:
                     // only this page asked. It lands above what the page holds,
                     // so its order among the frames does not matter.
                     Said::More { p, before, n, old } => {
-                        let Some((live, _)) = watching.get(&p) else { continue };
+                        let Some((live, false, _)) = watching.get(&p) else { continue };
                         let Some(f) = live.more(old, before, n.min(crate::screen::KEEP_LINES)) else { continue };
                         if socket.send(Message::Text(f.into())).await.is_err() {
                             break;
@@ -265,7 +310,7 @@ pub(crate) async fn desk_session(app: Arc<App>, mut socket: WebSocket) {
             }
         }
     }
-    for (_, (_, task)) in watching {
+    for (_, (.., task)) in watching {
         task.abort();
     }
 }

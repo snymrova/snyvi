@@ -1028,7 +1028,7 @@ than hidden, and its tooltip says why -- `Wrap · no code on this page`,
 `Font · code is always monospace`. Clicking it, or pressing its key,
 gives the same answer instead of silently doing nothing. On a desk they
 mean the desk's own things: **width** shows the focused panel
-in full view, as `⌃⌥Z` does, and **Aa** sets the terminal's text size --
+in Zen, as `⌃⌥Z` does, and **Aa** sets the terminal's text size --
 Small, Normal, Large, Larger -- for every panel on every desk. Inside a
 panel, `⌃=` and `⌃-` step it and `⌃0` puts it back to Normal, as in
 most terminals; readline's undo, which `⌃-` used to send, is still
@@ -1783,7 +1783,7 @@ running on underneath. The tab's lists the
 tabs; the panel's lists the panels with what each is doing.
 
 `⌃⌥H` goes Home from any desk, and Esc steps out -- a board or the page
-back to the panels, full view back to the grid, the panels out to Home
+back to the panels, Zen back to the grid, the panels out to Home
 -- whenever no panel and no field has the keyboard (in a panel, Esc is
 its program's). Home's own pill lists the desks the same way, and Ctrl K
 with nothing typed lists them first. When an agent on another desk asks
@@ -1799,7 +1799,45 @@ Back and Forward know the moves on a desk too. Another tab, or a panel
 brought into sight from its `[n]` chip, is a step: Back puts the tab and
 the panel you had back, and its tip says where it goes, "Back to
 breeds-of-dogs · 2 · photos". Presses a moment apart are one step, so
-stepping through the panels with `⌃⌥]` in full view is one Back.
+stepping through the panels with `⌃⌥]` in Zen is one Back. Turning into
+another desk's panel is a step too, once you stop on it.
+
+### Zen
+
+`⌃⌥Z`, the ⤢ in a panel's head or a double-click on the head puts that
+panel in front, on its own, and the same way out brings the grid back. Its
+two neighbours stand at its sides, dimmed, and the rest of the ring goes
+round behind them:
+
+```text
+  ┌──────────┐   ┌──────────────────────────────┐   ┌──────────┐
+  │ tests  3 │   │ 1  zen mode         working  │   │ 1  reels │
+  │          │   │                              │   │          │
+  └──────────┘   └──────────────────────────────┘   └──────────┘
+          snyvi ━━ ●     OMD 3     Studio 1     Every desk
+          Studio · reels asks: which music for the intro?
+```
+
+- `⌃⌥]` and `⌃⌥[` turn it, and so does a click on a side. The keyboard moves
+  with the press, so you can type at once. A click on a side only turns: it
+  is never passed to the program there.
+- `⌃⌥Enter` goes to the next panel that asks you something. The foot says
+  who asks, and what, before you go. It never turns by itself.
+- `⌃⌥1` to `⌃⌥4` are the panels of the tab in front, as in the grid.
+
+**How far it goes** is yours: the button at the foot's end, or *Zen goes
+round* in the desk's ⋯. *This desk* is every panel of every tab. *Every desk*
+adds the other desks of this organization, and *Every organization* the rest.
+Then each panel wears its desk's name, and the foot gives each other desk a
+name and a count, amber when one of its panels asks. Another desk's panel is
+in the ring while it runs or asks; a stopped one is never started because you
+passed it. A desk you stop on is opened, so its notes, keys and documents are
+the ones around you; one you pass is not. A desk another window shows is left
+out. The choice is kept on this machine.
+
+Panels in the back are not in the ring: `⌃⌥B` opens them over it. In a window
+too narrow for sides the panel fills the window, and with one panel there is
+only that one. A document opened from Zen comes back to it with its ✕.
 
 ### Tabs in a desk
 

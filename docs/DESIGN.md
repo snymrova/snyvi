@@ -227,7 +227,7 @@ movement (§7.3).
 | permanently erasing | **Delete**, only in Reset and prune | anywhere else |
 | ticked notes out of view | **Remove done notes** | Clear done |
 | a terminal on a desk | **panel** (UI, MCP text, `client.rs`) | pane, tab |
-| one panel filling the desk | **Full view** / **Back to the grid** | the other four names |
+| one panel in front, its neighbours at its sides | **Zen** / **Back to the grid** | Full view, Focus mode, zoom |
 | making a desk | **New desk** | the other five names |
 | changing a note | **Edit** | Rename |
 | a cap | **a desk holds N** | limit, max |

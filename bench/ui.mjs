@@ -310,7 +310,8 @@ async function main() {
     await section("nothing lost on a desk when snyvi says no", () => deskLossRows(cdp, base, token));
     await section("a desk's gallery in its rail", () => galleryRows(cdp, base, token));
     await section("the keys sheet: Claude as, then keys", () => keysSheetRows(cdp, base));
-    await section("panels: full view, moved, linked, and their menus", () => panelRows(cdp, base, token));
+    await section("panels: Zen, moved, linked, and their menus", () => panelRows(cdp, base, token));
+    await section("2.9: Zen, a ring past one desk", () => zenRows(cdp, base, token));
     await section("panels in the back: a chip, a drawer, one that dies", () => backPanelRows(cdp, base));
     await section("#228: the lanes, a head's with its rows'", () => laneRows(cdp, base));
     await section("#217: tabs in a desk, made, named, stepped, closed", () => tabRows(cdp, base));
@@ -3631,7 +3632,109 @@ async function deskLossRows(cdp, base, token) {
   return rows;
 }
 
-/** 1.6's desk: a panel in full view fills the window and comes back; a head
+/** 2.9 (plan 87dc423b3c): Zen's ring past one desk. The keyboard moves with
+ *  the press, a panel of another desk is typed into before its desk is open,
+ *  a run of turns opens one desk and not each, a stopped panel elsewhere is
+ *  neither in the ring nor started, ⌃⌥Enter finds who asks, and leaving
+ *  leaves the grid as it was with nothing of Zen in the page. */
+async function zenRows(cdp, base, token) {
+  const rows = [];
+  const cap = (await (await fetch(`${base}/api/capability`, { method: "POST", headers: { "x-snyvi-window": windowSecret } })).json()).capability;
+  const H = { "x-snyvi-capability": cap, "content-type": "application/json" };
+  const post = async (path, body = {}) => (await fetch(base + path, { method: "POST", headers: H, body: JSON.stringify(body) })).json().catch(() => ({}));
+  const mk = async (name, cmds) => {
+    const d = await post("/api/desks", { name }), desk = d.desk ? d.desk.id : d.id, ids = [];
+    for (const cmd of cmds) { const id = (await post(`/api/desks/${desk}/panes`)).pane.id; ids.push(id); if (cmd) await post(`/api/panes/${id}/start`, { cmd }); }
+    return { desk, ids };
+  };
+  // By its path: the bench's panels have a PATH of its own, with no `cat` on it.
+  const cat = `echo ready; exec ${execFileSync("sh", ["-c", "command -v cat"], { encoding: "utf8" }).trim()}`;
+  const a = await mk("zen a", [cat, cat, cat]), b = await mk("zen b", [cat, null]), c = await mk("zen c", [cat]);
+  await post("/api/orgs", { name: "Zen Co", desks: [a.desk, b.desk, c.desk] });
+  const { targetId, sessionId } = await tab(cdp);
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${prelude})(); try { localStorage.getItem("snyvi.zen.reach") || localStorage.setItem("snyvi.zen.reach", "org"); } catch {}` }, sessionId);
+  const q = new Driver(cdp, sessionId);
+  const until = async (expr, tries = 60) => { for (let i = 0; i < tries; i++) { if (await q.ev(expr)) return true; await sleep(100); } return false; };
+  const chord = async (key, code, vk) => { for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers: 3 }, sessionId); };
+  const next = () => chord("]", "BracketRight", 221), prev = () => chord("[", "BracketLeft", 219);
+  const type = async s => { for (const ch of s) await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, code: `Key${ch.toUpperCase()}`, text: ch, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) }, sessionId); };
+  const mid = `document.querySelector(".dk-grid > .pn:not(.zn-out)")?.dataset.id`;
+  const text = `document.querySelector(".dk-grid > .pn:not(.zn-out) .pn-scr")?.textContent || ""`;
+  const status = async id => (await (await fetch(`${base}/api/desks`, { headers: H })).json()).desks.flatMap(d => d.panes).find(p => p.id === id)?.status;
+  try {
+    await q.goto(`${base}/desk/${a.desk}#cap=${cap}`);
+    await until(`document.querySelectorAll(".dk-grid > .pn").length === 3 && /ready/.test(document.querySelector('.pn[data-id="${a.ids[0]}"] .pn-scr')?.textContent || "")`);
+    await q.ev(`window.__posts = []; { const f = window.fetch; window.fetch = (u, o) => { if (o && o.method === "POST") __posts.push(String(u)); return f(u, o); }; } 1`);
+    await q.clickOn(`.pn[data-id="${a.ids[0]}"] .pn-body`);
+    await chord("z", "KeyZ", 90);
+    const sides = await until(`document.querySelectorAll(".zn-side").length === 2 && [...document.querySelectorAll(".zn-side canvas")].every(x => x.width > 0)`);
+    const at = await q.ev(`({ mid: ${mid}, l: document.querySelector(".zn-side.l")?.dataset.zn, r: document.querySelector(".zn-side.r")?.dataset.zn, lb: document.querySelector(".zn-side.l .zn-badge")?.textContent, px: [...document.querySelectorAll(".zn-side canvas")].map(x => x.width).join(" and "), ids: [...document.querySelectorAll(".zn-dots [data-zn]")].map(x => x.dataset.zn), foot: document.querySelector(".zn-dots")?.innerText.replace(/\\s+/g, " ").trim() })`);
+    const parked = await status(b.ids[1]);
+    rows.push(["Zen has a neighbour at each side, the left one from another desk", sides && at.mid === a.ids[0] && at.r === a.ids[1] && at.l === c.ids[0] && /zen c$/.test(at.lb || ""),
+      `middle ${a.ids.indexOf(at.mid) + 1} of 3, right ${a.ids.indexOf(at.r) + 1}, left "${at.lb}"; the foot: "${at.foot}"${sides ? "" : `; the sides are ${at.px} px wide`}`]);
+
+    await next(); await type("one");
+    const one = await until(`${mid} === "${a.ids[1]}" && /one/.test(${text})`);
+    rows.push(["⌃⌥] turns, and what is typed at once is the next panel's", one, one ? "\"one\", in panel 2" : `the middle says "${(await q.ev(text)).trim().slice(0, 60)}"`]);
+
+    await sleep(900);
+    await next(); await sleep(900);
+    await next(); await type("two");
+    const early = await q.ev("location.pathname");
+    const two = await until(`location.pathname === "/desk/${b.desk}" && ${mid} === "${b.ids[0]}" && /two/.test(${text})`);
+    const kept = await q.ev(`document.activeElement?.closest(".pn")?.dataset.id === ${mid} && !!document.querySelector(".dk.zen") && document.querySelector(".dk-name")?.textContent`);
+    rows.push(["turned into another desk: typed into at once, and its desk opens with the keyboard still there", two && kept === "zen b",
+      !two ? `at ${await q.ev("location.pathname")}, the middle says "${(await q.ev(text)).trim().slice(0, 60)}"` : kept !== "zen b" ? "the keyboard or Zen was lost on the way" : `"two" typed at ${early}, then ${await q.ev("location.pathname")} in Zen, the keyboard still in it`]);
+
+    // From b's first: its second (in the ring now that b is open), c, and two
+    // of a's -- faster than a turn takes.
+    await q.ev(`__posts.length = 0, 1`);
+    for (let i = 0; i < 4; i++) { await next(); await sleep(60); }
+    await until(`location.pathname === "/desk/${a.desk}"`); await sleep(500);
+    const visits = await q.ev(`__posts.filter(u => /\\/visit$/.test(u)).join(" ")`);
+    rows.push(["a run of turns opens the desk it stops on, and no other", visits === `/api/desks/${a.desk}/visit` && await q.ev(mid) === a.ids[1], `${visits || "none"} visited, on panel ${a.ids.indexOf(await q.ev(mid)) + 1}`]);
+
+    await fetch(`${base}/api/panes/${c.ids[0]}/agent`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ state: "needs_you" }) });
+    const said = await until(`/zen c/.test(document.querySelector(".zn-line")?.textContent || "") && !!document.querySelector(".zn-desk.ask")`, 80);
+    await chord("Enter", "Enter", 13);
+    const asked = await until(`${mid} === "${c.ids[0]}" && location.pathname === "/desk/${c.desk}"`);
+    rows.push(["the foot says who asks on another desk, and ⌃⌥Enter goes there", said && asked, !said ? `the foot's line reads "${await q.ev(`document.querySelector(".zn-line")?.textContent`)}"` : asked ? "zen c, amber, and then in front" : `on ${await q.ev("location.pathname")}`]);
+
+    await sleep(900);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+    await prev();
+    const calm = await q.ev(`document.getAnimations().filter(x => x.effect?.target?.closest?.(".dk.zen")).length`);
+    await until(`location.pathname === "/desk/${b.desk}"`);
+    rows.push(["with motion reduced a turn does not glide", calm === 0 && await q.ev(mid) === b.ids[1], calm ? `${calm} animations` : "none, and the panel is there"]);
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] }, sessionId);
+
+    await sleep(900);
+    await chord("z", "KeyZ", 90);
+    const out = await until(`!document.querySelector(".zn, .zn-side, .zn-badge, .zn-out") && document.querySelectorAll(".dk-grid > .pn").length === 2 && location.pathname === "/desk/${b.desk}"`);
+    rows.push(["leaving is the grid of the desk it ended on, with nothing of Zen left", out, out ? "zen b's two panels" : `${await q.ev(`document.querySelectorAll(".zn, .zn-side, .zn-badge, .zn-out").length`)} of Zen's boxes left, at ${await q.ev("location.pathname")}`]);
+    rows.push(["a stopped panel of another desk is not in the ring, and Zen does not start it", !!parked && !parked.running && !at.ids.includes(b.ids[1]), parked?.running ? "it runs" : `${at.ids.length} panels the foot can go to, it not among them`]);
+
+    await q.ev(`localStorage.setItem("snyvi.zen.reach", "desk"), 1`);
+    await q.goto(`${base}/desk/${a.desk}#cap=${cap}`);
+    await until(`document.querySelectorAll(".dk-grid > .pn").length === 3`);
+    await q.clickOn(`.pn[data-id="${a.ids[0]}"] .pn-body`);
+    await chord("z", "KeyZ", 90);
+    await until(`document.querySelectorAll(".zn-side").length === 2`);
+    const own = await q.ev(`({ l: document.querySelector(".zn-side.l")?.dataset.zn, badge: [...document.querySelectorAll(".zn-badge")].some(x => x.textContent), desks: document.querySelectorAll(".zn-desk").length })`);
+    rows.push(["kept to this desk, the ring is its panels and they wear no name", own.l === a.ids[2] && !own.badge && !own.desks, `left is panel ${a.ids.indexOf(own.l) + 1}, ${own.desks} other desks in the foot`]);
+    await q.width(820);
+    const narrow = await until(`!document.querySelector(".zn") && document.documentElement.dataset.full === "1" && document.querySelectorAll(".dk-grid > .pn").length === 1 && document.querySelector(".dk-grid > .pn").offsetWidth > innerWidth - 60`, 30);
+    rows.push(["in a narrow window there are no sides: the panel fills it", narrow, narrow ? "at 820 px" : `${await q.ev(`document.querySelector(".dk-grid > .pn")?.offsetWidth`)} px of 820`]);
+    await q.wide();
+    await chord("z", "KeyZ", 90);
+  } finally {
+    for (const d of [a, b, c]) await post(`/api/desks/${d.desk}/delete`).catch(() => {});
+    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+  }
+  return rows;
+}
+
+/** 1.6's desk: a panel in Zen stands in front and comes back; a head
  *  dragged onto another panel trades their places, and so does ⌃⌥⇧ and an
  *  arrow, the daemon renumbering them; a link a program printed opens on a
  *  Ctrl-click and only then; the context menu on a panel, a note and a
@@ -3711,19 +3814,19 @@ async function panelRows(cdp, base, token) {
     rows.push(["the context hover says how much usage is left", !!usage1 && usage2,
       !usage1 ? `the hover's second line read "${await q.ev(subOf)}"` : !usage2 ? "a fresher reading from the other panel did not reach it" : `"${usage1}", and the other panel's newer reading`]);
 
-    // Full view, from the head's button, and back by the key.
+    // Zen, from the head's button, and back by the key.
     await q.hoverOn(`${P(pa)} .pn-head`);
     await q.clickOn(`${P(pa)} .pn-full`);
-    await sleep(300);
+    await sleep(700);
     const fv = await q.ev(`(() => { const p = document.querySelector('${P(pa)}'); return { full: document.documentElement.dataset.full === "1", side: getComputedStyle(document.querySelector("#side")).display,
-      w: Math.round(p.getBoundingClientRect().width), W: innerWidth, other: !!document.querySelector('${P(pb)}')?.isConnected, tab: !!document.querySelector('.dk-tabs [data-focus="${pb}"]') }; })()`);
-    rows.push(["⤢ puts a panel in full view", fv.full && fv.side === "none" && fv.w > fv.W - 60 && !fv.other && fv.tab,
-      !fv.full ? "the window was not told" : fv.side !== "none" ? "the sidebar is still there" : fv.w <= fv.W - 60 ? `the panel is ${fv.w} px of ${fv.W}` : !fv.tab ? "the other panel has no tab" : `${fv.w} of ${fv.W} px, no sidebar, the other panel a tab`]);
+      w: Math.round(p.getBoundingClientRect().width), W: innerWidth, other: !!document.querySelector('${P(pb)}')?.isConnected, at: document.querySelector('.zn-side.r[data-zn="${pb}"] canvas')?.width || 0, sides: document.querySelectorAll(".zn-side").length, tab: !!document.querySelector('.dk-tabs [data-focus="${pb}"]') }; })()`);
+    rows.push(["⤢ puts a panel in Zen, the other at its side", fv.full && fv.side === "none" && fv.w >= 600 && fv.w < fv.W && !fv.other && fv.tab && fv.sides === 1 && fv.at > 0,
+      !fv.full ? "the window was not told" : fv.side !== "none" ? "the sidebar is still there" : fv.w < 600 || fv.w >= fv.W ? `the panel is ${fv.w} px of ${fv.W}` : !fv.tab ? "the other panel has no tab" : fv.sides !== 1 || !fv.at ? `${fv.sides} sides, the other panel's ${fv.at} px wide` : `${fv.w} of ${fv.W} px, no sidebar, the other panel a strip at its right`]);
     await q.press("z", { ctrl: true, alt: true });
     await sleep(300);
     const back = await q.ev(`({ full: "full" in document.documentElement.dataset, side: getComputedStyle(document.querySelector("#side")).display, both: document.querySelectorAll(".dk-grid > .pn").length })`);
     rows.push(["and ⌃⌥Z brings the grid back", !back.full && back.side !== "none" && back.both === 2,
-      back.full ? "still in full view" : back.side === "none" ? "the sidebar did not come back" : `${back.both} panels in the grid`]);
+      back.full ? "still in Zen" : back.side === "none" ? "the sidebar did not come back" : `${back.both} panels in the grid`]);
 
     // A head dragged onto the other panel, then the keys the other way.
     const from = await q.ui("center", `${P(pa)} .pn-head`), to = await q.ui("center", `${P(pb)} .pn-body`);
@@ -3773,7 +3876,7 @@ async function panelRows(cdp, base, token) {
     // The menu on a panel's head: it names the panel, and Close asks twice.
     await rightOn(`${P(pa)} .pn-head`);
     const pm = await q.ev(menu);
-    rows.push(["a right-click on a panel's head opens its menu", !!pm && /^Panel 1/.test(pm.head) && pm.items.some(t => t.startsWith("Full view")) && pm.items.some(t => t.startsWith("Close panel")),
+    rows.push(["a right-click on a panel's head opens its menu", !!pm && /^Panel 1/.test(pm.head) && pm.items.some(t => t === "Zen" || t.startsWith("Zen")) && pm.items.some(t => t.startsWith("Close panel")),
       pm ? `"${pm.head}": ${pm.items.join(" · ")}` : "no menu"]);
     await q.press("Escape", { raw: true });
     const shut = await q.ev(`!document.querySelector("#ctx") || document.querySelector("#ctx").hidden`);
@@ -4701,7 +4804,7 @@ async function placeRows(cdp, base, token) {
     await p.goto(`${base}/desk/${desk}#cap=${cap}`);
     await until(`(${grid}) === "${pa} ${pb}"`);
 
-    // P7: in full view, panel 2's [2] chip brings it in; that is a step,
+    // P7: in Zen, panel 2's [2] chip brings it in; that is a step,
     // and Back is panel 1 again, its tip saying so by the desk's title.
     await p.clickOn(`.dk-grid > .pn[data-id="${pa}"] .pn-body`);
     await p.press("z", { ctrl: true, alt: true });
@@ -4712,8 +4815,8 @@ async function placeRows(cdp, base, token) {
     const tip = await p.ev(`document.querySelector('.dk-head .nv-b[data-step="-1"]')?.dataset.tip || ""`);
     await p.ev(`history.back(), 1`);
     const backed = on2 && await until(`(${grid}) === "${pa}" && / · 1 · /.test(document.title) && location.pathname === "/desk/${desk}"`);
-    rows.push(["in full view a panel's chip is a step: Back puts the panel before it back, and the tip names it", on2 && backed && /^Back to places · 1 · /.test(tip),
-      !full1 ? `full view left the grid "${await p.ev(grid)}", no [2] chip` : !on2 ? `the grid "${await p.ev(grid)}", title "${await p.ev("document.title")}"` : !/^Back to places · 1 · /.test(tip) ? `the tip says "${tip}"` : !backed ? `Back left ${await p.ev(grid)} in view` : `"${tip}"`]);
+    rows.push(["in Zen a panel's chip is a step: Back puts the panel before it back, and the tip names it", on2 && backed && /^Back to places · 1 · /.test(tip),
+      !full1 ? `Zen left the grid "${await p.ev(grid)}", no [2] chip` : !on2 ? `the grid "${await p.ev(grid)}", title "${await p.ev("document.title")}"` : !/^Back to places · 1 · /.test(tip) ? `the tip says "${tip}"` : !backed ? `Back left ${await p.ev(grid)} in view` : `"${tip}"`]);
     await p.ev(`document.querySelector(".dk-grid > .pn .pn-body")?.focus(); 1`);
     await p.press("z", { ctrl: true, alt: true });
     await until(`(${grid}) === "${pa} ${pb}"`, 30);
@@ -4753,7 +4856,7 @@ async function placeRows(cdp, base, token) {
 }
 
 /** #187: a page one panel sent, opened while another had the focus, goes
- *  back to its sender -- the ✕ says so, the rail marks it, full view
+ *  back to its sender -- the ✕ says so, the rail marks it, Zen
  *  follows, one in the back opens its drawer -- and history's way back
  *  lands where the reader was. */
 /** #188: ⌘K finds files by name in the desks' folders, under the documents,
@@ -5280,8 +5383,8 @@ async function senderRows(cdp, base, token) {
     await read(fromA);
     await q.ev(`${ex}.click(); 1`);
     const followed = await until(`${onRow} === "${pa}"`) && await fullSlot() === 1;
-    rows.push(["in full view of panel 2, the ✕ shows panel 1 in full view", zoomed && followed,
-      !zoomed ? "panel 2's Full view did not take" : `full view on slot ${await fullSlot()}, the focus on ${await q.ev(onRow)}`]);
+    rows.push(["in Zen on panel 2, the ✕ shows panel 1 in Zen", zoomed && followed,
+      !zoomed ? "panel 2's Zen did not take" : `Zen on slot ${await fullSlot()}, the focus on ${await q.ev(onRow)}`]);
     await q.ev(`document.querySelector('${P(pa)} .pn-full').click(); 1`);
     await until(`document.documentElement.dataset.full !== "1"`);
 
@@ -5587,7 +5690,7 @@ async function controlRows(cdp, p, url, browsed, base, token) {
       await drv.unsettings();
       await drv.pointerAway();
       await drv.ev(`(() => { const d = document.documentElement; delete d.dataset.font; localStorage.removeItem("snyvi.font"); return 1; })()`);
-      // On a desk, width is full view, which folds the sidebar the button
+      // On a desk, width is Zen, which folds the sidebar the button
       // sits in away: the way back is the key, as it is for a reader.
       if (!dim && c !== "font") {
         if (await drv.ev(`"full" in document.documentElement.dataset`)) await drv.press("z", { ctrl: true, alt: true });

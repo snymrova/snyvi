@@ -33,10 +33,10 @@ const CHUNK = 64;              // scrollback rows to a chunk, the unit it is put
 let ctx = null;                // what app.js handed `open`
 let sock = null, sockP = null, retry = 0;
 let deskId = null, focused = null, cellW = 7.5;
-/** Full view: the focused pane alone, filling the window -- the sidebar and
+/** Zen: the focused pane alone, filling the window -- the sidebar and
  *  the rail folded away, the rest of the panes as tabs in the desk's head.
  *  A state of the view rather than of a pane, so focusing another pane in
- *  full view shows that one, and the key that went in comes back out.
+ *  Zen shows that one, and the key that went in comes back out.
  *  Kept per desk by the daemon, as the slot it shows (`desks.full_slot`), so
  *  a desk comes back as it was left, after a reload or a restart too; a
  *  close renumbers it with the slots. */

@@ -112,7 +112,7 @@ function viewKey(e) {
   return true;
 }
 
-/* Esc steps out (1.70, plan 94e0a0f735 D3): full view back to the grid, and
+/* Esc steps out (1.70, plan 94e0a0f735 D3): Zen back to the grid, and
  * the panels out to Home. Heard as it bubbles, after the desk's own keys (the
  * drawer, rest, a list), and only with nothing over the page -- a sheet, a
  * dialog, the tray; an open menu has had its Esc before this (ui/pop.js).
@@ -136,7 +136,7 @@ document.addEventListener("keydown", e => {
 });
 
 /** For the ⋯ menu (menu.js): the desk's views, the one on screen marked --
- *  it offers Full view only on the panels. */
+ *  it offers Zen only on the panels. */
 export function viewsHere() {
   const d = current();
   if (!d) return null;
@@ -505,7 +505,7 @@ function dockState(desk, kind, room, codeFile) {
 }
 
 /** The dock's controls, over the right end of the docked panel's head, where
- *  its ⛶ and ✕ were (full view and close are the grid's): another panel when
+ *  its ⛶ and ✕ were (Zen and close are the grid's): another panel when
  *  there are two or more, beside or below, fold. */
 function dockCtl(d, on, st, label) {
   const { esc, glyph } = ctx, ps = gridPanes(d).filter(p => views.has(p.id)), side = st.o === "side";
@@ -643,7 +643,7 @@ const VIEWS_CSS = `
 .dk-dbtn:disabled { opacity: .35; cursor: default; background: none; }
 .dk-dpick select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font: inherit; }
 /* The panel says its own name once, in its own head: the dock's controls
-   take the end of it, where ⛶ and ✕ stood -- full view and close are the
+   take the end of it, where ⛶ and ✕ stood -- Zen and close are the
    grid's. A docked panel is narrow, so its branch goes and its page chip
    gives way first. */
 .dk-dock-b .pn-head > :is(.pn-full, .pn-x, .pn-git) { display: none; }

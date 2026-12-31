@@ -132,6 +132,30 @@ fn only_a_frame_carrying_a_live_capability_opens_a_desk() {
     assert!(!hello_allows(&caps, Some("not json at all")));
 }
 
+/// What Zen asks for (2.9): a pane at a side is a glance, the one in the
+/// middle is watched, and one named as both is the middle. A page from before
+/// Zen names no glance and is understood as it was.
+#[test]
+fn a_glance_is_not_a_watch_and_a_watch_wins() {
+    use super::ws::{wanted, Said, WATCH_MAX};
+    let id = |n: usize| format!("{n:032x}");
+    let all = wanted(vec![id(1), id(2)], vec![id(2), id(3), id(9)], |x| {
+        x != id(9)
+    });
+    assert_eq!(all.len(), 3);
+    assert_eq!(
+        (all[&id(1)], all[&id(2)], all[&id(3)]),
+        (false, false, true)
+    );
+    // Past the cap the glances go without, never the watched.
+    let many: Vec<String> = (0..WATCH_MAX).map(id).collect();
+    let all = wanted(many, vec![id(900)], |_| true);
+    assert_eq!(all.len(), WATCH_MAX);
+    assert!(all.values().all(|glance| !glance));
+    let old: Said = serde_json::from_str(r#"{"t":"watch","panes":[]}"#).unwrap();
+    assert!(matches!(old, Said::Watch { glance, .. } if glance.is_empty()));
+}
+
 /// `window=1` is forgeable, so the desk path must never read it. The two
 /// window signals were allowed to coexist on exactly this condition: the
 /// count answers "how many are reading", the capability answers "may this

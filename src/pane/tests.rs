@@ -432,6 +432,57 @@ async fn a_pane_runs_a_process_and_its_output_arrives_as_frames() {
     assert!(text.contains(&format!("pane={id}")), "{text}");
 }
 
+/// Zen's side (2.9): a glance is the screen as it is and nothing that went
+/// by before it; the attach that follows, when the pane becomes the middle,
+/// brings the scrollback too.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_glance_brings_the_screen_and_an_attach_after_it_the_scrollback() {
+    let dir = crate::store::tempdir::Dir::new("snyvi-pane-glance");
+    let (events, _) = broadcast::channel(16);
+    let panes = Panes::new(&dir.path, events);
+    let live = panes.get("0000000000000000000000000000000e");
+    let cwd = dir.path.to_string_lossy().to_string();
+    live.start(
+        Start {
+            cwd: &cwd,
+            root: &cwd,
+            cmd: "i=1; while [ $i -le 40 ]; do echo \"line-$i-said\"; i=$((i+1)); done; exec sleep 30",
+            desk: "d",
+            slot: 1,
+            cols: 80,
+            rows: 10,
+            accent: "",
+            offer: false,
+            args: &[],
+            env: &[],
+            account: 0,
+            back: false,
+        },
+        &panes,
+    )
+    .unwrap();
+    // The screen whole, not the frames: a frame has only the cells that
+    // changed, and "line-40" over "line-39" is two letters.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !live.glance().0[1].contains("line-40-said") {
+        assert!(Instant::now() < deadline, "the panel never said its last");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let side = live.glance().0;
+    assert_eq!(side.len(), 2, "the status and the screen");
+    assert!(side[1].contains("line-40-said"), "{}", side[1]);
+    assert!(!side[1].contains("line-1-said"), "{}", side[1]);
+    assert!(!side[1].contains("\"sb\""), "{}", side[1]);
+    let middle = live.attach().0;
+    let all = middle.last().unwrap();
+    assert!(
+        all.contains("line-1-said") && all.contains("line-40-said"),
+        "{all}"
+    );
+    live.stop();
+}
+
 /// A pane's text goes to disk in pieces -- the lines since the last
 /// write onto the end of one file, the screen into another -- and reads
 /// back as the whole, the same bytes the old whole write would have

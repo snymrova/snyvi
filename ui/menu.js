@@ -499,14 +499,14 @@ function entries(ctx, el, byKey = false) {
   if (el.matches('.dk-path [data-path="desk"], [data-path="home-desks"]')) return capability ? pathEntries(ctx, el) : null;
   // A desk's row in the sidebar, and the ⋯ at the end of the desk's own
   // head (with the keys and the public page since 1.70, head A): one menu, less Show on the desk that is already the page, with
-  // what the head's desk can do besides -- start what is stopped, and full view.
+  // what the head's desk can do besides -- start what is stopped, and Zen.
   if (el.matches("a[data-desk], [data-desk-menu]")) {
     const here = el.matches("[data-desk-menu]"), dk = here && ctx.desk;
     const id = +(el.dataset.desk || el.dataset.deskMenu), d = ctx.state.desks && ctx.state.desks.desks.find(x => x.id === id);
     if (!d || !capability) return null;
     // 1.68: the views are the head's switcher again (plan d2db60758c), and
     // a board is made, renamed and removed in its list: ⋯ is the desk's own.
-    // Which view is up still decides Full view.
+    // Which view is up still decides Zen; its ring's reach unfolds under it.
     const vs = (dk && dk.viewsHere && dk.viewsHere()) || [];
     const { beside, tabs } = plusBeside(here);
     return { head: d.name, items: [
@@ -515,7 +515,8 @@ function entries(ctx, el, byKey = false) {
       // that tab is full (#217); a desk elsewhere, the tab it reopens on.
       !beside && (dk ? dk.newHere : d.panes.filter(p => p.slot <= ctx.state.desks.per_desk).length < ctx.state.desks.per_desk) && { label: "New panel", key: here ? ctx.keyHint("ctrl+alt+n") : "", run: () => dk ? dk.newHere() : newPanel(ctx, id) },
       dk && d.panes.some(p => !(p.status && p.status.running)) && { label: "Start all", run: () => dk.startAll() },
-      dk && d.panes.length && (!vs.length || vs[0].on) && { label: dk.isFull() ? "Back to the grid" : "Full view", key: ctx.keyHint("ctrl+alt+z"), run: () => dk.zoomOn() },
+      dk && d.panes.length && (!vs.length || vs[0].on) && { label: dk.isFull() ? "Back to the grid" : "Zen", key: ctx.keyHint("ctrl+alt+z"), run: () => dk.zoomOn() },
+      ...(dk && dk.zenShows && d.panes.length && ctx.state.desks.desks.length > 1 ? zenItems(ctx, dk) : []),
       { label: "Rename…", key: here ? "" : "F2", moves: 1, run: () => dk ? dk.renameHere() : rename(ctx, el, "desk", id) },
       // 2.6: the Routines tab is there once a routine is; the first starts here.
       dk && dk.newRoutine && { label: "New routine…", about: "a prompt or a command, on a schedule", run: () => dk.newRoutine() },
@@ -552,6 +553,19 @@ function entries(ctx, el, byKey = false) {
     ] };
   }
   return ctx.desk && ctx.desk.actions ? ctx.desk.actions(el) : null;
+}
+
+/** What Zen goes round, folded under the word it is on now. */
+let zenOpen = false;
+function zenItems(ctx, dk) {
+  const open = zenOpen;
+  zenOpen = false;
+  if (open) return [{ section: "Zen goes round" }, ...dk.zenShows()];
+  return [{ label: "Zen goes round", hint: `${dk.zenWord()} ▸`, moves: 1, run: () => {
+    zenOpen = true;
+    // The first choice takes the row's place, and the focus.
+    reopen(ctx, shown.findIndex(e => e.label === "Zen goes round") + 1);
+  } }];
 }
 
 /** One of an organization's sheets, Keys or About (ui/org.js). */

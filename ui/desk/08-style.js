@@ -6,7 +6,7 @@ function style() {
   if (document.getElementById("desk-css")) return;
   const s = document.createElement("style");
   s.id = "desk-css";
-  s.textContent = RAIL_CSS + CSS + THREAD_CSS + ONYOU_CSS + ELSEWHERE_CSS + SIGNIN_CSS + FIRST_CSS + HOVER_CSS + CARDS_CSS + STEPS_CSS + LINKS_CSS + GALLERY_CSS + BACK_CSS + CHANGE_CSS + GROUPS_CSS + VIEWS_CSS + DECISIONS_CSS + CLOSED_CSS + WAYS_CSS + SWITCH_CSS + PATH_CSS;
+  s.textContent = RAIL_CSS + CSS + THREAD_CSS + ONYOU_CSS + ELSEWHERE_CSS + SIGNIN_CSS + FIRST_CSS + HOVER_CSS + CARDS_CSS + STEPS_CSS + LINKS_CSS + GALLERY_CSS + BACK_CSS + CHANGE_CSS + GROUPS_CSS + VIEWS_CSS + DECISIONS_CSS + CLOSED_CSS + WAYS_CSS + SWITCH_CSS + PATH_CSS + ZEN_CSS;
   document.head.append(s);
 }
 
@@ -180,7 +180,7 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 .dk-tabs button { font-family: var(--mono); font-size: 11px; color: var(--fg-3); padding: 2px 5px; border-radius: var(--r-xs); }
 .dk-tabs button.on { color: var(--accent); background: var(--accent-bg); }
 /* A tab out of sight that is waiting on the reader is amber, as the rail is.
- * The one that is on wears the accent; the pane's own ⤡ says full view. */
+ * The one that is on wears the accent; the pane's own ⤡ says Zen. */
 .dk-tabs button.blk { color: var(--warn); font-weight: 600; }
 /* And the window gives the pane everything: no sidebar, no rail, and none of
  * the buttons that would bring them back -- ⤡ or ⌃⌥Z is the way out. The
@@ -215,11 +215,11 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 .dk-strip .ds-open { margin-bottom: 4px; }
 .dk-strip .ds-panels.blk { color: var(--warn); }
 .pn-full:hover, .pn-ren:hover, .pn-hide:hover, .pn-x:hover { background: var(--rule-2); color: var(--fg); }
-/* Full view and ✕ on the focused panel, or the one under the pointer (#227):
+/* Zen and ✕ on the focused panel, or the one under the pointer (#227):
    four panels each showing both was eight controls for one decision. Their
    slots stay, so showing moves nothing; an armed ✕ stays in sight. */
 .pn:not(.on):not(:hover):not(:focus-within) :is(.pn-full, .pn-x:not([data-armed])) { opacity: 0; }
-/* The pen, full view and ✕, on every panel, in the grid and in full view
+/* The pen, Zen and ✕, on every panel, in the grid and in Zen
    alike: three slots of their own at the head's end, quiet at rest and --fg
    under the pointer, so none comes and goes nor lands on the state beside it. */
 :is(.pn-ren, .pn-full, .pn-hide, .pn-x) { flex: none; align-self: center; width: 22px; height: 22px; margin: -4px 0; display: grid; place-items: center; border-radius: var(--r-xs); color: var(--fg-3); transition: background var(--t), color var(--t); }
@@ -229,7 +229,7 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
    rather than beside it -- its negative margin takes back its own width -- so
    it takes no room and its showing moves nothing; seen when the head is
    under the pointer or holds the focus. The right keeps only the window's
-   two: full view and close. */
+   two: Zen and close. */
 .pn-ren { position: relative; z-index: 1; margin: -4px -22px -4px -4px; opacity: 0; background: var(--pn-bg); }
 .pn-head:is(:hover, :focus-within) .pn-ren, .pn-ren:focus-visible { opacity: 1; }
 .pn-cmd { cursor: text; }
