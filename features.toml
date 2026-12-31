@@ -24,6 +24,13 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "zen"
+since = "2.9.0"
+title = "Zen: one panel in front"
+line = "Ctrl Alt Z puts a panel in front of you, with its neighbours at its sides. Ctrl Alt ] and [ turn to the next one, and you can type at once. It goes round this desk, every desk or every organization, as you choose at its foot, and Ctrl Alt Enter takes you to the next panel that asks you something. It takes the place of full view."
+show = "desk .pn-full"
+
+[[feature]]
 id = "board-floor"
 since = "2.8.0"
 title = "A board you can find your way on"

@@ -546,7 +546,7 @@ const ONYOU_CSS = `
  * not asks. */
 const elseOff = new Set();
 function elseLine(d) {
-  const k = ctx.corner?.(), xs = ((k && k.asks && k.asks(d.id)) || []).filter(w => !elseOff.has(w.id));
+  const k = ctx.corner?.(), xs = ((k && k.asks && k.asks(d.id)) || []).filter(w => !elseOff.has(w.id) && !zenSays(w));
   if (!xs.length) return "";
   const { esc } = ctx, w = xs[0], more = xs.length - 1, who = w.desk_name || "Another desk";
   const opts = (w.options || []).slice(0, 4).map(o => `<button type="button" class="tn-opt" data-a="cn-tn-pick" data-w="${w.id}" data-v="${esc(o)}">${esc(o)}</button>`).join("");

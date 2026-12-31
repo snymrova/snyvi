@@ -26,6 +26,7 @@ these rows are what says it still does.
     xvfb-run -a python3 bench/webkit.py --git       a desk at its prompt runs no git
     xvfb-run -a python3 bench/webkit.py --media     80 songs open at once, one plays at once
     xvfb-run -a python3 bench/webkit.py --board     a board of 500 sections, by the screen
+    xvfb-run -a python3 bench/webkit.py --zen       what Zen's ring costs, at 3 panels and at 45
     DISPLAY=:0 python3 bench/webkit.py --desk --display   the real display, recorded
 
 The desk row is a measurement rather than a check: four panels on a desk,
@@ -53,6 +54,12 @@ inside a synchronized update goes on to the page as one frame.
 for two minutes, and how many times the daemon ran `git status` for them:
 at most two dozen in the first minute, while each panel's folder is found,
 and none in the second. A prompt that prints nothing has nothing to ask.
+
+`--zen` is what Zen promises about memory (2.9, plan 87dc423b3c): three places
+however many panels its ring holds. A ring of 45 panels on fifteen desks holds
+what a ring of 3 does; the same desk of four costs no more in Zen than in its
+grid; ninety turns cost no more than ninety desks opened; and at rest there is one panel's
+canvas and two strips, with at most two panels watched past the desk's own.
 
 `--board` is a board by the screen (2.3, plan c825eb544a). A board cost its
 window by its size: every section live HTML, on screen or not, at any zoom.
@@ -121,6 +128,7 @@ DAEMON = "--daemon" in args
 GIT = "--git" in args
 MEDIA = "--media" in args
 BOARD = "--board" in args
+ZEN = "--zen" in args
 DISPLAY = "--display" in args
 UI = os.path.abspath(args[args.index("--ui") + 1]) if "--ui" in args else None
 SECONDS = int(args[args.index("--seconds") + 1]) if "--seconds" in args else 10
@@ -158,6 +166,17 @@ BOARD_ADDS_MB = 60
 BOARD_GROWS_MB = 25
 BOARD_LIVE = 6
 BOARD_MAKE_S = 20
+# Zen, in MB of the web process's private memory: what a ring of 45 may hold
+# over a ring of 3, what Zen may hold over the grid of the same four panels
+# (the same, give or take what a page's collector leaves between two reads),
+# and what ninety turns may leave over ninety desks opened from the sidebar:
+# this engine keeps memory for the next panel either way, 14 to 24 MB in the
+# first round and less in each after, with no panel or strip still alive but
+# those on screen (measured 2026-12-31). And its processor use over the grid's.
+ZEN_RING_MB = 3
+ZEN_GRID_MB = 3
+ZEN_TURNS_MB = 3
+ZEN_EXTRA = 2.0
 # Coming back to a desk whose panels are full: each panel's snapshot drawn
 # within this many ms of its arriving, and none of them bigger than this many
 # KB. The four arrive together and are drawn one after another, so the last
@@ -716,6 +735,149 @@ def pss_mb(pid):
             return next(int(line.split()[1]) for line in f if line.startswith("Pss:")) / 1024
     except (OSError, StopIteration):
         return None
+
+
+def private_mb(pid, v, reads=6):
+    """The web process's private memory, in MB: the least of a few reads, half
+    a second apart, so a collection still to come is not counted."""
+    least = None
+    for _ in range(reads):
+        v.wait(500)
+        try:
+            with open(f"/proc/{pid}/smaps_rollup") as f:
+                mb = sum(int(line.split()[1]) for line in f if line.startswith("Private_")) / 1024
+        except OSError:
+            return None
+        least = mb if least is None else min(least, mb)
+    return least
+
+
+ZEN_KEY = """(c => { (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown',
+  { code: c, key: c, ctrlKey: true, altKey: true, bubbles: true, cancelable: true })); return 1; })('%s')"""
+# What the page has drawn and what it asked the daemon to watch, last.
+ZEN_WATCH = """(() => { const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (m) { try { const j = JSON.parse(m); if (j.t === 'watch') window.__watch = [j.panes.length, (j.glance || []).length]; } catch {}
+    return send.call(this, m); }; return 1; })()"""
+ZEN_SEEN = """JSON.stringify({ on: !!document.querySelector('.dk.zen'), at: location.pathname, watch: window.__watch || [0, 0],
+  full: [...document.querySelectorAll('.pn-cv')].filter(c => c.width > 1).length,
+  strips: [...document.querySelectorAll('.zn-cv')].filter(c => c.width > 1).length,
+  mid: document.querySelector('.dk-grid > .pn:not(.zn-out)')?.dataset.id || '',
+  ring: document.querySelectorAll('.zn-dot').length + [...document.querySelectorAll('.zn-desk i')].reduce((n, i) => n + +i.textContent, 0) })"""
+
+
+def zen_view(base, cap, desk, reach):
+    """A window of its own on `desk`, Zen's reach set, and its web process."""
+    before = web_processes()
+    v = View(f"{base}/desk/{desk}#cap={cap}", (1920, 1080))
+    until(v, "document.querySelectorAll('.dk-grid > .pn').length > 0 && !!document.querySelector('.pn-scr div')", 150)
+    v.js(f"localStorage.setItem('snyvi.zen.reach', '{reach}'); 1")
+    v.js(ZEN_WATCH)
+    v.wait(1500)
+    return v, one_new(before)
+
+
+def zen_on(v):
+    """Into Zen, and at rest there: both sides drawn, and what the page shows."""
+    # A desk left in Zen opens in it, before the reach was set: out first.
+    if v.js("!!document.querySelector('.dk.zen')") == "true":
+        v.js(ZEN_KEY % "KeyZ")
+        v.wait(1000)
+    v.js(ZEN_KEY % "KeyZ")
+    until(v, "[...document.querySelectorAll('.zn-cv')].filter(c => c.width > 1).length === 2")
+    v.wait(1500)
+    return json.loads(v.js(ZEN_SEEN))
+
+
+def zen_rows(env, base):
+    """Zen's promises about memory: see the module comment."""
+    _, cap, H = capability(env, base)
+    rows, all_panes = [], []
+    node, dpid = shutil.which("node") or "node", daemon_pid(base)
+
+    # The same four panels at work, in the grid and then in Zen.
+    desk, panes = make_desk(base, H, "zen four", f"{node} {LOAD}")
+    v, pid = zen_view(base, cap, desk, "desk")
+    try:
+        if working(v).get("working") != 4:
+            return [("Zen on a desk of 4 at work", False, "the four panels never drew their load")]
+        v.js(DESK_WATCH)
+        grid, held = measure(v, pid, dpid), private_mb(pid, v)
+        seen = zen_on(v)
+        zen, held_zen = measure(v, pid, dpid), private_mb(pid, v)
+        # The four go on printing, and what they print is kept: the grid is
+        # measured on either side of Zen, and held against the middle of the two.
+        v.js(ZEN_KEY % "KeyZ")
+        v.wait(1500)
+        measure(v, pid, dpid)
+        held, first = (held + (after := private_mb(pid, v))) / 2, held
+        rows.append(("Zen on a desk of 4 at work", seen["on"] and zen["mean"] <= grid["mean"] + ZEN_EXTRA,
+                     f"{zen['mean'] - grid['mean']:+.1f} points on the grid's {grid['mean']:.0f}% (at most +{ZEN_EXTRA:.0f}): {cost(zen)}"))
+        rows.append(("and holds no more than the grid", held_zen <= held + ZEN_GRID_MB,
+                     f"{held_zen:.1f} MB private, the grid {first:.1f} before and {after:.1f} after (at most +{ZEN_GRID_MB} on the middle of them)"))
+        rows.append(("one canvas and two strips", seen["full"] == 1 and seen["strips"] == 2,
+                     f"{seen['full']} panels and {seen['strips']} strips with pixels"))
+    finally:
+        v.win.destroy()
+        stop(base, H, panes)
+
+    # A ring of 3, and one of 45 on fifteen desks, each in a window of its own.
+    text = "sh -c 'i=0; while [ $i -lt 120 ]; do echo \"line $i of a panel in the ring, said once and still\"; i=$((i+1)); done; exec sleep 9999'"
+    first = None
+    for i in range(15):
+        d, ids = make_desk(base, H, f"ring {i}", text, 3)
+        all_panes += ids
+        first = first or d
+    ids = [x["id"] for x in get_json(base, "/api/desks", H)["desks"] if x["name"].startswith("ring ")]
+    try:
+        got = {}
+        # The ordinary way round, in a window of its own: what turning is held to.
+        v, pid = zen_view(base, cap, first, "desk")
+        try:
+            opened = private_mb(pid, v)
+            for i in range(90):
+                v.js(f"document.querySelector('a[data-desk=\"{ids[(i + 1) % len(ids)]}\"]').click(); 1")
+                v.wait(250)
+            v.wait(2500)
+            opened = private_mb(pid, v) - opened
+        finally:
+            v.win.destroy()
+        for reach, want in (("desk", 3), ("org", 45)):
+            v, pid = zen_view(base, cap, first, reach)
+            try:
+                seen = zen_on(v)
+                held = private_mb(pid, v)
+                got[reach] = held
+                if seen["ring"] < want:
+                    rows.append((f"a ring of {want}", False, f"the ring holds {seen['ring']}"))
+                    return rows
+                if reach == "desk":
+                    continue
+                rows.append((f"a ring of {seen['ring']} holds what one of 3 does", held <= got["desk"] + ZEN_RING_MB,
+                             f"{held:.1f} MB private, a ring of 3 {got['desk']:.1f} (at most +{ZEN_RING_MB})"))
+                # Twice round at a run, and back to the panel it began on.
+                n = seen["ring"]
+                for _ in range(2 * n):
+                    v.js(ZEN_KEY % "BracketRight")
+                    v.wait(250)
+                v.wait(2500)
+                end, after = json.loads(v.js(ZEN_SEEN)), private_mb(pid, v)
+                rows.append((f"{2 * n} turns cost no more than 90 desks opened", end["mid"] == seen["mid"] and after - held <= opened + ZEN_TURNS_MB,
+                             f"{after - held:+.1f} MB, the desks {opened:+.1f} (at most +{ZEN_TURNS_MB} on that)" if end["mid"] == seen["mid"]
+                             else "the ring did not come back to the panel it began on"))
+                # A step at a time into the next desk: what is watched past its own.
+                most = 0
+                for _ in range(5):
+                    v.js(ZEN_KEY % "BracketRight")
+                    v.wait(1300)
+                    s = json.loads(v.js(ZEN_SEEN))
+                    most = max(most, s["watch"][0] - 3 + s["watch"][1])
+                rows.append(("at most two watched past the desk's own", s["at"] != end["at"] and most <= 2 and s["full"] == 1 and s["strips"] == 2,
+                             f"{most} at most, now on {s['at']}; {s['full']} panel and {s['strips']} strips with pixels"))
+            finally:
+                v.win.destroy()
+    finally:
+        stop(base, H, all_panes)
+    return rows
 
 
 BOARD_WATCH = """(() => { window.__t0 = performance.now(); window.__pics = null;
@@ -1404,9 +1566,11 @@ def main():
         url = next(w for w in out.split() if w.startswith("http"))
         base = url.split("/d/")[0] if "/d/" in url else "/".join(url.split("/")[:3])
         doc = url.rsplit("/d/", 1)[-1].split("#")[0].split("?")[0]
-        if DESK_ONLY or DESK_HIDDEN or DESK_SCROLL or IDLE or DAEMON or GIT or MEDIA or BOARD:
+        if DESK_ONLY or DESK_HIDDEN or DESK_SCROLL or IDLE or DAEMON or GIT or MEDIA or BOARD or ZEN:
             if BOARD:
                 rows += board_rows(env, base)
+            if ZEN:
+                rows += zen_rows(env, base)
             if MEDIA:
                 rows += media_rows(env, base, tmp)
             if DAEMON:
@@ -1521,6 +1685,7 @@ def main():
         rows += idle_rows(env, base)
         rows.append(desk_row(env, base))
         rows.append(desk_tabs_row(env, base))
+        rows += zen_rows(env, base)
         rows += desk_hidden_rows(env, base, doc)
         rows += desk_scroll_rows(env, base)
         rows += daemon_rows(env, base)

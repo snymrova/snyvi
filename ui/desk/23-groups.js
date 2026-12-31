@@ -3,7 +3,7 @@
 // ---------- tabs (1.57, #217) ----------
 
 /* A tab is a group of panels inside one desk: its own name, folder, four in
- * the grid and four in the back, dividers, full view and focused panel. The
+ * the grid and four in the back, dividers, Zen and focused panel. The
  * desk keeps one name, one rail, one left-off, one set of keys. The page says
  * tab; the code says group (`groups`, `.dk-groups`, `grp`), because the `[n]`
  * panel tabs already own `tabs()` and `.dk-tabs` in 05-desk.js.
@@ -98,7 +98,7 @@ function groupsMount(d) {
     let box = host.querySelector(`:scope > .dk-gbox[data-grp="${g.id}"]`);
     if (!box) { box = Object.assign(document.createElement("div"), { className: "dk-gbox" }); box.dataset.grp = g.id; box.setAttribute("aria-hidden", "true"); host.append(box); }
     const ps = d.all.filter(p => p.grp === g.id), grid = ps.filter(p => !isBack(p)).slice(0, room());
-    const vs = [...grid, ...ps.filter(p => !grid.includes(p))].map(p => views.get(p.id)).filter(Boolean);
+    const vs = [...grid, ...ps.filter(p => !grid.includes(p))].map(p => views.get(p.id)).filter(v => v && !v.gliding);
     const cols = grid.length > 1 ? 2 : 1, rows = grid.length > 2 ? 2 : 1;
     box.style.gridTemplateColumns = cols === 2 ? `${g.col}fr ${1 - g.col}fr` : "1fr";
     box.style.gridTemplateRows = rows === 2 ? `${g.row}fr ${1 - g.row}fr` : "1fr";
@@ -122,7 +122,7 @@ function groupsMount(d) {
   pace();
 }
 
-/** Show tab `grp` in this window: its panels, dividers, full view and focus
+/** Show tab `grp` in this window: its panels, dividers, Zen and focus
  *  come back as they were left. The daemon is told only where the desk
  *  reopens, silently. */
 function showGroup(grp, focus = true) {

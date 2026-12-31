@@ -1679,6 +1679,18 @@ impl Live {
     /// receiver it goes on reading. Taken under the lock the frame task sends
     /// under, so the snapshot and the next frame join up exactly.
     pub fn attach(&self) -> (Vec<String>, broadcast::Receiver<Arc<str>>) {
+        self.arrive(false)
+    }
+
+    /// `attach` for a page that shows a strip of the pane at a side of Zen:
+    /// the status and the screen, with none of the old text and none of the
+    /// scrollback, which are most of what an arrival costs and nothing the
+    /// strip can show.
+    pub fn glance(&self) -> (Vec<String>, broadcast::Receiver<Arc<str>>) {
+        self.arrive(true)
+    }
+
+    fn arrive(&self, glance: bool) -> (Vec<String>, broadcast::Receiver<Arc<str>>) {
         let mut i = self.inner.lock().unwrap();
         // An unwatched pane's frames run a second behind; what the frame task
         // has not sent yet goes now, to whoever else is watching, so the
@@ -1688,6 +1700,10 @@ impl Live {
         }
         self.watched.notify_one();
         let mut first = vec![status_frame(&self.id, &i.status)];
+        if glance {
+            first.push(i.screen.glance(&self.id, &i.shown));
+            return (first, self.tx.subscribe());
+        }
         if !i.old.is_empty() {
             first.push(old_frame(&self.id, &i.old, i.run, None, usize::MAX));
         }

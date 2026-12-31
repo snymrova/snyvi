@@ -29,6 +29,11 @@ const say = m => { if (sock && sock.readyState === 1) sock.send(JSON.stringify(m
 async function watch() {
   const s = await socket();
   if (!s) { refused(); return; }
+  watchNow();
+}
+/** The same, on the socket there is: a key for a panel not watched yet waits
+ *  for nothing (`input`). */
+function watchNow() {
   // The daemon sends a snapshot only for a pane this socket was not already
   // watching, and a view made since -- the desk drawn again after the list of
   // desks, another desk, a reconnect -- has nothing for a diff to land on.
@@ -38,11 +43,14 @@ async function watch() {
   // What is on screen first: the daemon watches so many (ws.rs WATCH_MAX),
   // and past that it is a hidden tab's that goes without, never the one seen.
   const ids = [...views.keys()].sort((a, b) => seen(views.get(b)) - seen(views.get(a))), fresh = ids.filter(id => !views.get(id).asked);
+  // And the panels of other desks at the sides of Zen, for a look (40-peek.js).
+  const glance = peekIds();
   if (fresh.length) {
-    say({ t: "watch", panes: ids.filter(id => views.get(id).asked) });
+    say({ t: "watch", panes: ids.filter(id => views.get(id).asked), glance });
     for (const id of fresh) { const v = views.get(id); v.asked = true; clearRows(v, v.old); clearRows(v, v.sb); }
   }
-  say({ t: "watch", panes: ids });
+  say({ t: "watch", panes: ids, glance });
+  peeksTold(glance);
   // A size measured before the socket was open went nowhere (`say` drops
   // it), and fit() sends one only when it changes: each pane's is told again
   // here. The daemon leaves a pane told the size it has alone (pane.rs).
@@ -58,7 +66,7 @@ async function watch() {
  *  (23-groups.js). Its frames are taken in but not drawn (`paint`), and the
  *  daemon sends it one a second, not sixty: a desk left behind a document
  *  used to cost as much as one in view. */
-const seen = v => !document.hidden && (reading == null || fdock?.pane === v.id) && v.el.isConnected && (!isBack(v.pane) || drawerOn === v.id) && !v.el.parentElement?.classList.contains("dk-gbox");
+const seen = v => !document.hidden && v.gliding || !document.hidden && (reading == null || fdock?.pane === v.id) && v.el.isConnected && (!isBack(v.pane) || drawerOn === v.id) && !v.el.parentElement?.classList.contains("dk-gbox");
 let paced = null;
 function pace() {
   // A hidden window frees nothing: a switch of windows would repaint all.
@@ -86,7 +94,7 @@ document.addEventListener("visibilitychange", () => {
 
 function receive(f) {
   const v = views.get(f.p);
-  if (!v) return;
+  if (!v) { peekHears(f); return; }
   if (f.t === "frame") paint(v, f);
   else if (f.t === "status") {
     // The rail marks every pane, so a change to any pane's mark redraws it:
@@ -96,6 +104,7 @@ function receive(f) {
     // the row under the pointer is never swapped for a copy of itself.
     const mark = x => `${x.running}${x.blocked}${x.agent}${x.said || ""}${talked({ ...v, status: x })}`, was = mark(v.status);
     v.status = f.s; header(v); resume(v);
+    if (v.strip) zenTouch(v);
     // A switch of account waits on the stop it asked for (`switchPanel`).
     if (v.onStop && !f.s.running) { const k = v.onStop; v.onStop = null; k(); }
     // A switch asked for mid-answer goes when the turn is over (`switchSoon`):
@@ -153,12 +162,8 @@ function paint(v, f) {
   if (f.sz) {
     // Resize-and-clear, on this side as on the daemon's.
     v.cols = f.sz[0]; v.rows = f.sz[1];
-    v.cells = Array.from({ length: v.rows }, () => blankRow(v.cols));
-    v.scr.replaceChildren(...v.cells.map(() => document.createElement("div")));
-    v.stale.clear();
-    v.drawn = null;
-    v.scr.style.height = v.rows * LINE_PX + "px";
-    sizeCanvas(v);
+    v.cells = blankGrid(v.cols, v.rows);
+    gridFor(v);
   }
   // `clear` clears everything the reader could scroll to: the run before
   // this one, greyed above the scrollback, goes with it.
@@ -176,21 +181,7 @@ function paint(v, f) {
   // In sight before `pace` has run: its canvas back, whole, before the rows.
   else if (v.freed) { wakeCanvas(v); v.behind = false; drawAll(v); }
   if (f.up) up(v, f.up, inSight);
-  if (f.r) {
-    for (const [y, x0, runs] of f.r) {
-      const row = v.cells[y];
-      let x = x0;
-      for (const [t, fg = 0, bg = 0, fl = 0] of runs) {
-        const wide = fl & WIDE, a = fl & ~(WIDE | CLUSTER);
-        for (const ch of fl & CLUSTER ? [t] : t) {
-          row[x++] = [ch, fg, bg, a, wide ? 2 : 1];
-          if (wide) row[x++] = null;
-        }
-      }
-      v.stale.add(y);
-      if (inSight) drawRow(v, y, x0, x);
-    }
-  }
+  if (f.r) cellsPut(v.cells, f.r, (y, a, b) => { v.stale.add(y); if (inSight) drawRow(v, y, a, b); });
   // A scroll alone brings the text pass too: it is what draws a scrolled
   // pane whole once, after the blit (`up`, #224).
   if (inSight && (v.stale.size || v.blitted) && !v.textT) v.textT = setTimeout(() => textSoon(v), TEXT_MS);
@@ -198,6 +189,8 @@ function paint(v, f) {
   if (f.c) v.cur = f.c;
   if (f.m) v.mode = f.m;
   cursor(v);
+  // At a side of Zen it is a strip, drawn from the same cells.
+  if (v.strip) zenTouch(v);
   // Kept at the bottom once a frame of the page, not once a frame of each
   // pane: reading the height here was a layout forced on every frame that
   // brought lines, four panes over, and up to 60 ms of a desk's return.

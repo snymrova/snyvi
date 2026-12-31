@@ -214,7 +214,7 @@
       no ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled");
       if (no) { b.dataset.tip = NAMES[c]; b.dataset.tipSub = no; } else delete b.dataset.tipSub;
     }
-    if (!why("wide")) $("#btn-wide").dataset.tip = onDesk() ? "Focused panel in full view" : "Maximise width";
+    if (!why("wide")) $("#btn-wide").dataset.tip = onDesk() ? "Focused panel in Zen" : "Maximise width";
     if (!why("wrap")) $("#btn-wrap").dataset.tip = "Wrap long lines";
     if (!why("font")) look?.paintFontBtn();
   }

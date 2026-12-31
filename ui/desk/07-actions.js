@@ -448,14 +448,17 @@ function renameDesk(d, typed, why) {
 
 function focusPane(id) {
   const v = views.get(id);
-  if (!v) return;
+  // Another desk's, which only Zen's ring has (40-peek.js).
+  if (!v) { zenTo(id); return; }
   // While a document is the page, a pane's row is the way back to the desk,
   // with that pane focused.
   if (reading != null) { ctx.go(deskId, true, v.pane.slot); return; }
+  // In Zen a panel is turned to (39-zen.js).
+  if (zenTo(id)) return;
   // One in the back is the drawer's: opened on it, it has the keys.
   toGroupOf(v);
   if (isBack(v.pane)) { drawer(id); return; }
-  // A panel brought into sight -- a chip, full view's next -- is a step
+  // A panel brought into sight -- a chip, Zen's next -- is a step
   // Back undoes (38-places.js).
   if (focused !== id && !ctx.docEl.querySelector(`.dk-grid > .pn[data-id="${id}"]`)) placeNext = true;
   focused = id;
@@ -500,7 +503,7 @@ function click(e) {
   if (b && !b.disabled) act(b, !e.detail);
 }
 
-/** Full view, as the slot it shows, kept by the daemon for this desk. */
+/** Zen, as the slot it shows, kept by the daemon for this desk. */
 function saveFull() {
   const d = current(), v = views.get(focused);
   if (!d) return;
@@ -508,12 +511,15 @@ function saveFull() {
   ctx.api(`/api/desks/${d.id}/layout`, layoutBody(d, { full: d.full_slot })).catch(() => {});
 }
 
-/** The focused pane in full view, or the grid again. */
+/** The focused pane in Zen, or the grid again. */
 function zoom() {
+  if (away()) { zenArrive().then(zoom); return; }
+  const v = views.get(focused), was = v?.el.getBoundingClientRect();
+  if (full && zn.on) zenLeft();
   full = !full;
   saveFull();
   layout();
-  const v = views.get(focused);
+  if (full) zenEnter(v, was);
   if (v) v.body.focus();
 }
 
@@ -533,6 +539,7 @@ function keys(e) {
     return;
   }
   if (backEsc(e)) return;
+  if (awayKey(e)) return;
   // Esc on a view, and ⌃⌥F for Folder (25-views.js).
   if (!altGr(e) && viewKey(e)) return;
   if (!(e.ctrlKey && e.altKey) || e.metaKey || altGr(e)) return;
@@ -560,6 +567,7 @@ function keys(e) {
     if (to && d.panes.some(p => p.slot === to)) moveTo(v, to);
     return;
   }
+  if (e.code === "Enter" && !e.shiftKey) { if (reading != null) return; e.preventDefault(); e.stopPropagation(); nextAsk(); return; }
   if (e.code === "KeyZ") { if (reading != null) return; e.preventDefault(); e.stopPropagation(); zoom(); return; }
   if (/^(Key[NWR]|Bracket(Left|Right))$/.test(e.code)) {
     const d = current(), v = views.get(focused);
@@ -569,7 +577,7 @@ function keys(e) {
     else if (!v) return;
     else if (e.code === "KeyW") closePanel(v, true).catch(err => ctx.toast("Could not close the panel", err));
     else if (e.code === "KeyR") { if (v.status.running) ctx.api(`/api/panes/${v.id}/stop`, {}).catch(() => {}); else run(v, v.status.cmd || v.pane.cmd || ""); }
-    else {
+    else if (!zenTurn(e.code === "BracketRight" ? 1 : -1)) {
       const ps = d.panes, i = ps.findIndex(p => p.id === focused);
       focusPane(ps[(i + (e.code === "BracketRight" ? 1 : ps.length - 1)) % ps.length].id);
     }
@@ -651,6 +659,8 @@ export function open(c) {
   const first = !ctx;
   // Back to the panels: the Folder view's dock is over (25-views.js).
   if (ctx) folderOff();
+  // Turned into from Zen: its middle is carried in, not made again (40-peek.js).
+  const came = ctx ? zenCarry(c.id) : null;
   detach();
   ctx = c;
   Object.assign(c.icons || {}, ICONS);
@@ -658,7 +668,7 @@ export function open(c) {
   if (first) measure();
   if (deskId !== c.id) {
     viewsReset();
-    for (const v of [...views.values()]) dropView(v);
+    for (const v of [...views.values()]) if (v !== came) dropView(v);
     docList = []; docsAt = null; docsAll = false; claudeAsk = null; forgetDocs(); forgetNotes(); forgetGallery(); hidePoints();
     focused = null; full = false; keysClose(); drawerOn = null; backField = false;
   }
@@ -673,6 +683,7 @@ export function open(c) {
   const d = current();
   if (d && slot) toSlot(d, d.panes.find(x => x.slot === slot));
   draw();
+  came?.body.focus({ preventScroll: true });
   // The view the address names, or the address the view (32-ways.js).
   addrOpened(c.push);
   ctx.docEl.addEventListener("click", click);
@@ -701,7 +712,7 @@ export function open(c) {
 }
 
 /** The desk opened on a panel by its slot: one in the grid takes the focus,
- *  and full view, if it was on, moves to it with the daemon told; one in the
+ *  and Zen, if it was on, moves to it with the daemon told; one in the
  *  back opens its drawer over the grid as it is. */
 function toSlot(d, p) {
   if (!p) return;
@@ -831,6 +842,7 @@ async function switchPanel(v, account, label, renewed) {
  *  runs what that surface's own control runs -- `act` with the same data a
  *  button carries -- so the two cannot disagree. "rule" is a rule. */
 export function actions(el) {
+  if (el.closest(".zn-reach")) return { head: "Zen goes round", items: zenShows() };
   const R = "rule", d = current();
   if (!d) return null;
   // A change's own row (22-change.js).
@@ -870,7 +882,7 @@ export function actions(el) {
       body && R,
       isBack(v.pane) ? drawerOn !== v.id && { label: "Open the drawer", key: ctx.keyHint("ctrl+alt+b"), run: () => drawer(v.id) }
         : v.id !== focused && { label: "Focus", key: ctx.keyHint(`ctrl+alt+${v.pane.slot}`), run: () => focusPane(v.id) },
-      !isBack(v.pane) && { label: full && v.id === focused ? "Back to the grid" : "Full view", key: ctx.keyHint("ctrl+alt+z"), run: () => { if (!(full && v.id === focused)) { focused = v.id; if (full) { saveFull(); layout(); v.body.focus(); return; } } zoom(); } },
+      !isBack(v.pane) && { label: full && v.id === focused ? "Back to the grid" : "Zen", key: ctx.keyHint("ctrl+alt+z"), run: () => { if (!(full && v.id === focused)) { focused = v.id; if (full) { saveFull(); layout(); v.body.focus(); return; } } zoom(); } },
       ...(isBack(v.pane) ? [] : [1, 2, 3, 4].filter(n => n !== v.pane.slot).map(n => ({ label: `Move to position ${n}`, run: () => moveTo(v, n) }))),
       isBack(v.pane) ? { label: "Bring forward", key: ctx.keyHint("ctrl+alt+shift+b"), run: () => sendBack(v, false) }
         : { label: "Move to the back", key: ctx.keyHint("ctrl+alt+shift+b"), run: () => sendBack(v, true) },
@@ -989,6 +1001,9 @@ export function aside(docId, from = null) {
   if (!ctx || deskId == null) return;
   // A page opened from the one before it keeps the panel that one came from.
   if (from || reading == null) readFrom = from;
+  // Out of the page with the panels: Zen is there again when they are.
+  if (away()) { dropView(away()); focused = null; }
+  zenOff(); zn.on = false;
   reading = docId;
   pace();
   delete ctx.root.dataset.full;
@@ -1000,6 +1015,7 @@ export function aside(docId, from = null) {
 export function close() {
   if (!ctx) return;
   firstStop();
+  zenOff(); zn.on = false; far.clear();
   say({ t: "watch", panes: [] });
   delete ctx.root.dataset.full; delete ctx.root.dataset.quiet;
   deskId = null; reading = null; readFrom = null;

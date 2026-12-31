@@ -574,9 +574,27 @@ impl Screen {
             KEEP_LINES,
         );
         out.push_str(&format!(
-            "],\"sb0\":{},\"sbm\":{from},\"r\":[",
+            "],\"sb0\":{},\"sbm\":{from},",
             self.sb_first + from
         ));
+        self.push_screen(&mut out, shown);
+        out
+    }
+
+    /// The grid alone, for a page that shows a strip of the pane at a side of
+    /// Zen: `snapshot` with no word of the scrollback.
+    pub fn glance(&self, pane: &str, shown: &Shown) -> String {
+        let mut out = String::with_capacity(4096);
+        out.push_str("{\"t\":\"frame\",\"p\":");
+        push_json_str(&mut out, pane);
+        out.push_str(&format!(",\"sz\":[{},{}],", shown.cols, shown.rows.len()));
+        self.push_screen(&mut out, shown);
+        out
+    }
+
+    /// The end of either: the rows that are not blank, the cursor, the modes.
+    fn push_screen(&self, out: &mut String, shown: &Shown) {
+        out.push_str("\"r\":[");
         let mut first = true;
         for (y, row) in shown.rows.iter().enumerate() {
             if row.iter().all(|c| *c == Cell::BLANK) {
@@ -587,7 +605,7 @@ impl Screen {
             }
             first = false;
             out.push_str(&format!("[{y},0,"));
-            push_runs(&mut out, row);
+            push_runs(out, row);
             out.push(']');
         }
         let (x, y, v) = shown.cursor;
@@ -596,7 +614,6 @@ impl Screen {
             "],\"c\":[{x},{y},{}],\"m\":[{a},{b},{m},{alt}]}}",
             u8::from(v)
         ));
-        out
     }
 
     /// Older scrollback for a page that has scrolled up to the top of what it
@@ -2219,6 +2236,39 @@ mod tests {
         late.apply(&f);
         early.agrees(&s).unwrap();
         late.agrees(&s).unwrap();
+    }
+
+    /// A glance is the grid a snapshot would have brought and not a word of
+    /// what scrolled off it, and the next frame lands on it all the same.
+    #[test]
+    fn a_glance_is_the_screen_without_its_scrollback() {
+        let (mut s, mut p) = screen(20, 4);
+        let mut shown = Shown::new(20, 4);
+        for i in 0..200 {
+            feed(&mut s, &mut p, &format!("line {i}\r\n"));
+        }
+        s.frame("p", &mut shown);
+        let (glance, snap) = (s.glance("p", &shown), s.snapshot("p", &shown));
+        let (g, w): (Value, Value) = (
+            serde_json::from_str(&glance).unwrap(),
+            serde_json::from_str(&snap).unwrap(),
+        );
+        assert!(!w["sb"].as_array().unwrap().is_empty());
+        for k in ["sb", "sb0", "sbm"] {
+            assert!(g.get(k).is_none(), "{k} came with a glance");
+        }
+        for k in ["t", "p", "sz", "r", "c", "m"] {
+            assert_eq!(g[k], w[k], "{k}");
+        }
+        assert!(glance.len() < 1024, "{}", glance.len());
+        let mut side = Replica::new();
+        side.apply(&glance);
+        feed(&mut s, &mut p, "and on it goes\r\n");
+        side.apply(&s.frame("p", &mut shown).unwrap());
+        side.sb.clear();
+        let mut late = Replica::new();
+        late.apply(&s.snapshot("p", &shown));
+        assert_eq!(side.rows, late.rows);
     }
 
     /// A snapshot carries only the newest of a full scrollback, and the rest

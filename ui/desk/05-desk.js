@@ -30,16 +30,21 @@ function noNew(d) {
 function layout() {
   const d = current(), grid = ctx.docEl.querySelector(".dk-grid");
   if (!d || !grid) return;
+  // In Zen's middle, a panel of a desk not open yet (40-peek.js).
+  if (awayLayout(d, grid)) return;
   // The grid's panes; the back's are the drawer's (18-back.js), and the
   // one docked beside a board is the board's (25-views.js).
   const all = gridPanes(d).map(p => views.get(p.id)).filter(v => v && !(viewOn && v.id === docked));
+  // The window's too: the sidebar and the rail go while the desk is the page,
+  // and first, since how much room there is for Zen is measured without them.
+  if (full && all.length && reading == null) ctx.root.dataset.full = "1"; else delete ctx.root.dataset.full;
   // The focused pane is always shown; the rest in slot order, while there is room.
+  // Zen, where there is room for it: the grid's width is the middle's (39-zen.js).
+  zenFrame(d, grid);
   const n = full ? 1 : room(), f = all.find(v => v.id === focused);
   const shown = all.length <= n ? all : [f, ...all.filter(v => v !== f)].filter(Boolean).slice(0, n).sort((a, b) => a.pane.slot - b.pane.slot);
   if (full && all.length > 1) grid.dataset.zoom = "1"; else delete grid.dataset.zoom;
-  // The window's too: the sidebar and the rail go while the desk is the page.
-  if (full && all.length && reading == null) ctx.root.dataset.full = "1"; else delete ctx.root.dataset.full;
-  for (const v of all) { const b = v.el.querySelector(".pn-full"); if (b && b.dataset.full !== String(full)) { b.dataset.full = full; b.innerHTML = ctx.glyph(full ? "unfill" : "fill"); b.dataset.tip = full ? "Back to the grid" : "Full view"; b.ariaLabel = b.dataset.tip; } }
+  for (const v of all) { const b = v.el.querySelector(".pn-full"); if (b && b.dataset.full !== String(full)) { b.dataset.full = full; b.innerHTML = ctx.glyph(full ? "unfill" : "fill"); b.dataset.tip = full ? "Back to the grid" : "Zen"; b.ariaLabel = b.dataset.tip; } }
   const cols = shown.length > 1 ? 2 : 1, rows = shown.length > 2 ? 2 : 1;
   grid.style.gridTemplateColumns = cols === 2 ? `${d.col}fr ${1 - d.col}fr` : "1fr";
   grid.style.gridTemplateRows = rows === 2 ? `${d.row}fr ${1 - d.row}fr` : "1fr";
@@ -52,7 +57,8 @@ function layout() {
   // the panes are put back only when the set changes, and the reader's focus
   // with them, or their next key would land on the reading view.
   const keep = [...grid.querySelectorAll(":scope > .dk-div, :scope > .dk-view")], want = [...shown.map(v => v.el), ...keep];
-  if (want.length !== grid.children.length || want.some((el, i) => grid.children[i] !== el)) {
+  if (zn.on) zenMount(grid, shown[0]);
+  else if (want.length !== grid.children.length || want.some((el, i) => grid.children[i] !== el)) {
     const had = grid.contains(document.activeElement) ? document.activeElement : null;
     grid.replaceChildren(...want);
     if (had && had.isConnected) had.focus({ preventScroll: true });
@@ -78,6 +84,7 @@ function layout() {
   viewsMount(d);
   // The place on the history entry, and the title that names it (38-places.js).
   placeKeep(d);
+  zenSides(d);
 }
 
 /* Where the work on this desk was left: one quiet line in the head, in a slot
@@ -96,6 +103,9 @@ function leftOffSlot(d) {
     el.innerHTML = `<span class="dk-left-b" role="status">Left off cleared</span><button type="button" class="dk-undo" data-a="left-back">Undo</button>`;
     return;
   }
+  // Out of Zen: how long it was, for a moment (41-zen-foot.js).
+  const said = zenSaid();
+  if (said) { el.innerHTML = said; el.$ask = null; leftCut(el); return; }
   // Another desk asking takes the line while it waits (10-onyou.js).
   const ask = elseLine(d);
   if (ask) { if (el.$ask !== ask) { el.innerHTML = ask; el.$ask = ask; } leftCut(el); return; }
@@ -496,12 +506,12 @@ function tabs(d, all, shown) {
   const t = ctx.docEl.querySelector(".dk-tabs");
   if (!t) return;
   // A pane out of sight that needs the reader says so on its tab, with the
-  // rail's mark: full view never hides a pane that is waiting.
+  // rail's mark: Zen never hides a pane that is waiting.
   const need = v => v.status.blocked || v.status.agent === "needs_you";
   // A number is the panel's slot and its key, so a tab says which, and why
-  // it is a tab: full view, or a window with no room for it.
+  // it is a tab: Zen, or a window with no room for it.
   const tip = v => shown.includes(v) ? `data-tip="Panel ${v.pane.slot}" data-key="ctrl+alt+${v.pane.slot}"`
-    : `data-tip="${need(v) ? "Needs you" : `Panel ${v.pane.slot}`}" data-tip-sub="${full ? "full view shows one" : "not enough room"}" data-key="ctrl+alt+${v.pane.slot}"`;
+    : `data-tip="${need(v) ? "Needs you" : `Panel ${v.pane.slot}`}" data-tip-sub="${full ? "Zen shows one" : "not enough room"}" data-key="ctrl+alt+${v.pane.slot}"`;
   t.innerHTML = (all.length > shown.length ? all.map(v => `<button type="button" data-focus="${v.id}" class="${shown.includes(v) ? "on" : ""}${!shown.includes(v) && need(v) ? " blk" : ""}" ${tip(v)}>[${v.pane.slot}]${!shown.includes(v) && need(v) ? "!" : ""}</button>`).join("") : "") + backChips(d);
   // One +, its menu New panel and New tab (head A). It is never quiet: a
   // tab can always be made, and the menu's New panel row says why when the
@@ -550,19 +560,19 @@ function draw() {
 function sync(d) {
   // Every tab's panes keep their views: one out of sight still runs.
   const ids = new Set(allPanes(d).map(p => p.id));
-  for (const v of [...views.values()]) if (!ids.has(v.id)) dropView(v);
+  for (const v of [...views.values()]) if (!ids.has(v.id) && !v.guest) dropView(v);
   for (const p of allPanes(d)) {
     const v = views.get(p.id);
     if (v) { if (!p.held) unready(v); v.pane = p; if (p.status) v.status = { ...v.status, ...p.status }; header(v); }
-    else views.set(p.id, makeView(p));
+    else { const w = makeView(p); views.set(p.id, w); peekInto(w); }
   }
-  // The daemon's word on full view: this window's own changes are in it
+  // The daemon's word on Zen: this window's own changes are in it
   // already, and another window's, or a close that moved the slots, arrive here.
+  // Not while a turn of Zen is still to be told to it: its word is the older one.
   const fp = d.full_slot && d.panes.find(p => p.slot === d.full_slot);
-  full = !!fp;
-  if (fp) focused = fp.id;
+  if (!zenPending() && !away()) { full = !!fp; if (fp) focused = fp.id; }
   // Focus is the shown tab's: its own kept one, else its first.
-  if (!d.panes.some(p => p.id === focused)) focused = d.group && d.panes.some(p => p.id === d.group.focused) ? d.group.focused : d.panes[0] ? d.panes[0].id : null;
+  if (!away() && !d.panes.some(p => p.id === focused)) focused = d.group && d.panes.some(p => p.id === d.group.focused) ? d.group.focused : d.panes[0] ? d.panes[0].id : null;
   layout();
   watch();
 }

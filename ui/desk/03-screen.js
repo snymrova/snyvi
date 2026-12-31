@@ -136,7 +136,59 @@ function wakeCanvas(v) {
 }
 
 const bornOf = v => (v.status.accent ? parseInt(v.status.accent.slice(1), 16) : -1);
-const blankRow = n => Array.from({ length: n }, () => [" ", 0, 0, 0, 1]);
+
+/* A cell is `[character, ink, ground, attributes, width]`, and the same cell
+ * is the same object wherever it stands (2.9, plan 87dc423b3c): a screen is
+ * mostly blanks and the same few letters, and an array for each of its 6,750
+ * was 270 KB a panel where the distinct ones are 58. So a cell is never
+ * written to: a changed one is another cell put in its place. Not frozen --
+ * WebKit reads a frozen array two to five times slower, measured -- but under
+ * the paint check they are, and a write throws. Kept by style and then by
+ * character, so a run looks its style up once. Past CELLS_MAX (a picture
+ * drawn in truecolor blocks) it starts over: a cell in use stays whole, and
+ * nothing asks whether two are one. */
+const CELLS_MAX = 16384;
+const cellsBy = new Map();
+let cellsN = 0;
+const cellOf = (ch, fg, bg, a, w) => { const c = [ch, fg, bg, a, w]; return CHECK ? Object.freeze(c) : c; };
+/** The cells of one style, by their character. */
+function cellsIn(fg, bg, a, w) {
+  if (cellsN > CELLS_MAX) { cellsBy.clear(); cellsN = 0; }
+  const k = `${fg},${bg},${a},${w}`;
+  let m = cellsBy.get(k);
+  if (!m) cellsBy.set(k, m = new Map());
+  return m;
+}
+let blank = null;
+const blankRow = n => Array(n).fill(blank ||= cellOf(" ", 0, 0, 0, 1));
+const blankGrid = (cols, rows) => Array.from({ length: rows }, () => blankRow(cols));
+
+/** A frame's runs put in a grid of cells, a panel's or a peek's (40-peek.js);
+ *  `each` hears which columns of which row. */
+function cellsPut(cells, rows, each) {
+  for (const [y, x0, runs] of rows) {
+    const row = cells[y];
+    let x = x0;
+    for (const [t, fg = 0, bg = 0, fl = 0] of runs) {
+      const wide = fl & WIDE, a = fl & ~(WIDE | CLUSTER), w = wide ? 2 : 1, made = cellsIn(fg, bg, a, w);
+      for (const ch of fl & CLUSTER ? [t] : t) {
+        let c = made.get(ch);
+        if (!c) { made.set(ch, c = cellOf(ch, fg, bg, a, w)); cellsN++; }
+        row[x++] = c;
+        if (wide) row[x++] = null;
+      }
+    }
+    each?.(y, x0, x);
+  }
+}
+/** The panel's text rows and its canvas, for the grid of cells it now has. */
+function gridFor(v) {
+  v.scr.replaceChildren(...v.cells.map(() => document.createElement("div")));
+  v.stale.clear();
+  v.drawn = null;
+  v.scr.style.height = v.rows * LINE_PX + "px";
+  sizeCanvas(v);
+}
 
 function cursor(v) {
   const [x, y, on] = v.cur;
@@ -535,7 +587,7 @@ function up(v, k, inSight) {
   // rows than it does could be told to: that is every row blank, and the
   // canvas with them, never the old paint left standing.
   if (k >= v.rows) {
-    v.cells = Array.from({ length: v.rows }, () => blankRow(v.cols));
+    v.cells = blankGrid(v.cols, v.rows);
     for (let y = 0; y < v.rows; y++) v.stale.add(y);
     if (inSight) drawAll(v);
     return;
@@ -595,7 +647,7 @@ function drawAll(v) {
 let lookWatch = null;
 function watchLook() {
   if (lookWatch) return;
-  lookWatch = new MutationObserver(() => { for (const v of views.values()) { v.pal = null; drawAll(v); } });
+  lookWatch = new MutationObserver(() => { for (const v of views.values()) { v.pal = null; drawAll(v); } zenLook(); });
   lookWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-accent"] });
   document.fonts?.addEventListener("loadingdone", () => { if (ctx) remeasure(); });
 }

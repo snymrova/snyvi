@@ -13,7 +13,7 @@ const short = v => {
   // Claude Code titles its session "ledger · panel 2" (brief.rs `title`), and
   // the terminal's title is that: on the desk the desk is said already, so
   // a panel with no name of its own is "panel 2" (1.60, C6).
-  const d = !v.pane.name && current(), pre = d ? `${d.name} · ` : "";
+  const d = !v.pane.name && deskOf(v), pre = d ? `${d.name} · ` : "";
   return pre && r.startsWith(pre) ? r.slice(pre.length) : r;
 };
 

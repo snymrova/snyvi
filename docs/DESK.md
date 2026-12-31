@@ -15,8 +15,8 @@ the questions the design left open.
 
 | Thing | Where it lives | Survives a restart |
 |---|---|---|
-| A desk: name, root, two divider fractions, the slot in full view | `desks` table, `src/desk.rs` | yes |
-| A tab of a desk (1.57): its name, folder, place in the row, dividers, full view and focused panel | `desk_groups` table, `src/desk/groups.rs`; a pane's tab is `panes.grp`, a document's `docs.desk_grp` | yes |
+| A desk: name, root, two divider fractions, the slot in Zen's middle (`full_slot`) | `desks` table, `src/desk.rs` | yes |
+| A tab of a desk (1.57): its name, folder, place in the row, dividers, the slot in Zen's middle and focused panel | `desk_groups` table, `src/desk/groups.rs`; a pane's tab is `panes.grp`, a document's `docs.desk_grp` | yes |
 | A pane: slot 1–4, its name, the folder its shell was last in, the command it last ran | `panes` table, `src/desk.rs` | yes |
 | A closed pane, for Undo | `panes_closed` table, until `snyvi prune` | yes |
 | That Claude was open in a pane when the daemon stopped | `panes.resume_next`: 1 after a planned restart, 2 after any other stop, 3 while an agent is in it (so a crash leaves it), 4 an offer a crash left, 5 an offer a window has seen (`src/desk/marks.rs`) | until the panel starts, or the second start after a window saw it |
@@ -30,7 +30,7 @@ the questions the design left open.
 
 **A desk can have tabs (1.57, #217).** A tab is a group of panels inside one
 desk -- `website`, `insta`, `bot` -- with its own four in the grid and four
-in the back, its own dividers, full view and focused panel. Every tab is in
+in the back, its own dividers, Zen's middle and focused panel. Every tab is in
 the desk's folder: a tab is a set of panels, not another project. The desk
 keeps one name, one list of notes, one thread list, one left-off, one set of
 keys and one account, and its rail is one list: the shown tab's panels, a
@@ -136,7 +136,7 @@ nobody follows a dev server's log, so the back holds four more
 (`desk::BACK`); a fifth thing to keep running is a second desk.
 
 - **Slots 5 to 8 are the back.** A pane's slot already says where it is, so
-  nothing new is stored for it: `⌃⌥1..4`, Move to position N and full view
+  nothing new is stored for it: `⌃⌥1..4`, Move to position N and Zen
   keep meaning the grid. Each side closes up on its own (`desk::send_back`,
   `close_pane`), and what the panes sent is renumbered in the same
   transaction. `panes_closed.back` keeps the side for Undo and for a reopened
@@ -401,7 +401,7 @@ Then the page sends:
 
 | Frame | Meaning |
 |---|---|
-| `{"t":"watch","panes":[id…]}` | The panes this page shows. The list replaces the previous one. |
+| `{"t":"watch","panes":[id…],"glance":[id…]}` | The panes this page shows, and those it only looks at: another desk's, at a side of Zen. The lists replace the previous ones. A glance brings the pane's status and its screen, with no scrollback and no old text, then a frame a second at most; it takes no `in` and no `more`. A pane that goes from `glance` to `panes` is attached again, which brings its scrollback. One named in both is watched; past `WATCH_MAX` it is a glance that goes without. `glance` may be left out. |
 | `{"t":"in","p":id,"d":"…"}` | Keys or a paste for a pane this socket watches |
 | `{"t":"size","p":id,"c":cols,"r":rows}` | The size this page draws the pane at |
 | `{"t":"more","p":id,"before":n,"n":max}` | Older scrollback, above line `before`, once the reader has scrolled up to the top of what the page holds |
@@ -643,11 +643,12 @@ selection copies it, and so does Ctrl+Shift+C.
 `⌃⌥1`–`⌃⌥4` focus a pane by slot, `⌃⌥]` and `⌃⌥[` the next and the
 previous. `⌃⌥N` makes a pane, `⌃⌥W` closes the focused one (with Undo in the
 rail), `⌃⌥R` stops it or starts it again, and F2 on its row in the rail names
-it. `⌃⌥Z` puts the focused pane in full
-view and back, tmux's `prefix z`: it fills the window, with the sidebar and
-the rail folded away and the other panes as tabs in the desk's head. The ⤢
+it. `⌃⌥Z` puts the focused pane in Zen
+and back, tmux's `prefix z`: it stands in front, with the sidebar and
+the rail folded away and its neighbours at its sides (below). The ⤢
 at the right of a pane's head and a double-click on the head do the same.
-Full view is the view's, not the pane's, so `⌃⌥2` in full view shows pane 2,
+`⌃⌥Enter` goes to the next pane that asks.
+Zen is the view's, not the pane's, so `⌃⌥2` in Zen shows pane 2,
 and it is kept per desk by the daemon (`desks.full_slot`, sent as `full` on
 `POST /api/desks/{id}/layout`), so a desk comes back as it was left. A pane out of sight that is
 waiting on the reader shows `!` on its tab. Esc is not a way out: it belongs
@@ -662,6 +663,27 @@ outside. `⌘` combinations go to the platform.
 Ctrl+Shift+C and Ctrl+Shift+V are copy and paste, as in a Linux terminal.
 Every other key goes to the pane, including the single-letter keys the
 reading view uses.
+
+**Zen (2.9).** Three places, however many panes the ring holds. The middle is a
+real pane. Each side is a strip: a canvas of only the columns the window has
+room for, drawn by `drawRow` from the same cells. Every other pane is an id.
+
+- **The ring** (`zenRing`, `ui/desk/39-zen.js`) is this desk's grid panes, tab by
+  tab, or every desk's in reach, in the sidebar's order. Another desk's pane is
+  in it only while it runs or asks.
+- **Another desk's pane** (`ui/desk/40-peek.js`) is a *peek* at a side, fed by
+  `glance`, and a *guest* in the middle while the reader is still turning: a real
+  pane, typed into, on a page whose desk is another one. 710 ms after the last
+  turn its desk is opened under it (`zenArrive`), and `open` carries the pane
+  through (`zenCarry`) rather than making it again. A desk passed by is not
+  opened, visited, or resized.
+- **Sizes.** A pane passed in a run of turns keeps its size (`zenHolds`). Once the
+  ring rests, the middle is measured and its two neighbours are told the same
+  size, so the next turn brings one in already drawn at it.
+- **Cells are shared.** The same character in the same style is one object on
+  every screen (`cellsIn`, `03-screen.js`), so nothing may write into a cell; with
+  `snyvi.paintcheck` set they are frozen and a write throws.
+- **The reach** is `snyvi.zen.reach` in the page's own storage: `desk`, `org`, `all`.
 
 **The rail's rows since 1.68.** A panel's row gives its width to the name:
 the thread's stage is a 16 px mark at the row's end (a diamond, filled while

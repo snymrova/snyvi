@@ -37,6 +37,7 @@ function keyBytes(e, appCursor) {
  *  hand, and never anything snyvi received. */
 function input(v, text) {
   if (!v.status.running || !text) return;
+  if (v.guest && !v.asked && sock?.readyState === 1) watchNow();
   say({ t: "in", p: v.id, d: text });
   // Typing brings a reader scrolled up back down. One at the bottom already
   // is left alone: reading the height was a layout forced on every key.
@@ -83,7 +84,10 @@ function wheel(v, e) {
  *  38-places.js) -- a click into another panel in sight moves nothing
  *  else, so no layout runs to redraw them. */
 function paneFocused(v, el) {
-  focused = v.id; el.classList.add("on"); rail();
+  focused = v.id; el.classList.add("on");
+  // A panel of a desk not open yet is no row of this desk's (40-peek.js).
+  if (v.guest) return;
+  rail();
   const d = current();
   if (d && reading == null) { pathSlot(d); placeKeep(d); }
 }
@@ -92,7 +96,7 @@ function makeView(p) {
   const el = document.createElement("section");
   el.className = "pn";
   el.dataset.id = p.id;
-  el.innerHTML = `<header class="pn-head"><span class="pn-slot"></span><span class="pn-cmd"></span><button type="button" class="pn-ren" data-tip="Rename panel" data-tip-sub="or double-click its name" data-key="f2" aria-label="Rename this panel">${ctx.glyph("pen")}</button><span class="pn-acc"></span><span class="pn-git"></span><span class="pn-ctx"></span><a class="pn-page" hidden></a><span class="pn-state"></span><button type="button" class="pn-full" data-tip="Full view" data-key="ctrl+alt+z" aria-label="Full view">${ctx.glyph("fill")}</button><button type="button" class="pn-fwd" data-a="forward" data-p="${p.id}" data-tip="Bring forward" data-tip-sub="into the grid" data-key="ctrl+alt+shift+b">Bring forward</button><button type="button" class="pn-hide" data-a="drawer-hide" data-tip="Hide" data-tip-sub="it keeps running in the back" data-key="ctrl+alt+b" aria-label="Hide the drawer">${ctx.glyph("down")}</button><button type="button" class="pn-x" data-tip="Close panel" data-tip-sub="asks first · Undo for 8 s" aria-label="Close this panel">${ctx.glyph("x")}</button></header>` +
+  el.innerHTML = `<header class="pn-head"><span class="pn-slot"></span><span class="pn-cmd"></span><button type="button" class="pn-ren" data-tip="Rename panel" data-tip-sub="or double-click its name" data-key="f2" aria-label="Rename this panel">${ctx.glyph("pen")}</button><span class="pn-acc"></span><span class="pn-git"></span><span class="pn-ctx"></span><a class="pn-page" hidden></a><span class="pn-state"></span><button type="button" class="pn-full" data-tip="Zen" data-key="ctrl+alt+z" aria-label="Zen">${ctx.glyph("fill")}</button><button type="button" class="pn-fwd" data-a="forward" data-p="${p.id}" data-tip="Bring forward" data-tip-sub="into the grid" data-key="ctrl+alt+shift+b">Bring forward</button><button type="button" class="pn-hide" data-a="drawer-hide" data-tip="Hide" data-tip-sub="it keeps running in the back" data-key="ctrl+alt+b" aria-label="Hide the drawer">${ctx.glyph("down")}</button><button type="button" class="pn-x" data-tip="Close panel" data-tip-sub="asks first · Undo for 8 s" aria-label="Close this panel">${ctx.glyph("x")}</button></header>` +
     `<div class="pn-body" tabindex="0" role="region" aria-label="Panel ${p.slot}"><div class="pn-old"></div><div class="pn-sb"></div><div class="pn-live"><canvas class="pn-cv"></canvas><div class="pn-scr"></div><i class="pn-caret" hidden></i></div></div>` +
     `<div class="pn-offer" hidden role="status"><span>${offerSays(p.status)}</span><button type="button" data-offer="go">↻ Resume conversation</button><button type="button" data-offer="all" hidden></button><button type="button" data-offer="x" data-tip="Not now" aria-label="Not now">✕</button></div>` +
     `<div class="pn-switch" hidden role="status"><span></span></div>` +
@@ -151,7 +155,7 @@ function makeView(p) {
   body.addEventListener("keydown", e => {
     // The platform's (⌘C, ⌘V, ⌘K), and snyvi's own: the swap, the pane keys
     // and the zoom.
-    if (e.metaKey || (e.ctrlKey && e.key === "`") || (e.ctrlKey && e.altKey && !altGr(e) && /^(Digit[1-4]|Key[ZNWRBFH]|Bracket(Left|Right))$/.test(e.code))) return;
+    if (e.metaKey || (e.ctrlKey && e.key === "`") || (e.ctrlKey && e.altKey && !altGr(e) && /^(Digit[1-4]|Key[ZNWRBFH]|Bracket(Left|Right)|Enter)$/.test(e.code))) return;
     // Ctrl+Shift+C and V are copy and paste in a Linux terminal; V lets the
     // browser's own paste event through.
     if (e.ctrlKey && e.shiftKey && /^[cv]$/i.test(e.key)) { if (/c/i.test(e.key)) copy(v, true); return; }
@@ -204,7 +208,7 @@ function makeView(p) {
   start.querySelector(".pn-resume").addEventListener("click", () => run(v, "", false, true));
   el.querySelector(".pn-offer").addEventListener("click", e => offerClick(v, e));
   el.querySelector(".pn-switch").addEventListener("click", e => switchClick(v, e));
-  (v.ro = new ResizeObserver(() => fit(v))).observe(body);
+  fitted(v);
   header(v);
   return v;
 }
@@ -277,12 +281,17 @@ async function paste(v, data) {
   if (t) input(v, bracket(v, t.replace(/\r?\n/g, "\r")));
 }
 
+/** `fit`, at every size the body comes to. The outer box is watched: `fit`
+ *  sets the bottom padding, which changes the inner one and would call it
+ *  again. The scrollbar's room is always kept, so nothing is missed. */
+const fitted = v => (v.ro = new ResizeObserver(() => fit(v))).observe(v.body, { box: "border-box" });
+
 /** How many columns and rows the pane has room for, told to the daemon when
  *  it changes. The daemon resizes and clears, and the frame that follows
  *  carries `sz`, which is when this page clears its own. */
 function fit(v) {
   const w = v.body.clientWidth - 12, h = v.body.clientHeight - 8;
-  if (w <= 0 || h <= 0) return;
+  if (w <= 0 || h <= 0 || zenHolds(v)) return;
   const c = Math.max(2, Math.floor(w / cellW)), r = Math.max(1, Math.floor(h / LINE_PX));
   // Whole rows only: what is left of the height below the last one goes to
   // the bottom padding, with the top padding's 4 px, so a view kept at the
@@ -572,10 +581,16 @@ document.addEventListener("keydown", e => {
 });
 
 /** A double-click in a panel's head: on the name it renames it there, as a
- *  tab's does (1.60, C8); anywhere else but its buttons it is full view. */
+ *  tab's does (1.60, C8); anywhere else but its buttons it is Zen. */
 function headTwice(v, e) {
   if (e.target.closest(".pn-cmd")) { e.preventDefault(); renamePanel(v); return; }
   if (!e.target.closest(".pn-full, .pn-ren, .pn-x, .pn-page, .pn.asks .pn-state")) { focused = v.id; zoom(); }
+}
+
+/** What a panel is doing, in the words its head says it with. */
+function stateWord(v, asks) {
+  const s = v.status, w = s.agent || s.said || "", by = !s.agent && s.said_app ? ` · ${s.said_app}` : "";
+  return v.switching ? `↻ as ${v.switching}…` : w === "error" ? `! error${by}` : w === "needs_you" || s.blocked ? `! needs you${by}` : asks ? `asks you · ${asks}` : w === "working" ? `● working${by}` : w === "done" ? `✓ done${by}` : s.running ? "● running" : s.exit != null ? `exited ${s.exit}` : v.pane.held ? "○ ready" : "○ stopped";
 }
 
 function header(v) {
@@ -632,12 +647,12 @@ function header(v) {
   // A panel whose agent has a card open on the reader says so in its head
   // (C6), in place of "running" or "working": which panel waits on them,
   // not only that one does. "Needs you" from the agent's own prompt wins.
-  const asks = !v.switching && s.running && s.agent !== "needs_you" && !s.blocked ? asksOf(v.pane.id) : 0;
+  const asks = !v.switching && s.running && s.agent !== "needs_you" && !s.blocked && !v.guest ? asksOf(v.pane.id) : 0;
   // 1.67.1: the word drawn is the agent's (its hook's), or else what the
   // program printed of itself (OSC 7501: `said`, and the name it gave). Only
   // drawing reads `said`: a switch, a press and a routine wait on `agent`.
-  const w = s.agent || s.said || "", by = !s.agent && s.said_app ? ` · ${s.said_app}` : "";
-  put($(".pn-state"), v.switching ? `↻ as ${v.switching}…` : w === "error" ? `! error${by}` : w === "needs_you" || s.blocked ? `! needs you${by}` : asks ? `asks you · ${asks}` : w === "working" ? `● working${by}` : w === "done" ? `✓ done${by}` : s.running ? "● running" : s.exit != null ? `exited ${s.exit}` : v.pane.held ? "○ ready" : "○ stopped");
+  const w = s.agent || s.said || "";
+  put($(".pn-state"), stateWord(v, asks));
   if (v.el.classList.contains("asks") !== !!asks) {
     v.el.classList.toggle("asks", !!asks);
     const st = $(".pn-state");

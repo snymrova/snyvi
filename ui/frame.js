@@ -29,7 +29,7 @@ const CSS = `
 /* Room for the buttons where the rail is not there to hold them: in the
    document's head, and in a desk's header, when the rail is folded, has
    nothing in it, or is a sheet -- the desk's already leaves the rail
-   button 30px, and the three want 102px more. A panel in full view hides
+   button 30px, and the three want 102px more. A panel in Zen hides
    the rail without folding it, so it asks for the same room. */
 :root[data-frame="page"][data-rail="0"] #chrome, :root[data-frame="page"]:has(#rail.empty) #chrome { padding-right: 112px; }
 :root[data-frame="page"][data-view="desk"]:is([data-rail="0"], [data-full]) .dk-head, :root[data-frame="page"][data-view="desk"]:has(#rail.empty) .dk-head { padding-right: 132px; }
