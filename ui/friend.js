@@ -49,6 +49,10 @@ const STYLE = `
 .fr-new { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: var(--z-pop, 30); padding: 4px 12px; border-radius: var(--r-pill); border: 1px solid var(--rule-2); background: var(--bg-raise); box-shadow: var(--shadow-2); font: inherit; font-size: var(--fs-small); color: var(--fg); cursor: pointer; }
 `;
 
+/** What shuts Keep on ▾: the one rule (ui/pop.js). */
+let P = null;
+import(`/assets/pop.js${new URL(import.meta.url).search}`).then(m => { P = m; }, () => {});
+
 let c = null, id = 0, items = [], more = false, info = null, desks = null, keepOpen = "", styled = false;
 
 /** The page for friend `fid`, drawn into the document column. */
@@ -134,7 +138,7 @@ function row(x) {
   } else {
     what = linked(x.text);
     const state = x.removed_at ? "<span>put away</span>" : x.done_at ? `<span class="ok">ticked and told ✓</span>` : x.taken_at ? "<span>kept on a desk</span>" : "";
-    acts = inn ? `${when}${due}${state || `<button type="button" data-fr="keepline" data-k="${x.note_id}" aria-expanded="${keepOpen === x.key}">Keep on ▾</button>`}` : `${when}${due}${went(x)}`;
+    acts = inn ? `${when}${due}${state || `<button type="button" data-fr="keepline" data-k="${x.note_id}" aria-haspopup="menu" aria-expanded="${keepOpen === x.key}">Keep on ▾</button>`}` : `${when}${due}${went(x)}`;
   }
   const list = keepOpen === x.key && desks ? `<div class="fr-keep" role="menu">${desks.map(d => `<button type="button" role="menuitem" data-fr="keepto" data-k="${x.note_id}" data-n="${d.id}">${esc(d.name)}</button>`).join("") || "<span>No desk yet.</span>"}</div>` : "";
   return `<li class="fr-it ${inn ? "in" : "out"}" data-key="${esc(x.key)}"><span class="fr-dir" aria-label="${inn ? `from ${esc(f.name)}` : "from you"}">${inn ? "↙" : "↗"}</span><span class="fr-b"><span class="fr-t">${what}</span><span class="fr-acts">${acts}</span>${list}</span></li>`;
@@ -205,6 +209,8 @@ function wire() {
       const it = items.find(x => x.note_id === +key);
       keepOpen = keepOpen === it?.key ? "" : it?.key || "";
       if (keepOpen && !desks) { try { desks = ((await c.deskApi("/api/desks")).desks || []).filter(d => !d.parked); } catch { desks = []; } }
+      const mine = keepOpen;
+      if (mine) P?.open({ btn: () => P.first(`[data-fr="keepline"][data-k="${key}"]`), box: () => P.first(".fr-keep"), shut: () => { if (keepOpen === mine) { keepOpen = ""; draw(); } } });
       draw();
     }
     else if (k === "keepto") {

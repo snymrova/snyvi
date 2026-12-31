@@ -357,7 +357,7 @@ pub(crate) async fn pane_frame_write(
     let p = board::payload(std::path::Path::new(&placed.root), &name, &path, Some(&id));
     match receive_and_emit(&app, p).await {
         Ok(r) => {
-            // Who drew it, for the window's "Claude made a board" (1.68).
+            // Who drew it (1.68); the window counts what is new by board.
             emit(
                 &app,
                 "board",

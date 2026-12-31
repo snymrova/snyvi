@@ -56,6 +56,7 @@ function changeAct(a, b, d) {
   const t = filed.threads.find(x => x.id === +b.dataset.t);
   if (!t || !d) return true;
   chMenu = a === "ch-menu" && chMenu !== t.id ? t.id : 0;
+  if (chMenu) menuOpen(`[data-a="ch-menu"][data-t="${t.id}"]`, ".dk-ch-pop", () => { if (chMenu === t.id) { chMenu = 0; rail(); } });
   if (a === "ch-rename") { thField = { kind: "rename", id: t.id, at: "notes" }; thDraft = t.name; }
   rail();
   if (chMenu) ctx.tocEl.querySelector(".dk-ch-pop button")?.focus();

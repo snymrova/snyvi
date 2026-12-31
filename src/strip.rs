@@ -441,6 +441,7 @@ mod tests {
             "find.js",
             "keys.js",
             "menu.js",
+            "pop.js",
             "board-frame.js",
         ]
         .iter()

@@ -82,6 +82,10 @@ pub(crate) const CORNER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/corne
 /// desk, in the corner and on Home: fetched by corner.js and desk.js.
 pub(crate) const TURN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/turn.js"));
 
+/// What shuts a menu (2.8): the one rule, for every chunk that draws one.
+/// They all import it by this name, so the page holds one of it.
+pub(crate) const POP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/pop.js"));
+
 /// The tip every control names itself with (docs/DESIGN.md §8.1), fetched on
 /// the first pointer resting on one, or the first Tab.
 pub(crate) const TIP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/tip.js"));
@@ -1048,6 +1052,7 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("copy.js", COPY_JS, JS),
     ("corner.js", CORNER_JS, JS),
     ("turn.js", TURN_JS, JS),
+    ("pop.js", POP_JS, JS),
     ("tip.js", TIP_JS, JS),
     ("peer.js", PEER_JS, JS),
     ("toast.js", TOAST_JS, JS),

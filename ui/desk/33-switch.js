@@ -17,10 +17,8 @@
  * Boards names the board on screen and opens the boards list: the one place
  * a board is made, renamed, moved and removed. A dot on it says a board has
  * sections drawn since the reader looked (32-ways.js counts them), whichever
- * view is up, in room the segment keeps for it. A board an agent made that
- * the reader never had open gets a card under the segment once: "Claude made
- * a board · pricing · Open". It stays until opened, put away, or the desk
- * left; it is never a corner toast, it is where the way in is.
+ * view is up, in room the segment keeps for it. Since 2.8 it is a count,
+ * "2 new", and stands for the card a new board had under the segment.
  *
  * Removing a board is a mark in design/boards.json (src/board.rs `Shelf`):
  * its folder, files and versions stay. The row says "Removed · Undo" for
@@ -40,17 +38,20 @@ function vsSlot(d) {
   const el = ctx.docEl.querySelector(".dk-head .dk-vs");
   if (!el) return;
   const on = viewNow(d), heads = boardHeads(d), bid = on.startsWith("board:") ? on.slice(6) : "";
-  const fresh = heads.some(b => b.id !== bid && boardNew(d, b) > 0);
+  const news = heads.filter(b => b.id !== bid && boardNew(d, b) > 0), fresh = news.length;
   const seg = (k, label, tip, sub, key, extra = "") => `<button type="button" class="dk-vs-b" data-vs="${k}" aria-pressed="${k === "board" ? !!bid : on === k}"` +
     ` data-tip="${tip}" data-tip-sub="${sub}"${key ? ` data-key="${key}"` : ""}${extra}>${label}</button>`;
   // Who put the Folder up, when an agent did (open_view, 25-views.js
   // `viewBy`): the path's view part said it until 2.0 gave Folder to this
   // switch, so the switch says it now.
   const by = on === "folder" && viewBy ? ` · opened by ${ctx.esc(viewBy)}` : "";
-  const html = seg("panels", "Panels", "Panels", "this desk's terminals", "esc") +
+  // Which ones, by name: the count says how many boards have something new.
+  const said = fresh ? ` · new on ${news.map(b => ctx.esc(b.name || b.id)).join(", ")}` : "";
+  // From a board Esc stops at the board (2.8), so the way back has its key.
+  const html = seg("panels", "Panels", "Panels", "this desk's terminals", bid ? "ctrl+alt+d" : "esc") +
     seg("folder", "Folder", `Folder${by}`, "its files, with a panel beside", "ctrl+alt+f") +
-    seg("board", `Board<i class="dk-pp-dot${fresh ? " on" : ""}" aria-hidden="true"></i>`, heads.length ? "Board" : "Boards",
-      bid ? "the boards list: switch, make, rename" : heads.length ? `${heads.length === 1 ? ctx.esc(heads[0].name || heads[0].id) : `${heads.length} boards`}${fresh ? " · something new" : ""}` : "a canvas Claude draws on · make the first",
+    seg("board", `Board<i class="dk-vs-n"${fresh ? "" : " hidden"}>${fresh} new</i>`, heads.length ? "Board" : "Boards",
+      bid ? `the boards list: switch, make, rename${said}` : heads.length ? `${heads.length === 1 ? ctx.esc(heads[0].name || heads[0].id) : `${heads.length} boards`}${said}` : "a canvas Claude draws on · make the first",
       heads.length ? "ctrl+alt+d" : "", ` aria-haspopup="${bid || !heads.length ? "dialog" : "false"}" aria-expanded="${!!bl && bl.kind === "sw"}"`);
   if (el.$html === html) return;
   const k = el.contains(document.activeElement) ? document.activeElement.dataset.vs : null;
@@ -71,50 +72,35 @@ function vsClick(e) {
   return true;
 }
 
-/** Who drew a board, by its folder name, as the `board` event said it. */
-const swBy = new Map();
-/** The card under Boards: `{desk, kind: "made"|"removed", id, name, t}`, or null. */
+/** The card under Boards: `{desk, id, name, t}` of the board just removed
+ *  from the screen, for its Undo, or null. */
 let swTip = null;
-const POINT_KEY = "snyvi.board.pointed";
 
 /** The card under the pill (1.70: the segments went into the path's desk
  *  menu, 36-path.js), drawn in place on every layout (`viewsSlot`). */
 function switchSlot(d) {
   const el = ctx.docEl.querySelector(".dk-head .dk-path > .dk-sw");
   if (!el) return;
-  const on = viewNow(d), bid = on.startsWith("board:") ? on.slice(6) : "";
-  const html = swTipHtml(d, boardHeads(d), bid);
+  const html = swTipHtml(d);
   if (el.$html !== html) {
     const k = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.swTip : null;
     el.innerHTML = html; el.$html = html;
     if (k) el.querySelector(`[data-sw-tip="${k}"]`)?.focus();
   }
   ctx.docEl.querySelector(".dk-head .dk-vs [data-vs=board]")?.setAttribute("aria-expanded", String(!!bl && bl.kind === "sw"));
+  document.querySelector(".dk-view .bd-title")?.setAttribute("aria-expanded", String(!!bl && bl.kind === "title"));
 }
 
-/** The card under Boards: the new board an agent made, once, or the Undo of
- *  the board just removed from the screen. */
-function swTipHtml(d, heads, bid) {
+/** The card under Boards: the Undo of the board just removed from the
+ *  screen. A board an agent made had one too until 2.8, "Claude made a board
+ *  · Open": it lay over the board's title and its bar, one after another. It
+ *  is the count beside Board now, and "N new" on its row in the list. */
+function swTipHtml(d) {
   const { esc } = ctx;
   if (swTip && swTip.desk !== d.id) swTip = null;
-  if (!swTip) {
-    // A board this window never had open, with sections in it, never
-    // pointed at before: an agent's. One card at a time, the newest.
-    const seen = waysStore(SEEN_KEY), pointed = waysStore(POINT_KEY);
-    const b = heads.filter(b => b.id !== bid && !seen[`${d.id}/${b.id}`] && !pointed[`${d.id}/${b.id}`] && boardNew(d, b) > 0)
-      .sort((a, c) => Math.max(0, ...(c.marks || [])) - Math.max(0, ...(a.marks || [])))[0];
-    if (!b) return "";
-    swTip = { desk: d.id, kind: "made", id: b.id, name: b.name || b.id };
-    waysKeep(POINT_KEY, `${d.id}/${b.id}`, Math.floor(Date.now() / 1000));
-  }
-  if (swTip.kind === "made" && (bid === swTip.id || !heads.some(b => b.id === swTip.id))) { swTip = null; return ""; }
-  if (swTip.kind === "removed") {
-    return `<span class="dk-sw-tip" role="status"><span>Removed · <b>${esc(swTip.name)}</b></span>` +
-      `<button type="button" class="dk-sw-tb" data-sw-tip="undo">Undo</button></span>`;
-  }
-  const by = swBy.get(swTip.id);
-  return `<span class="dk-sw-tip" role="status"><span>Claude made a board · <b>${esc(swTip.name)}</b>${by ? `<small> · ${esc(by)}</small>` : ""}</span>` +
-    `<button type="button" class="dk-sw-tb" data-sw-tip="open">Open</button><button type="button" class="dk-sw-tx" data-sw-tip="away" aria-label="Put this away" data-tip="Put this away" data-tip-sub="the board stays in Boards">${ctx.glyph("x", 10)}</button></span>`;
+  if (!swTip) return "";
+  return `<span class="dk-sw-tip" role="status"><span>Removed · <b>${esc(swTip.name)}</b></span>` +
+    `<button type="button" class="dk-sw-tb" data-sw-tip="undo">Undo</button></span>`;
 }
 
 /** A click on the switcher or its card. True when it was theirs. */
@@ -125,8 +111,7 @@ function swClick(e) {
     e.preventDefault();
     const tip = swTip, d = current();
     swTip = null;
-    if (tip && d && t.dataset.swTip === "open") openView(`board:${tip.id}`);
-    else if (tip && d && t.dataset.swTip === "undo") { clearTimeout(tip.t); blBack(d, tip.id, true).then(ok => { if (ok) openView(`board:${tip.id}`); }); }
+    if (tip && d) { clearTimeout(tip.t); blBack(d, tip.id, true).then(ok => { if (ok) openView(`board:${tip.id}`); }); }
     if (d) viewsSlot(d);
     return true;
   }
@@ -153,10 +138,10 @@ let bl = null;
 /** Which anchor a list hangs from: the switcher's Boards, or a board's title. */
 const blKind = a => (a.closest(".dk-path, .dk-vs") ? "sw" : "title");
 /** The anchor now: a redraw of the head or the board's bar replaces it. */
-function blAnchor() {
-  if (!bl) return null;
-  if (!bl.anchor.isConnected) bl.anchor = document.querySelector(bl.kind === "sw" ? "#doc .dk-head .dk-vs [data-vs=board]" : ".dk-view .bd-title") || bl.anchor;
-  return bl.anchor;
+function blAnchor(l = bl) {
+  if (!l) return null;
+  if (!l.anchor.isConnected) l.anchor = document.querySelector(l.kind === "sw" ? "#doc .dk-head .dk-vs [data-vs=board]" : ".dk-view .bd-title") || l.anchor;
+  return l.anchor;
 }
 
 function blToggle(anchor, byKey) {
@@ -172,7 +157,10 @@ function blToggle(anchor, byKey) {
   el.addEventListener("click", blClick);
   el.addEventListener("submit", blSubmit);
   el.addEventListener("keydown", blKey);
-  document.addEventListener("pointerdown", blOut, true);
+  // What shuts it is the one rule (ui/pop.js); Esc first puts away what is
+  // open inside it.
+  const me = bl;
+  menuRule?.open({ btn: () => blAnchor(me), box: () => (bl === me ? bl.el : null), esc: blEsc, shut: () => { if (bl === me) blShut(); } });
   addEventListener("resize", blPlace);
   blPaint();
   blPlace();
@@ -183,20 +171,16 @@ function blToggle(anchor, byKey) {
   if (d2) viewsSlot(d2);
 }
 
-function blShut(back) {
+function blShut() {
   if (!bl) return;
   const b = bl;
   bl = null;
   for (const g of b.gone.values()) clearTimeout(g.t);
   b.el.remove();
-  document.removeEventListener("pointerdown", blOut, true);
   removeEventListener("resize", blPlace);
-  if (back) { bl = b; const a = blAnchor(); bl = null; if (a && a.isConnected) a.focus(); }
   const d = current();
   if (d) viewsSlot(d);
 }
-
-function blOut(e) { if (bl && !bl.el.contains(e.target) && !blAnchor().contains(e.target)) blShut(); }
 
 /** Under its anchor, inside the window. */
 function blPlace() {
@@ -280,22 +264,26 @@ function blEdit(k) {
   bl.el.querySelector(".dk-bl-form input")?.select();
 }
 
+/** Esc in the list, when it is for something open inside it: a field put
+ *  away -- with no board to show that is the list itself -- or a row's own
+ *  choices. False when it is the list's. */
+function blEsc() {
+  if (!bl) return false;
+  if (bl.edit) {
+    const k = bl.edit, d = current();
+    if (k === "new" && d && !boardHeads(d).length) return false;
+    bl.edit = null; blPaint(); blFocus(k === "new" ? "new" : `go:${k}`);
+    return true;
+  }
+  if (!bl.acts) return false;
+  const k = bl.acts;
+  bl.acts = null; blPaint(); blFocus(`more:${k}`);
+  return true;
+}
+
 function blKey(e) {
   if (!bl) return;
   const t = e.target, row = t.closest("[data-bl-go]");
-  if (e.key === "Escape") {
-    e.preventDefault(); e.stopPropagation();
-    // A field put away; with no board to show, the list itself.
-    if (bl.edit) {
-      const k = bl.edit, d = current();
-      if (k === "new" && d && !boardHeads(d).length) { blShut(true); return; }
-      bl.edit = null; blPaint(); blFocus(k === "new" ? "new" : `go:${k}`);
-      return;
-    }
-    if (bl.acts) { const k = bl.acts; bl.acts = null; blPaint(); blFocus(`more:${k}`); return; }
-    blShut(true);
-    return;
-  }
   if (t.matches("input")) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
@@ -355,7 +343,7 @@ async function blRemove(d, id) {
     blShut();
     const next = heads[i + 1] || heads[i - 1];
     clearTimeout(swTip && swTip.t);
-    swTip = { desk: d.id, kind: "removed", id, name, t: setTimeout(() => { if (swTip && swTip.id === id && swTip.kind === "removed") { swTip = null; const c = current(); if (c) viewsSlot(c); } }, BACK_MS) };
+    swTip = { desk: d.id, id, name, t: setTimeout(() => { if (swTip && swTip.id === id) { swTip = null; const c = current(); if (c) viewsSlot(c); } }, BACK_MS) };
     await ctx.refresh();
     openView(next ? `board:${next.id}` : "panels");
     ctx.docEl.querySelector(".dk-sw [data-sw-tip]")?.focus();
@@ -390,10 +378,7 @@ const SWITCH_CSS = `
   border-radius: var(--r-sm); background: var(--bg-raise); box-shadow: inset 0 0 0 1px var(--accent), var(--shadow); font-size: var(--fs-small); color: var(--fg); white-space: nowrap; }
 .dk-sw-tip::before { content: ""; position: absolute; top: -5px; right: 28px; width: 8px; height: 8px; transform: rotate(45deg); background: var(--bg-raise); box-shadow: -1px -1px 0 var(--accent); }
 .dk-sw-tip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.dk-sw-tip small { color: var(--fg-3); font-size: inherit; }
 .dk-sw-tb { flex: none; height: 22px; padding: 0 10px; border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 500; cursor: pointer; }
-.dk-sw-tx { flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--fg-3); cursor: pointer; }
-.dk-sw-tx:hover { background: var(--rule); color: var(--fg); }
 /* ---------- the boards list ---------- */
 .dk-bl { position: fixed; z-index: var(--z-pop, 30); width: 300px; max-height: min(70vh, 560px); overflow-y: auto; padding: 6px; box-sizing: border-box;
   border-radius: var(--r-md); background: var(--bg-raise); box-shadow: inset 0 0 0 1px var(--rule-2), var(--shadow); font-size: var(--fs-small); color: var(--fg); }

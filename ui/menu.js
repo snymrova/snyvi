@@ -15,6 +15,9 @@
  * what the page already knows.
  */
 
+/** What shuts it: the one rule every menu goes by (ui/pop.js). */
+const P = await import(`/assets/pop.js${new URL(import.meta.url).search}`);
+
 /** The menu element. Made on the first right-click and kept after that: a
  *  reader who uses it once uses it again. */
 let menu = null;
@@ -423,6 +426,14 @@ function chimeFlip(toast) {
   dispatchEvent(new CustomEvent("snyvi:chime", { detail: on }));
   toast(on ? "Chime on" : "Chime off", { sub: on ? "two soft notes when something waits on you" : "what waits on you still rises, without a sound" });
 }
+
+/** 2.8: + Panel stands beside ⋯ and its menu is a new panel or a new tab, so
+ *  ⋯ does not say them twice. Over the folder + Panel is only a panel. */
+function plusBeside(here) {
+  const plus = here && document.querySelector(".dk-head .dk-plus"), beside = !!plus && plus.getClientRects().length > 0;
+  return { beside, tabs: beside && plus.matches("[data-plus]") };
+}
+
 function entries(ctx, el, byKey = false) {
   const { capability } = ctx, copyIt = (text, what) => ({ label: what, run: at => ctx.copied(text, at) });
   const files = body => ({ label: "Open in file manager", run: () => reveal(ctx, body) });
@@ -497,11 +508,12 @@ function entries(ctx, el, byKey = false) {
     // a board is made, renamed and removed in its list: ⋯ is the desk's own.
     // Which view is up still decides Full view.
     const vs = (dk && dk.viewsHere && dk.viewsHere()) || [];
+    const { beside, tabs } = plusBeside(here);
     return { head: d.name, items: [
       !here && { label: "Show", run: () => ctx.show(id, true) },
       // On the desk shown, its own: in the tab on screen, which says why when
       // that tab is full (#217); a desk elsewhere, the tab it reopens on.
-      (dk ? dk.newHere : d.panes.filter(p => p.slot <= ctx.state.desks.per_desk).length < ctx.state.desks.per_desk) && { label: "New panel", key: here ? ctx.keyHint("ctrl+alt+n") : "", run: () => dk ? dk.newHere() : newPanel(ctx, id) },
+      !beside && (dk ? dk.newHere : d.panes.filter(p => p.slot <= ctx.state.desks.per_desk).length < ctx.state.desks.per_desk) && { label: "New panel", key: here ? ctx.keyHint("ctrl+alt+n") : "", run: () => dk ? dk.newHere() : newPanel(ctx, id) },
       dk && d.panes.some(p => !(p.status && p.status.running)) && { label: "Start all", run: () => dk.startAll() },
       dk && d.panes.length && (!vs.length || vs[0].on) && { label: dk.isFull() ? "Back to the grid" : "Full view", key: ctx.keyHint("ctrl+alt+z"), run: () => dk.zoomOn() },
       { label: "Rename…", key: here ? "" : "F2", moves: 1, run: () => dk ? dk.renameHere() : rename(ctx, el, "desk", id) },
@@ -509,7 +521,7 @@ function entries(ctx, el, byKey = false) {
       dk && dk.newRoutine && { label: "New routine…", about: "a prompt or a command, on a schedule", run: () => dk.newRoutine() },
       dk && { label: "Keys and account…", about: document.querySelector("#doc .dk-keys-b")?.dataset.tip || "what this desk's panels start with", run: () => dk.keysHere() },
       // 1.57: more panels on this desk, in its folder (#217): the head's + too.
-      dk && dk.newTab && { label: "New tab", run: () => dk.newTab() },
+      dk && dk.newTab && !tabs && { label: "New tab", run: () => dk.newTab() },
       // 1.67: what a ✕ took from view here, after its six-second Undo.
       dk && dk.closedHere && { label: "Recently closed…", about: "panels, tabs and boards, to bring back", run: () => dk.closedHere() },
       // Focus follows the pointer left this menu for the foot strip (1.43):
@@ -750,8 +762,13 @@ export function open(ctx, el, x, y, byKey = false) {
   // key; for a pointer, the row that was right-clicked (or the nearest
   // thing in it that takes focus), so a keyboard picks up where it was.
   opener = byKey ? document.activeElement : el.closest("a[href], button, summary, [tabindex]") || el;
-  if (asked && asked.el !== el) expanded(asked.el, false);
-  asked = { el, x, y, byKey, opener };
+  // What shuts it is the one rule (ui/pop.js): a button that has a popup is
+  // its button, pressed again to shut it; a row that was right-clicked is
+  // only where it came from.
+  const btn = el.matches("[aria-haspopup]") ? P.same(el) : null, back = opener;
+  P.open({ btn, from: el, back, box: () => (menu.hidden ? null : menu), shut: () => close() });
+  opener = back;
+  asked = { el, x, y, byKey, opener, btn };
   // A button that opens this menu says so while it is open: its tip then
   // stays away instead of lying over the menu's head (views audit V7).
   expanded(el, true);
@@ -798,7 +815,7 @@ function reopen(ctx, at) {
 const close = (back = false) => {
   if (!menu || menu.hidden) return;
   menu.hidden = true; shown = [];
-  if (asked) expanded(asked.el, false);
+  if (asked) { expanded(asked.el, false); expanded(asked.btn?.(), false); }
   if (back && opener && opener.isConnected) opener.focus({ preventScroll: true });
   opener = null;
 };
@@ -912,7 +929,6 @@ function install(ctx) {
     else if (end && (e.key === "ArrowRight" || e.key === "ArrowLeft")) end[e.key === "ArrowRight" ? "lastElementChild" : "firstElementChild"].focus();
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(-1);
-    else if (e.key === "Escape") close(true);
     else if (e.key === "Tab") close(true);
     else if (e.key.length === 1 && /\S/.test(e.key)) {
       // The first letter jumps to the next entry that starts with it.
@@ -921,7 +937,6 @@ function install(ctx) {
     } else return;
     e.preventDefault(); e.stopPropagation();
   });
-  document.addEventListener("pointerdown", e => { if (!menu.hidden && !menu.contains(e.target)) close(); }, true);
   addEventListener("blur", () => close());
   addEventListener("resize", () => close());
 }

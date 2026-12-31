@@ -37,6 +37,7 @@ import { createServer } from "node:http";
 import { join, resolve, basename } from "node:path";
 import { plan, flowchart } from "./fixture.mjs";
 import { launch, killTree, pageLoad, evaluate, sleep, tab } from "./chrome.mjs";
+import { menuRuleRows, boardFloorRows } from "./floor.mjs";
 
 /** The daemon's window secret, read once it is up: what mints a window's
  *  capability answers to it and not to the token (`config::window_secret_path`). */
@@ -320,6 +321,8 @@ async function main() {
     await section("#188: files by name in ⌘K", () => findRows(cdp, base, token, env, tmp));
     await section("#214: a desk opens its own folder", () => deskFolderRows(cdp, base, token, env, tmp));
     await section("1.58: views over a desk, a board and the folder, a panel beside each", () => viewRows(cdp, base, token, env, tmp));
+    await section("2.8: one rule for every menu", () => menuRuleRows(cdp, base, token, windowSecret, tmp));
+    await section("2.8: a board's floor: its bar, its names, its keys", () => boardFloorRows(cdp, base, token, windowSecret, tmp));
     await section("#161-#164: the feet, the cards, focus that follows, a run in steps", () => footRows(cdp, base, token));
     await section("Home, and what a Claude in a panel is told", () => homeRows(cdp, base, token, arrive, tmp));
     await section("1.14: desks in your order, a repo link, one paste, a ; that draws", () => orderRepoRows(cdp, base, token, env, tmp));
@@ -4397,7 +4400,7 @@ async function tabRows(cdp, base) {
     rows.push(["⌃⌥⇧] from a panel shows the next tab", stepped, stepped ? "Tab 1, its panel shown" : `the shown tab is ${(await shown())?.name}`]);
 
     // A new panel goes in the tab on screen, and onto its stage: the rail's,
-    // then the desk ⋯'s from the other tab.
+    // then + Panel's from the other tab.
     if (stepped) { await p.deskTab("now"); await p.clickOn('#toc [data-part="rail.panels"] .sec-acts [data-a="new"]'); }
     const railNew = stepped && await until(`${onTab} === 2`);
     d = await deskNow(desk);
@@ -4405,10 +4408,10 @@ async function tabRows(cdp, base) {
       !railNew ? "no second panel in the grid" : `Tab 1 holds ${inGrp(d, t1).length}, server ${inGrp(d, t2).length}`]);
     const toServer = stepped ? await p.menuPick(TAB, /^server$/) : null;
     const back2 = !!toServer && await until(`document.querySelector("${TAB}")?.dataset.grp === "${t2}"`);
-    if (back2) await p.menuPick(".dk-head [data-desk-menu]", /^New panel$/);
+    if (back2) await p.menuPick(".dk-head [data-plus]", /^New panel$/);
     const menuNew = back2 && await until(`${onTab} === 2`);
     d = await deskNow(desk);
-    rows.push(["the desk ⋯'s New panel lands in the tab on screen too", menuNew && inGrp(d, t2).length === 2 && inGrp(d, t1).length === 2,
+    rows.push(["+ Panel's New panel lands in the tab on screen too", menuNew && inGrp(d, t2).length === 2 && inGrp(d, t1).length === 2,
       !back2 ? "server did not show from the tab menu" : !menuNew ? "no second panel on server" : `Tab 1 holds ${inGrp(d, t1).length}, server ${inGrp(d, t2).length}`]);
 
     // A panel out of sight that rings: the tab part says another tab needs
@@ -5003,15 +5006,17 @@ async function viewRows(cdp, base, token, env, tmp) {
     const swapped = open && await until(`(${dockedIn(".dk-view .dk-dock-b")}) === "${other}" && (${gridPanes}).includes("${sat.dock}")`);
     rows.push(["another panel picked by name in the dock sends the one there back to the grid", swapped && /^1 · .+ \| 2 · .+$/.test(picker), swapped ? `panel ${other} docked from "${picker}", ${sat.dock} back in the grid` : `docked: ${await p.ev(dockedIn(".dk-view .dk-dock-b"))}, the picker says "${picker}"`]);
 
-    // Esc steps out (D3): from the board to the panels, the keyboard on no
-    // panel and no field.
+    // Esc drops the pick and stays (2.8); the switch's Panels is the way
+    // back, the keyboard on no panel and no field.
     const chip = await p.ev(lastSays), swBoard = await p.ev(swAt);
     await p.ev(`document.activeElement?.blur(); 1`);
-    await p.press("Escape");
+    for (let i = 0; i < 3; i++) await p.press("Escape");
+    const stayed = await p.ev(`!!document.querySelector(".dk-view .bd")`);
+    await p.clickOn('#doc .dk-vs [data-vs="panels"]');
     const back = await until(`!document.querySelector(".dk-view") && document.querySelectorAll(".dk-grid > .pn").length === 2`);
     const cleared = back && await untilAsync(async () => ((await focus()).focus == null ? true : null));
-    rows.push(["the path names the board, and Esc goes back in one press: both panels on the tab, the focus cleared", back && !!cleared && chip === "Board · home",
-      !back ? `the grid has ${await p.ev(gridPanes)}` : !cleared ? `the focus is still ${JSON.stringify((await focus()).focus)}` : `the path said "${chip}", the panels as they were`]);
+    rows.push(["the path names the board, three Escs stay on it, and Panels goes back: both panels on the tab, the focus cleared", back && stayed && !!cleared && chip === "Board · home",
+      !stayed ? "Esc left the board" : !back ? `the grid has ${await p.ev(gridPanes)}` : !cleared ? `the focus is still ${JSON.stringify((await focus()).focus)}` : `the path said "${chip}", the panels as they were`]);
 
     // 1.68: New board… asks the name first, then makes the board and opens
     // it, which says what a board is (1.62, V1, V2); Ask Claude types
@@ -5074,15 +5079,18 @@ async function viewRows(cdp, base, token, env, tmp) {
     rows.push(["Move down puts the board after the next, and the order holds through a reload", !!order && order.indexOf("Board · Sketches") < order.indexOf("Board · home"),
       !down ? "no Move down for home" : !moved ? "the focus left the moved row" : `the list says "${order}"`]);
 
-    // A board an agent made, never opened here: a card under the desk's
-    // name, once, naming the panel; Open opens it and the card goes.
+    // A board an agent made, never opened here, is a count on the switch's
+    // Board (2.8), its name in the tip, and nothing lies over the page; a
+    // press opens it and the count goes.
     const agentMade = await fetch(`${base}/api/panes/${pa}/board/drafts/frames/a`, { method: "POST", headers: TK, body: JSON.stringify({ html: "<p>a draft</p>", w: 300, h: 120 }) }).then(r => r.status);
-    const card = agentMade === 201 && await until(`(document.querySelector(".dk-head .dk-sw-tip")?.textContent || "").includes("Claude made a board · drafts")`, 80);
-    const cardSays = await p.ev(`document.querySelector(".dk-head .dk-sw-tip")?.textContent || ""`);
-    if (card) await p.clickOn(`.dk-head [data-sw-tip="open"]`);
-    const opened = card && await until(`!!document.querySelector('.dk-view .bd-frame[data-id="a"]') && !document.querySelector(".dk-head .dk-sw-tip")`);
-    rows.push(["a board an agent made gets a card under the desk's name once, naming its panel, and Open opens it", !!opened && cardSays.includes("Claude in panel"),
-      agentMade !== 201 ? `the write answered ${agentMade}` : !card ? `no card under the desk's name: "${cardSays}"` : !cardSays.includes("Claude in panel") ? `the card says "${cardSays}"` : !opened ? "Open did not open the board, or the card stayed" : `"${cardSays}"`]);
+    const newN = `(() => { const n = document.querySelector("#doc .dk-vs .dk-vs-n"); return n && !n.hidden ? n.textContent : ""; })()`;
+    const tipSays = `document.querySelector("#doc .dk-vs [data-vs=board]")?.dataset.tipSub || ""`;
+    const news = agentMade === 201 && await until(`/drafts/.test(${tipSays})`, 80);
+    const count = await p.ev(newN), over = await p.ev(`!!document.querySelector(".dk-head .dk-sw-tip")`), named3 = await p.ev(tipSays);
+    if (news) await viaMenu("Board · drafts");
+    const opened = news && await until(`!!document.querySelector('.dk-view .bd-frame[data-id="a"]') && !/drafts/.test(${tipSays})`);
+    rows.push(["a board an agent made is a count on the switch's Board, named in its tip, with nothing over the page", !!opened && /^\d+ new$/.test(count) && !over,
+      agentMade !== 201 ? `the write answered ${agentMade}` : !news ? `Board's tip says "${named3}"` : !/^\d+ new$/.test(count) ? `the count says "${count}"` : over ? "a card hangs under the desk's name" : !opened ? "it did not open, or is still counted" : `"${count}", "${named3}"`]);
 
     // Folder: the desk's own folder over the desk, a panel docked beside it.
     await viaMenu("Folder");

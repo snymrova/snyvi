@@ -129,9 +129,10 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/desk/23-groups.js` | 330 | lazy | 1.57: a desk's tabs -- `inTab` (the desk as the shown tab sees it, through `current()`), the head's row, the hidden boxes the other tabs' panels run in, switching, the tab's menu |
 | `ui/desk/25-views.js` | 190 | lazy | 1.58: views over a desk -- in the ⋯ with the head's chip (1.60), the folder's head and dock, `open_view`, a board over the grid with one panel docked, focus told on open and close |
 | `ui/desk/35-verbs.js` | 65 | lazy | 1.69: what the palette's `> note`, `> routine`, `> goal` call (`noteSay`, `routineSay`, `goalSay`), each by the rail's own save |
-| `ui/desk/36-path.js` | 190 | lazy | 1.70: the path pill, Home › desk › tab › panel-or-view, each part drawn only with a second thing at its level (`pathSlot`, `pathTab` for 23-groups, `pathMenu` for the tab and panel menus, `pathViews` for menu.js's desk menu); the board dot and the "Claude made a board" card under it |
+| `ui/desk/36-path.js` | 190 | lazy | 1.70: the path pill, Home › desk › tab › panel-or-view, each part drawn only with a second thing at its level (`pathSlot`, `pathTab` for 23-groups, `pathMenu` for the tab and panel menus, `pathViews` for menu.js's desk menu); the board dot, and the Undo of a board just removed under it |
 | `ui/desk/38-places.js` | 65 | lazy | 1.70: a desk's place on its history entry -- the tab and the focused panel (`placeKeep`, from `layout`), a press that moves the reader pushed as a step and presses a moment apart folded (`placeNext`), Back's place for `open` (`placeBack`), and the title that names it, which ui/nav.js reads for Back's tip |
 | `ui/board/01-canvas.js` … `06-style.js` | 30–90 each | lazy | `board.js` (1.58), imported by the desk's views part when a board opens: the world under a transform, frames as sandboxed iframes by `src`, the board's own bar of frames and tokens (03-list.js, 1.60), selection as the reader's focus, live redraw, style |
+| `ui/board/09-reach.js` | 335 | lazy | 2.8: reaching a section -- the bar's sections list and zoom, double-click, Tab and the arrows, the right-click, names that go inside their sheet |
 | `ui/lit.js`, `ui/kit.js` | 4, 150 | lazy | 2.0: lit-html, vendored (`ui/lit.LICENSE`), and the kit on it: a store, icons (Lucide's grammar, `ui/lucide.LICENSE`), row, section, button, tabs, field, empty, a windowed list |
 | `ui/library.js` | 330 | lazy | Documents, every document in one list: tabs All, Waiting, Pinned, Removed; arrows move, the Side previews; Undo in the row; projects hidden from it |
 | `ui/today.js` | 420 | lazy | Today: what needs you on every desk, "+ Note", Restore, where you left off, Parked; the Side has who is working, Claude's windows and This week |
@@ -141,6 +142,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/friend.js` | 250 | lazy | a friend's page: everything between you, both ways, and a foot that sends (1.49) |
 | `ui/about.js` | 1025 | lazy | About, updates that ask |
 | `ui/mmd.js` | 987 | lazy | Mermaid driver |
+| `ui/pop.js` | 170 | lazy | 2.8: what shuts a menu, one rule for every one: its button again, a press outside, Esc, another menu. menu.js, desk.js, board.js, corner.js and friend.js import it |
 | `ui/menu.js` | 571 | lazy | context menus |
 | `ui/look.js` | 358 | lazy | theme, accent, Aa |
 | `ui/corner.js` | 743 | lazy | the corner on every page: the card that rises, the pill, the tray (On you and Lately), snyvi's own lines, the chime; a desk's corner draws its parts (`docs/DESIGN.md` §4.5) |

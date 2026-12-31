@@ -29,8 +29,6 @@
 const verAt = new Map();
 /** Each frame's versions as last read, oldest first: [{doc, at}]. */
 const verList = new Map();
-/** Whether the hidden sections' list is open under its chip. */
-let hiddenOpen = false;
 /** "change" while the bar is the field for what to change. */
 let barMode = "";
 /** What the bar last said of a press, and the one frame a hide can undo. */
@@ -53,21 +51,28 @@ function say(text) {
   paintBar();
 }
 
+/** What can be done with what is picked, in the bar's order: the bar's
+ *  buttons and the right-click's menu (09-reach.js) are both this list. */
+function actsOf(fs) {
+  const one = fs.length === 1 ? fs[0] : null, at = one && (one.vAt || one.versions);
+  return [
+    one && one.versions > 1 && { a: "older", label: "‹", menu: `The version before, v${Math.max(1, at - 1)} of ${one.versions}`, tip: "The version before", off: at <= 1 },
+    one && one.versions > 1 && { a: "newer", label: "›", menu: `The version after, v${Math.min(one.versions, at + 1)} of ${one.versions}`, tip: "The version after", off: at >= one.versions },
+    { a: "this", label: fs.length > 1 ? "These" : "This one", menu: fs.length > 1 ? "Tell Claude: these" : "Tell Claude: this one", tip: "Tells Claude in the panel this is your pick" },
+    one && { a: "change", label: "Change…", tip: "Say what to change, to Claude in the panel" },
+    one && one.doc && { a: "doc", label: "Open as a document" },
+    one && one.doc && !one.island && { a: "copy", label: "Copy picture" },
+    { a: "hide", label: "Hide", tip: "Off the board. Nothing is deleted" },
+  ].filter(Boolean);
+}
+
 /** The bar's buttons for what is picked. */
 function barActs(fs, esc) {
-  const one = fs.length === 1 ? fs[0] : null;
-  const b = (a, label, tip, off) => `<button type="button" class="bd-act" data-bd-act="${a}"${tip ? ` data-tip="${esc(tip)}"` : ""}${off ? " disabled" : ""}>${label}</button>`;
-  let ver = "";
-  if (one && one.versions > 1) {
-    const at = one.vAt || one.versions;
-    ver = `<span class="bd-vers">${b("older", "‹", "The version before", at <= 1)}<span>v${at} of ${one.versions}</span>${b("newer", "›", "The version after", at >= one.versions)}</span>`;
-  }
-  return `<span class="bd-acts">${ver}` +
-    b("this", fs.length > 1 ? "These" : "This one", "Tells Claude in the panel this is your pick") +
-    (one ? b("change", "Change…", "Say what to change, to Claude in the panel") : "") +
-    (one && one.doc ? b("doc", "Open as a document") : "") +
-    (one && one.doc && !one.island ? b("copy", "Copy picture") : "") +
-    b("hide", "Hide", "Off the board. Nothing is deleted") + `</span>`;
+  const as = actsOf(fs), one = fs[0];
+  const b = x => `<button type="button" class="bd-act" data-bd-act="${x.a}"${x.tip ? ` data-tip="${esc(x.tip)}"` : ""}${x.off ? " disabled" : ""}>${x.label}</button>`;
+  const [older, newer] = ["older", "newer"].map(k => as.find(x => x.a === k));
+  const ver = older ? `<span class="bd-vers">${b(older)}<span>v${one.vAt || one.versions} of ${one.versions}</span>${b(newer)}</span>` : "";
+  return `<span class="bd-acts">${ver}${as.filter(x => x !== older && x !== newer).map(b).join("")}</span>`;
 }
 
 /** The board as snyvi's sentence names it: its folder, a slug. */
@@ -132,17 +137,17 @@ async function hideSet(ids, hidden) {
 function hiddenChip(esc) {
   const hs = board.frames.filter(f => f.hidden);
   if (!hs.length) return "";
-  return `<button type="button" class="bd-chip bd-hid" data-bd-hidden aria-haspopup="true" aria-expanded="${hiddenOpen}" data-tip="Hidden sections" data-tip-sub="nothing is deleted: show one again">${hs.length} hidden</button>` +
-    (hiddenOpen ? `<div class="bd-boards bd-hidbox" role="group" aria-label="Hidden sections">` +
+  return `<button type="button" class="bd-chip bd-hid" data-bd-hidden aria-haspopup="true" aria-expanded="${boxOpen === "hidden"}" data-tip="Hidden sections" data-tip-sub="nothing is deleted: show one again">${hs.length} hidden</button>` +
+    (boxOpen === "hidden" ? `<div class="bd-boards bd-hidbox" role="group" aria-label="Hidden sections">` +
       hs.map(f => `<button type="button" class="bd-brow" data-bd-show="${esc(f.id)}"><span>${esc(f.name || f.id)}</span><span class="bd-quiet">Show</span></button>`).join("") + `</div>` : "");
 }
 
 /** A click on the hidden chip or a row of its list. True when it was one. */
 function hiddenClick(e) {
-  if (e.target.closest("[data-bd-hidden]")) { hiddenOpen = !hiddenOpen; lookOpen = false; paintList(); return true; }
+  if (e.target.closest("[data-bd-hidden]")) { boxToggle("hidden"); return true; }
   const sh = e.target.closest("[data-bd-show]");
   if (!sh) return false;
-  hiddenOpen = false;
+  boxOpen = "";
   hideSet([sh.dataset.bdShow], false);
   return true;
 }

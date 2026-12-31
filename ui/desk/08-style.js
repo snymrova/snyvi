@@ -66,6 +66,8 @@ const CSS = `
 /* + panel: a word beside the +, as + tab has, so the two read as two things. */
 .dk-head .icon.dk-plus { width: auto; padding: 0 8px; font: inherit; font-size: var(--fs-small); color: var(--fg-3); white-space: nowrap; }
 .dk-head .icon.dk-plus:hover { color: var(--fg); }
+/* 2.8: pressed while its menu is open, as the path's parts are. */
+.dk-head .icon:is(.dk-plus, .dk-menu)[aria-expanded="true"] { color: var(--fg); background: var(--rule); }
 /* Left off: the head's free middle, all of it (1.60, C2). Cut at 320 px it
    lost the half that mattered beside 600 px of nothing; agents are asked to
    put the next step first, and the line now has the room to say the rest.

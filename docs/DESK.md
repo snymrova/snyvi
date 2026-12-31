@@ -222,8 +222,8 @@ so its rename and its right-click menu are the tab's own. Keys and Public
 page moved to ⋯. The panels keep the 2×2 grid and its `[n]` chips for
 the ones out of sight: a stage of one or two with live tiles at its edge
 was built for 1.70 and taken out in review, as harder to read than the
-grid. ⌃⌥H goes Home; Esc steps out (view → panels, full → grid, panels →
-Home) only when no panel or field has the keyboard, and an Esc that took
+grid. ⌃⌥H goes Home; Esc steps out (full → grid, panels → Home; never off a
+board, since 2.8) only when no panel or field has the keyboard, and an Esc that took
 something down (a menu, a sheet) is spent on it (`app/09-answers.js`). Another desk's open ask takes the head's line (`elseLine` in
 10-onyou.js, from the corner's `asks`), with its answers on hover through
 the tray's own `cn-tn-pick`. A desk's place -- the tab and the focused
@@ -242,8 +242,8 @@ after the tabs (`ui/desk/33-switch.js`): four segments, always there, always
 in this order -- Panels, Folder, Page, Boards ▾. The one on screen says its
 name, the others are icons with a tip and their key, and the switcher's
 width is fixed (Boards takes what the others leave), so a view opening
-moves nothing. Coming back is always the same press, Panels; Esc on a board,
-⌃⌥F and ⌃⌥D go back too. (A Page view, the desk's public page, stood beside
+moves nothing. Coming back is always the same press, Panels;
+⌃⌥F and ⌃⌥D go back too (Esc on a board did until 2.8). (A Page view, the desk's public page, stood beside
 Folder from 1.59 to 1.78.) Boards names the board on screen and
 opens the boards list (docs/BOARD.md). From 1.60 to 1.67 the views were in
 the desk's ⋯ and the head kept only a `Board · Pricing ✕` chip, whose ✕

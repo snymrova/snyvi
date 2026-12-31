@@ -145,10 +145,10 @@
     // Blocked panes stay said on the head, so folding Desks cannot hide them.
     const head = secHead("desks", "Desks", {
       count: blocked ? `${blocked}` : "", tone: "warn", countTip: blocked ? needYou(blocked) : "",
-      acts: capability ? `<button type="button" data-newdesk data-tip="New desk" aria-label="New desk">${glyph("plus", 14)}</button>` : "",
+      acts: capability ? `<button type="button" data-newdesk aria-haspopup="menu" data-tip="New desk" aria-label="New desk">${glyph("plus", 14)}</button>` : "",
     });
     const top = `<ul class="t-desks s-body">` + (!capability ? `<li class="s-empty">Open the snyvi window to run desks</li>`
-        : desksOff ? noReach("desks", "li") : !list.length ? `<li><button type="button" class="b-empty" data-newdesk>Give a project a desk</button></li>`
+        : desksOff ? noReach("desks", "li") : !list.length ? `<li><button type="button" class="b-empty" data-newdesk aria-haspopup="menu">Give a project a desk</button></li>`
         // The word, said while there is one desk to say it of. It stayed
         // over ten while a first-run card waited on Home, and read as
         // clutter at the top of the list.
