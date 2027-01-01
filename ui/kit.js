@@ -43,6 +43,8 @@ const ICONS = {
   x: svg`<path d="M6 6l12 12M18 6 6 18"/>`,
   pin: svg`<path d="M9 3.5h6l-1 6 3.5 3.5h-11L10 9.5zM12 13v7.5"/>`,
   open: svg`<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>`,
+  folder: svg`<path d="M3.5 18.5v-13h6l2 2.5h9v10.5z"/>`,
+  save: svg`<path d="M12 4v11M7 10.5l5 5 5-5M4.5 20h15"/>`,
   more: svg`<circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/>`,
   "eye-off": svg`<path d="M10.7 5.1A10.4 10.4 0 0 1 21.9 12a10.8 10.8 0 0 1-1.4 2.2M14.1 14.2a3 3 0 0 1-4.2-4.2M17.5 17.5A10.4 10.4 0 0 1 2.1 12a10.4 10.4 0 0 1 4.4-5.5M2 2l20 20"/>`,
 };

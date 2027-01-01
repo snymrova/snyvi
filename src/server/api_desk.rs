@@ -646,8 +646,8 @@ pub(crate) async fn create_desk(
 }
 
 /// The documents the panes on a desk have sent, for the rail's Documents
-/// list. Forty is more than a rail shows without scrolling and fewer than a
-/// long day of a file being watched produces; the library has the rest.
+/// list: as many as it asks for, of one type or by words when the reader is
+/// finding one, and how many there are (`Store::desk_list`).
 pub(crate) async fn desk_docs(
     State(app): S,
     headers: HeaderMap,
@@ -658,8 +658,11 @@ pub(crate) async fn desk_docs(
         return no;
     }
     let removed = app.store.desk_docs(id, 40, true).unwrap_or_default();
-    match app.store.desk_docs(id, 40, false) {
-        Ok(docs) => Json(json!({ "docs": docs, "removed": removed })).into_response(),
+    let word = |k: &str| q.get(k).map_or("", String::as_str);
+    let limit = word("limit").parse().unwrap_or(40).clamp(1, 500);
+    match app.store.desk_list(id, word("type"), word("q"), limit) {
+        Ok(l) => Json(json!({ "docs": l.docs, "total": l.total, "waiting": l.waiting, "all": l.all, "types": l.types, "removed": removed }))
+            .into_response(),
         Err(e) => err(e),
     }
 }

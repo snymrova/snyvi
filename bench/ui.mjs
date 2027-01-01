@@ -161,7 +161,8 @@ async function main() {
   // writes down what it was handed, for the row that opens a folder.
   const openers = join(tmp, "openers");
   mkdirSync(openers);
-  for (const o of ["xdg-open", "open"]) writeFileSync(join(openers, o), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${join(tmp, "opened")}"\n`, { mode: 0o755 });
+  // gdbus is how the free desktops show one file in its folder (2.10).
+  for (const o of ["xdg-open", "open", "gdbus"]) writeFileSync(join(openers, o), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${join(tmp, "opened")}"\n`, { mode: 0o755 });
   // git, which the desk's repo line asks, may live beside an installed
   // snyvi-app that the PATH below leaves out: kept, by a link of its own.
   if (process.platform !== "win32") {
@@ -1426,7 +1427,8 @@ async function hideRows(p, arrive) {
     // The chip's menu shows it again.
     await p.ev(`document.querySelector("#doc [data-away]").click(), 1`);
     await until(`!!document.querySelector(".ctx-head")`);
-    const shown = await item("Show ") && await until(`!document.querySelector("#doc [data-away]")`) && await listed(d.title);
+    const named = `[...document.querySelectorAll("#doc .k-row .k-row-t")].some(t => t.textContent === ${JSON.stringify(d.title)})`;
+    const shown = await item("Show ") && await until(`!document.querySelector("#doc [data-away]")`) && await until(named);
     rows.push(["the chip brings it back", shown, shown ? "Show, and its rows are listed again" : "still hidden after Show"]);
     // Hidden again, then something new lands in it: it is back on its own.
     await p.ev(`localStorage.setItem("snyvi.away", ${JSON.stringify(String(d.project_id))}), 1`);
@@ -1800,7 +1802,7 @@ async function lossRows(p, base, token, arrive, browsed) {
   await p.pointerAway();
   // 2.0: the Nav's Inbox opens the list on the Stage; refused, the list
   // says it could not reach snyvi, with its Retry.
-  await refuse(p, "GET", /^\/api\/inbox$/);
+  await refuse(p, "GET", /^\/api\/documents$/);   // a page at a time since 2.10
   await p.clickOn('#nav-top [data-nav="inbox"]');
   await sleep(500);
   const inbox = await p.ev(`({ line: [...document.querySelectorAll("#doc .lb *")].find(e => e.children.length <= 1 && /Could not reach snyvi/.test(e.textContent))?.textContent || null, welcome: !document.querySelector("#doc .lb"), list: !!document.querySelector("#doc .k-row") })`);
@@ -2115,11 +2117,12 @@ async function sidebarsRows(p, token) {
   return rows;
 }
 
-/** Open in file manager where a folder is in view, and no Open terminal
+/** Show in files on a document that came from one, Save a copy on one sent as
+ *  text (2.10), Open in file manager where a folder is in view, and no Open terminal
  *  here anywhere (retired in 1.16: a desk is the terminal): the document's,
  *  the browsed folder's, and the folder row's menu. The daemon resolves the ids
- *  itself and hands the folder to the desktop's opener -- stubbed for the
- *  probe, which reads back what it was handed. */
+ *  itself and hands the file, or the folder, to the desktop -- stubbed for
+ *  the probe, which reads back what it was handed. */
 async function revealRows(p, browsed, folder, tmp) {
   const rows = [];
   const until = async (expr, tries = 40) => { for (let i = 0; i < tries; i++) { if (await p.ev(expr)) return true; await sleep(100); } return false; };
@@ -2131,13 +2134,14 @@ async function revealRows(p, browsed, folder, tmp) {
   const first = await p.ui("center", "#doc .k-row[data-id]");
   await p.dblclick(first.x, first.y);
   await until(`location.pathname.startsWith("/d/")`);
-  const inDoc = await until(`!!document.querySelector('#meta [data-act="reveal"]')`, 20);
+  const inDoc = await until(`!!document.querySelector('#meta :is([data-act="reveal"], [data-act="save"])')`, 20);
+  const words = await p.ev(`document.querySelector('#meta :is([data-act="reveal"], [data-act="save"])')?.textContent || ""`);
   const termDoc = await p.ev(`!!document.querySelector('#meta [data-act="terminal"]')`);
   await p.goto(`${browsed.replace(/\/$/, "")}/notes.md`);
   const inBrowse = await until(`!!document.querySelector('#meta [data-act="reveal"]')`, 20);
   const termBrowse = await p.ev(`!!document.querySelector('#meta [data-act="terminal"]')`);
-  rows.push(["Open in file manager, and no Open terminal here", inDoc && inBrowse && !termDoc && !termBrowse,
-    !inDoc ? "a document's meta has none" : !inBrowse ? "a browsed file's meta has none" : termDoc || termBrowse ? "Open terminal here is still drawn" : "in a document's meta and a browsed file's, alone"]);
+  rows.push(["Show in files or Save a copy on a document, Open in file manager in a folder, and no Open terminal here", inDoc && /^(Show in files|Save a copy)$/.test(words) && inBrowse && !termDoc && !termBrowse,
+    !inDoc ? "a document's meta has none" : !inBrowse ? "a browsed file's meta has none" : termDoc || termBrowse ? "Open terminal here is still drawn" : `"${words}" in a document's meta, and a browsed file's own`]);
 
   if (process.platform === "win32") { rows.push(["the folder a file sits in is opened", true, "not clicked on Windows, where Explorer itself would open"]); return rows; }
   if (existsSync(opened)) unlinkSync(opened);
@@ -2145,10 +2149,13 @@ async function revealRows(p, browsed, folder, tmp) {
   for (let i = 0; i < 30 && !existsSync(opened); i++) await sleep(100);
   const handed = existsSync(opened) ? readFileSync(opened, "utf8").trim() : null;
   const said = await p.ev(`[...document.querySelectorAll("#toasts .toast")].map(t => t.textContent).join(" | ")`);
-  const want = realpathSync(folder);
+  // The file itself, chosen in its folder: gdbus and macOS's `open -R` are
+  // handed the file, xdg-open the folder it sits in.
+  const want = realpathSync(folder), file = join(want, "notes.md");
+  const right = !!handed && (handed.includes(`file://${encodeURI(file)}`) || handed.split("\n").some(l => l === want || l === file));
   const noDisplay = !handed && /no desktop session/.test(said);
-  rows.push(["the folder a file sits in is opened", handed === want || noDisplay,
-    handed === want ? `the opener was handed ${handed}` : noDisplay ? "no display in this run, and the daemon said so" : handed ? `the opener was handed ${handed}, not ${want}` : `nothing was opened; the page said "${said}"`]);
+  rows.push(["the file is shown in the folder it sits in", right || noDisplay,
+    right ? `the opener was handed ${handed}` : noDisplay ? "no display in this run, and the daemon said so" : handed ? `the opener was handed ${handed}, not ${want}` : `nothing was opened; the page said "${said}"`]);
   return rows;
 }
 

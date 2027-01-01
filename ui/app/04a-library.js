@@ -35,10 +35,12 @@
     if (push) { swapIn(); main.scrollTo({ top: 0, behavior: "instant" }); }
     afterRender();
     libOn = "inbox";
-    // A desk's "Documents" row comes here for that desk's only (read once).
-    let desk = 0; try { desk = +sessionStorage.getItem("snyvi.inbox.desk") || 0; sessionStorage.removeItem("snyvi.inbox.desk"); } catch {}
-    await libMod.show({ recent, desk, host: docEl, main, side: tocEl, rail, here: () => state.view === "inbox", waiting: waitingRow, rel, plural, kindTag, fetchDoc, toast,
+    // A desk's "Documents" row comes here for that desk's only, with what its
+    // rail was narrowed to: "7 html words" (read once).
+    let desk = 0, type, q; try { [desk, type, ...q] = (sessionStorage.getItem("snyvi.inbox.desk") || "").split(" "); sessionStorage.removeItem("snyvi.inbox.desk"); } catch {}
+    await libMod.show({ recent, desk: +desk, type, q: q?.join(" "), host: docEl, main, side: tocEl, rail, here: () => state.view === "inbox", waiting: waitingRow, rel, plural, size: fmtSize, file: act, fetchDoc, toast,
       // A project's folder and the reader's home, so two of one name are told apart.
+      projects: () => state.tree.map(p => [p.id, p.name]), deskName: id => state.desks?.desks.find(d => d.id === id)?.name,
       root: id => state.tree.find(p => p.id === id)?.root || "", home: () => state.desks?.home || "",
       openDoc: id => showDoc(id, true), next: openNext, clear: clearQueue, start: () => showHelp(true), pin,
       renameProject: async (id, name) => {

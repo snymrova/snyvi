@@ -402,7 +402,7 @@
       `<button data-act="delete">Remove<kbd>Del</kbd></button>` +
       `<a href="/api/docs/${d.id}/raw" target="_blank" rel="noopener">Open source<kbd class="lk">o</kbd></a>` +
       (d.local_path ? `<button data-act="copypath" data-tip="${esc(d.local_path)}" data-tip-mono>Copy path</button>` : "") +
-      (state.folder ? `<button data-act="reveal" data-tip="${esc(state.folder)}" data-tip-mono>Open in file manager</button>` : "") +
+      (d.local_path ? `<button data-act="reveal">Show in files</button>` : `<button data-act="save">Save a copy</button>`) +
       `</div>` + historyBox();
   }
   const rawUrl = (rootId, path) => `/api/browse/${rootId}/raw/${path.split("/").map(encodeURIComponent).join("/")}`;
@@ -420,7 +420,7 @@
     if (!b) return;
     if (b.dataset.act === "compare") showCompare();
     if (b.dataset.act === "back") { state.cache.delete(state.doc.id); showDoc(state.doc.id, false); }
-    if (b.dataset.act === "copypath") copied(state.doc.local_path, b);
+    if (b.dataset.act === "copypath") copied(state.doc.local_path, b).then(() => act("gone", state.doc.id));
     if (b.dataset.act === "pin") togglePin();
     if (b.dataset.act === "split") toggleSplit();
     if (b.dataset.act === "preview") togglePreview();
@@ -430,6 +430,7 @@
       copied(full, b);
     }
     if (b.dataset.act === "reveal") openFolder();
+    if (b.dataset.act === "save") act("saveCopy", state.doc.id);
   });
 
   /** Where the file manager opens when nothing is named: the folder or the

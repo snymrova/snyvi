@@ -47,6 +47,9 @@ pub struct Doc {
     /// machine, so it is never this.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_path: Option<String>,
+    /// What it is to a reader: a page, a picture, a PDF (`listing::type_of`).
+    #[serde(rename = "type")]
+    pub doc_type: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -93,6 +96,9 @@ pub struct DeskDoc {
     /// (`local_path`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_path: Option<String>,
+    /// Its type, which the row's mark draws (`listing::type_of`).
+    #[serde(rename = "type")]
+    pub doc_type: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -157,6 +163,9 @@ pub struct Hit {
     pub project: String,
     pub workflow_title: String,
     pub kind: Kind,
+    /// Its type, which the row's mark draws (`listing::type_of`).
+    #[serde(rename = "type")]
+    pub doc_type: String,
     pub received_at: i64,
     pub snippet: String,
 }
@@ -248,7 +257,7 @@ const FTS_INSERT: &str =
 const FTS_DELETE: &str =
     "DELETE FROM docs_fts WHERE rowid = (SELECT rowid FROM docs WHERE id = ?1)";
 
-const DOC_COLS: &str = "d.id, d.project_id, p.name, d.workflow_id, w.key, w.title, d.title, d.kind, d.lang, d.size, d.received_at, d.source_path, d.branch, d.pinned, d.origin, d.content_hash, d.desk_id, d.desk_name, d.desk_slot, d.sender, (d.peer_key != '' AND p.root NOT LIKE 'peer:%'), d.saved_path, p.root, d.desk_grp";
+const DOC_COLS: &str = "d.id, d.project_id, p.name, d.workflow_id, w.key, w.title, d.title, d.kind, d.lang, d.size, d.received_at, d.source_path, d.branch, d.pinned, d.origin, d.content_hash, d.desk_id, d.desk_name, d.desk_slot, d.sender, (d.peer_key != '' AND p.root NOT LIKE 'peer:%'), d.saved_path, p.root, d.desk_grp, d.type";
 const DOC_FROM: &str =
     "FROM live_docs d JOIN projects p ON p.id = d.project_id JOIN workflows w ON w.id = d.workflow_id";
 /// The same join over `head_docs`: what every list of documents reads, so one
@@ -749,6 +758,9 @@ ALTER TABLE desk_notes ADD COLUMN tree TEXT NOT NULL DEFAULT '';";
 /// 1.23's column, named so the old-database tests can take it away again.
 pub const SAVED_PATH_COLUMN: &str = "ALTER TABLE docs ADD COLUMN saved_path TEXT";
 
+/// A `DeskDoc`'s columns, as `row_to_desk_doc` reads them.
+const DESK_DOC_COLS: &str = "d.id, d.title, d.kind, d.received_at, d.unread, d.pinned, d.desk_slot, p.name, d.source_path, d.saved_path, d.origin, (d.peer_key != '' AND p.root NOT LIKE 'peer:%'), p.root, d.desk_grp, d.type";
+
 /// A desk's list, read through `docs_desk` (desk, on or off the list, when):
 /// the one index a four-column `WHERE` on a desk's documents needs, and
 /// `?1` the desk, `?2` the limit.
@@ -758,8 +770,7 @@ pub const SAVED_PATH_COLUMN: &str = "ALTER TABLE docs ADD COLUMN saved_path TEXT
 fn desk_docs_sql(off: bool, sent: bool) -> String {
     let sent = if sent { "AND d.origin != 'hook'" } else { "" };
     format!(
-        "SELECT d.id, d.title, d.kind, d.received_at, d.unread, d.pinned, d.desk_slot, p.name, d.source_path,
-                d.saved_path, d.origin, (d.peer_key != '' AND p.root NOT LIKE 'peer:%'), p.root, d.desk_grp
+        "SELECT {DESK_DOC_COLS}
          FROM live_docs d JOIN projects p ON p.id = d.project_id
          WHERE d.desk_id = ?1 AND d.desk_off {} {sent} AND d.origin != 'board'
            AND (d.source_path IS NULL
@@ -875,12 +886,9 @@ impl Store {
             "CREATE INDEX IF NOT EXISTS docs_unread ON docs(unread, received_at);
              CREATE INDEX IF NOT EXISTS docs_path ON docs(project_id, source_path, received_at);
              CREATE INDEX IF NOT EXISTS docs_desk ON docs(desk_id, desk_off, received_at);
-             CREATE INDEX IF NOT EXISTS docs_head ON docs(project_id, is_head, deleted_at, received_at);
-             DROP VIEW IF EXISTS live_docs;
-             CREATE VIEW live_docs AS SELECT rowid AS rowid, * FROM docs WHERE deleted_at = 0;
-             DROP VIEW IF EXISTS head_docs;
-             CREATE VIEW head_docs AS SELECT * FROM live_docs d WHERE d.is_head = 1;",
+             CREATE INDEX IF NOT EXISTS docs_head ON docs(project_id, is_head, deleted_at, received_at);",
         )?;
+        conn.execute_batch(&listing::views())?;
         Ok(Store {
             conn: Mutex::new(conn),
             docs_dir: paths.docs_dir.clone(),
@@ -990,6 +998,7 @@ impl Store {
             sender: d.sender.to_string(),
             filed: false,
             local_path: local_path(d.source_path, None, d.origin, false, ""),
+            doc_type: type_of(d.kind, d.lang, d.source_path).to_string(),
         })
     }
 
@@ -1815,80 +1824,6 @@ impl Store {
         Ok(rows)
     }
 
-    /// Full-text search. `p:name` and `kind:x` prefixes in the query filter by project and kind.
-    pub fn search(&self, q: &str, limit: usize) -> Result<Vec<Hit>> {
-        let mut project: Option<String> = None;
-        let mut kind: Option<String> = None;
-        let mut terms: Vec<String> = vec![];
-        for t in q.split_whitespace() {
-            if let Some(v) = t.strip_prefix("p:").or_else(|| t.strip_prefix("project:")) {
-                project = Some(v.to_string());
-            } else if let Some(v) = t.strip_prefix("kind:").or_else(|| t.strip_prefix("k:")) {
-                kind = Some(match v {
-                    "md" => "markdown".to_string(),
-                    "txt" => "text".to_string(),
-                    other => other.to_string(),
-                });
-            } else {
-                // Quote each term so punctuation in user input cannot break FTS syntax.
-                terms.push(format!("\"{}\"*", t.replace('"', "\"\"")));
-            }
-        }
-        if terms.is_empty() && project.is_none() && kind.is_none() {
-            return Ok(vec![]);
-        }
-        let mut sql =
-            String::from("SELECT d.id, d.title, p.name, w.title, d.kind, d.received_at, ");
-        let filtered_only = terms.is_empty();
-        if filtered_only {
-            sql.push_str("'' FROM live_docs d JOIN projects p ON p.id = d.project_id JOIN workflows w ON w.id = d.workflow_id WHERE 1=1");
-        } else {
-            sql.push_str(
-                "snippet(docs_fts, 2, '<mark>', '</mark>', '…', 14) FROM docs_fts f JOIN live_docs d ON d.id = f.id \
-                 JOIN projects p ON p.id = d.project_id JOIN workflows w ON w.id = d.workflow_id WHERE docs_fts MATCH ?1",
-            );
-        }
-        let query = terms.join(" ");
-        let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![];
-        if !filtered_only {
-            args.push(Box::new(query));
-        }
-        if let Some(p) = &project {
-            sql.push_str(&format!(" AND p.name LIKE ?{}", args.len() + 1));
-            args.push(Box::new(format!("{p}%")));
-        }
-        if let Some(k) = &kind {
-            sql.push_str(&format!(" AND d.kind = ?{}", args.len() + 1));
-            args.push(Box::new(k.clone()));
-        }
-        sql.push_str(if filtered_only {
-            " ORDER BY d.received_at DESC, d.rowid DESC"
-        } else {
-            " ORDER BY bm25(docs_fts, 4.0, 1.0)"
-        });
-        sql.push_str(&format!(" LIMIT ?{}", args.len() + 1));
-        args.push(Box::new(limit as i64));
-        let conn = self.conn.lock().unwrap();
-        let rows = conn
-            .prepare(&sql)?
-            .query_map(
-                rusqlite::params_from_iter(args.iter().map(|a| a.as_ref())),
-                |r| {
-                    Ok(Hit {
-                        id: r.get(0)?,
-                        title: r.get(1)?,
-                        project: r.get(2)?,
-                        workflow_title: r.get(3)?,
-                        kind: Kind::parse(&r.get::<_, String>(4)?).unwrap_or(Kind::Text),
-                        received_at: r.get(5)?,
-                        snippet: r.get(6)?,
-                    })
-                },
-            )?
-            .collect::<std::result::Result<_, _>>()?;
-        Ok(rows)
-    }
-
     pub fn count(&self) -> Result<i64> {
         let conn = self.conn.lock().unwrap();
         Ok(conn.query_row("SELECT COUNT(*) FROM live_docs", [], |r| r.get(0))?)
@@ -1969,29 +1904,7 @@ impl Store {
         let conn = self.conn.lock().unwrap();
         let rows = conn
             .prepare(sql)?
-            .query_map(params![desk_id, limit as i64], |r| {
-                let source_path: Option<String> = r.get(8)?;
-                let local_path = local_path(
-                    source_path.as_deref(),
-                    r.get(9)?,
-                    &r.get::<_, String>(10)?,
-                    r.get::<_, i64>(11)? != 0,
-                    &r.get::<_, String>(12)?,
-                );
-                Ok(DeskDoc {
-                    id: r.get(0)?,
-                    title: r.get(1)?,
-                    kind: Kind::parse(&r.get::<_, String>(2)?).unwrap_or(Kind::Text),
-                    received_at: r.get(3)?,
-                    unread: r.get::<_, i64>(4)? != 0,
-                    pinned: r.get::<_, i64>(5)? != 0,
-                    slot: r.get(6)?,
-                    grp: r.get(13)?,
-                    project: r.get(7)?,
-                    source_path,
-                    local_path,
-                })
-            })?
+            .query_map(params![desk_id, limit as i64], row_to_desk_doc)?
             .collect::<std::result::Result<_, _>>()?;
         Ok(rows)
     }
@@ -2301,6 +2214,7 @@ fn row_to_doc(r: &rusqlite::Row) -> rusqlite::Result<Doc> {
         sender: r.get(19)?,
         filed: r.get::<_, i64>(20)? != 0,
         local_path: None,
+        doc_type: r.get(24)?,
     })
     .and_then(|mut d| {
         d.local_path = local_path(
@@ -2311,6 +2225,31 @@ fn row_to_doc(r: &rusqlite::Row) -> rusqlite::Result<Doc> {
             &r.get::<_, String>(22)?,
         );
         Ok(d)
+    })
+}
+
+fn row_to_desk_doc(r: &rusqlite::Row) -> rusqlite::Result<DeskDoc> {
+    let source_path: Option<String> = r.get(8)?;
+    let local_path = local_path(
+        source_path.as_deref(),
+        r.get(9)?,
+        &r.get::<_, String>(10)?,
+        r.get::<_, i64>(11)? != 0,
+        &r.get::<_, String>(12)?,
+    );
+    Ok(DeskDoc {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        kind: Kind::parse(&r.get::<_, String>(2)?).unwrap_or(Kind::Text),
+        received_at: r.get(3)?,
+        unread: r.get::<_, i64>(4)? != 0,
+        pinned: r.get::<_, i64>(5)? != 0,
+        slot: r.get(6)?,
+        grp: r.get(13)?,
+        project: r.get(7)?,
+        source_path,
+        local_path,
+        doc_type: r.get(14)?,
     })
 }
 
@@ -2368,11 +2307,13 @@ pub fn new_id(hash: &str) -> String {
 
 mod friends;
 mod keys;
+pub mod listing;
 mod panes;
 mod queue;
 mod refile;
 mod sends;
 mod talk;
+use listing::type_of;
 use talk::local_path;
 pub use {keys::Held, sends::Promotion};
 

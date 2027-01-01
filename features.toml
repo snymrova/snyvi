@@ -24,6 +24,19 @@
 # A fix needs no entry. Newest first.
 
 [[feature]]
+id = "documents"
+since = "2.10.0"
+title = "Every document, by type"
+line = "A desk's list goes on with Show 12 more, and the magnifier beside Documents finds one by title or file name, or shows only the HTML, the pictures or any other type it has. Each row carries its type's mark. Documents reaches the very first one, and in search kind:html works."
+show = "desk [data-a=docs-find]"
+
+[[feature]]
+id = "show-in-files"
+since = "2.10.0"
+title = "Show in files"
+line = "A document's row, its menu and its page show its file, chosen in its folder. When the file is gone, or there never was one, Save a copy puts snyvi's own in Downloads."
+
+[[feature]]
 id = "zen"
 since = "2.9.0"
 title = "Zen: one panel in front"

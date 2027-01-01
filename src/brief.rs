@@ -1314,6 +1314,7 @@ mod tests {
             project: "ledger".into(),
             source_path: None,
             local_path: None,
+            doc_type: "markdown".into(),
         }
     }
 

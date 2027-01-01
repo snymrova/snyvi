@@ -76,6 +76,7 @@
   --heart: #f0607e;
   --mascot-peek: .22;   /* how far the mascot behind a note comes forward, hovered */
   --mascot-shine: #fff;   /* the light in its eyes */
+  --sheet: #fff;   /* under a page an agent wrote: what a browser draws on */
   --code-bg: #f3f1ec;
   --mark: #fde68a;
   --add: #dcfce7; --add-fg: #166534;
@@ -880,7 +881,7 @@ summary:is(:hover, :focus-visible) > .s-chev { color: var(--fg-2); }
 #doc:has(article.preview) { display: flex; flex-direction: column; height: calc(100% - var(--head-h)); padding-top: 8px; padding-bottom: 24px; }
 #doc:has(article.preview) .doc-head { margin-bottom: 20px; flex: none; }
 article.preview { margin: 0; padding: 0; flex: 1 1 auto; min-height: 360px; }
-article.preview iframe { width: 100%; height: 100%; border: 1px solid var(--rule); border-radius: var(--r-sm); background: #fff; display: block; }
+article.preview iframe { width: 100%; height: 100%; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--sheet); display: block; }
 
 .browse-image, .doc-image { text-align: center; margin: 1.5em 0; }
 .browse-image img, .doc-image img { border-radius: var(--r-sm); max-width: 100%; height: auto; }

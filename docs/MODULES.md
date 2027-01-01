@@ -12,7 +12,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/mod.rs` | 653 | the `App`, `new_app`, the router (one layer in front: the host gate), `run`, the one `doc` event every arrival ends in |
 | `src/server/auth.rs` | 259 | the three leaves (token, capability, window secret), the host gate, `refuse_desk`, `refuse_reader` |
 | `src/server/assets.rs` | 648 | the shell pages, the `ASSETS` table (routes, hashes and the live read all come from it), fonts, Mermaid, a document's files |
-| `src/server/api_docs.rs` | 1105 | the library over HTTP, the receive endpoint, Lately's routes and `lately_log` (what every writer calls beside its event), terminal and reveal |
+| `src/server/api_docs.rs` | 1263 | the library over HTTP, the receive endpoint, Lately's routes and `lately_log` (what every writer calls beside its event), terminal and reveal |
 | `src/server/api_desk.rs` | 1535 | Home, desks, panels, notes, keys, pastes, Ctrl-clicked paths; every route behind `refuse_desk` |
 | `src/server/api_groups.rs` | 280 | 1.57: a desk's tabs -- make, rename, move, show (the reopen default), close and restore one, and a panel into another (#217) |
 | `src/server/api_agent.rs` | 638 | `/api/agents`, connect, and what an agent in a panel says (`/api/panes/{id}/*`, token + running pane) |
@@ -36,8 +36,9 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `src/server/api_restore.rs` | 75 | `GET`/`POST /api/restore`: what is on offer, Restore all, a desk's, Choose…, Stop, ✕ (capability) |
 | `src/desk/marks.rs` | 190 | `panes.resume_next`: the marks for the next start, the live mark a crash leaves, how an offer ages and lapses |
 | `src/server/tests.rs` | 830 | the route table every route must be in, and the rest of the server's tests |
-| `src/store.rs` | 2320 | documents on disk, SQLite index, FTS5, versions, projects, workflows, inbox |
+| `src/store.rs` | 2353 | documents on disk, SQLite index, FTS5, versions, projects, workflows, inbox |
 | `src/store/friends.rs` | 270 | the store's side of friends, thin over `peer`: moved out of `store.rs` at its 2,500 lines (1.49) |
+| `src/store/listing.rs` | 434 | 2.10: a document's one type (`TYPE_SQL`, in the `live_docs` and `head_docs` views), Documents a page at a time, a desk's list, and search |
 | `src/receive.rs` | 525 | the one entry every transport calls: locate, read, render, file; a friend's bytes come in here too |
 | `src/board.rs` | 590 | a board (1.58, `docs/BOARD.md`): `design/<board>/` with `board.json` and a file per frame; names checked before paths, paths kept under the desk root; write, hide, arrange, tokens, export; each frame a quiet `board` version through `receive` |
 | `src/board_pic.rs` | 290 | 2.3: a board's pictures (`docs/BOARD.md`, By the screen): the key of everything a section is drawn from, PNGs at three sizes in the data folder, whole once the height is said, the longest unseen out past 500 MB |
@@ -110,7 +111,7 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | File | Lines | What |
 |---|---|---|
 | `src/update.rs` | 2920 | **over.** check, stage, verify (minisign), apply, roll back |
-| `src/platform.rs` | 962 | open URL, notify, kill, autostart, per OS |
+| `src/platform.rs` | 1195 | open URL, notify, kill, autostart, per OS |
 | `src/desktop.rs` | 334 | which face opens the viewer |
 | `src/reset.rs` | 301 | back to a fresh install |
 | `src/bench.rs` | 1044 | `snyvi bench`: the budgets as tests |
@@ -137,7 +138,8 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/board/01-canvas.js` … `06-style.js` | 30–90 each | lazy | `board.js` (1.58), imported by the desk's views part when a board opens: the world under a transform, frames as sandboxed iframes by `src`, the board's own bar of frames and tokens (03-list.js, 1.60), selection as the reader's focus, live redraw, style |
 | `ui/board/09-reach.js` | 335 | lazy | 2.8: reaching a section -- the bar's sections list and zoom, double-click, Tab and the arrows, the right-click, names that go inside their sheet |
 | `ui/lit.js`, `ui/kit.js` | 4, 150 | lazy | 2.0: lit-html, vendored (`ui/lit.LICENSE`), and the kit on it: a store, icons (Lucide's grammar, `ui/lucide.LICENSE`), row, section, button, tabs, field, empty, a windowed list |
-| `ui/library.js` | 330 | lazy | Documents, every document in one list: tabs All, Waiting, Pinned, Removed; arrows move, the Side previews; Undo in the row; projects hidden from it |
+| `ui/library.js` | 416 | lazy | Documents, every document in one list: tabs All, Waiting, Pinned, Removed; arrows move, the Side previews; Undo in the row; projects hidden from it |
+| `ui/types.js` | 33 | lazy | 2.10: a type's word and its mark, the same in the rail, Documents and ⌘K |
 | `ui/today.js` | 420 | lazy | Today: what needs you on every desk, "+ Note", Restore, where you left off, Parked; the Side has who is working, Claude's windows and This week |
 | `ui/peep.js` | 600 | lazy | 2.1: Peep (centre, side, open), its renderers, Reply, Walk, and the hover card on a ref; On you's tray off a desk |
 | `ui/friends.js` | 157 | lazy | 2.0: Settings, Friends: rename, mute, receipts, the landing desk, remove with Undo, Pair… |
@@ -146,10 +148,10 @@ and the sizes the ratchet in `bench/size.mjs` holds. Line counts are from
 | `ui/about.js` | 1025 | lazy | About, updates that ask |
 | `ui/mmd.js` | 987 | lazy | Mermaid driver |
 | `ui/pop.js` | 170 | lazy | 2.8: what shuts a menu, one rule for every one: its button again, a press outside, Esc, another menu. menu.js, desk.js, board.js, corner.js and friend.js import it |
-| `ui/menu.js` | 571 | lazy | context menus |
+| `ui/menu.js` | 1287 | lazy | context menus |
 | `ui/look.js` | 358 | lazy | theme, accent, Aa |
 | `ui/corner.js` | 743 | lazy | the corner on every page: the card that rises, the pill, the tray (On you and Lately), snyvi's own lines, the chime; a desk's corner draws its parts (`docs/DESIGN.md` §4.5) |
-| `ui/palette.js` | 304 | lazy | ⌘K |
+| `ui/palette.js` | 459 | lazy | ⌘K |
 | `ui/player.js` | 114 | lazy | a song's own controls, and one player sounding at a time; fetched on the first press |
 | `ui/gallery.js` | 142 | lazy | the Gallery's viewer: a tile opened, the outputs stepped through, the reader's pick |
 | `ui/sidebars.js` | 175 | lazy | /sidebars: each side's sections in order, hidden or shown |

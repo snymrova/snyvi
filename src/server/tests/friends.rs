@@ -25,6 +25,7 @@ fn own() -> crate::store::Doc {
         sender: String::new(),
         filed: false,
         local_path: None,
+        doc_type: "markdown".into(),
     }
 }
 
