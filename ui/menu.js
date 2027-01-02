@@ -293,22 +293,65 @@ export function rename(ctx, holder, what, id, typed, why) {
 }
 
 /** The place the reader is looking at, in the file manager -- Files,
- *  Finder, Explorer. Ids go over, never a path: the daemon resolves the
- *  folder itself. A desk's folder goes with the capability, behind the
- *  desk's gate. */
+ *  Finder, Explorer -- with the file selected in it. Ids go over, never a
+ *  path: the daemon resolves the place itself. A desk's folder goes with the
+ *  capability, behind the desk's gate. A document whose file is gone, or that
+ *  was sent as text, opens nothing and says so, with a copy to keep. */
 export async function reveal(ctx, body) {
   const { toast } = ctx;
   try {
-    await (body.desk != null ? ctx.api("/api/reveal", body) : (async () => {
+    const j = await (body.desk != null ? ctx.api("/api/reveal", body) : (async () => {
       const r = await fetch("/api/reveal", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `${r.status}`);
+      return j;
     })());
     // The file manager opening is the answer; only a refusal is said.
+    if (j && "gone" in j) noFile(ctx, body.doc, j);
   } catch (e) { toast("Could not open the folder", { sub: e }); }
 }
+
+/** There is no file to show: what became of it, and the copy snyvi kept. */
+function noFile(ctx, id, j, copied) {
+  ctx.toast(j.gone ? `${copied ? "Copied, but the" : "The"} file is gone` : "It was sent as text, with no file", {
+    sub: j.gone ? `from ${ctx.tilde(j.gone)}. snyvi kept its own copy` : "snyvi has its own copy",
+    action: { label: "Save a copy", run: () => saveCopy(ctx, id, j.name) },
+  });
+}
+
+/** A path was copied: said only when it leads nowhere any more, since the
+ *  copy itself was already answered. */
+export async function gone(ctx, id) {
+  const r = await fetch("/api/reveal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ doc: id, look: true }) }).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  if (j?.gone) noFile(ctx, id, j, true);
+}
+
+/** snyvi's own copy of a document into Downloads, under its file's name and
+ *  never over one that is there (`save_copy`). A tab has no desk's key and
+ *  has its browser's own downloads, so there it is one of those. */
+export async function saveCopy(ctx, id, name) {
+  if (!ctx.capability) {
+    const a = Object.assign(document.createElement("a"), { href: `/api/docs/${encodeURIComponent(id)}/blob`, download: name || "", hidden: true });
+    document.body.append(a); a.click(); a.remove();
+    return;
+  }
+  try {
+    const j = await ctx.api(`/api/docs/${encodeURIComponent(id)}/copy`, {});
+    ctx.toast("Saved to your Downloads", { sub: ctx.tilde(j.path), kind: "answer",
+      action: { label: "Show in files", run: () => ctx.api("/api/downloads/open", { name: j.name, reveal: true }).catch(e => ctx.toast("Could not show it", { sub: e })) } });
+  } catch (e) { ctx.toast("Could not save a copy", { sub: e }); }
+}
+
+/** A document's file, in its menu: its path, with a word when the file is no
+ *  longer there, and the file itself, or a copy when it never had one. */
+const fileItems = (ctx, id, d, path) => [
+  path && { label: "Copy path", run: async at => { await ctx.copied(path, at); gone(ctx, id); } },
+  d && (d.local_path ? { label: "Show in files", run: () => reveal(ctx, { doc: id }) }
+    : { label: "Save a copy…", run: () => saveCopy(ctx, id, (d.source_path || "").split(/[\\/]/).pop()) }),
+];
 
 /** A document the page holds, wherever it is: on screen, waiting, or in a
  *  project whose rows are filled. The menu reads its title, pin and path. */
@@ -488,8 +531,7 @@ function entries(ctx, el, byKey = false) {
         : { label: "Keep on a desk…", run: () => ctx.peerCtx.peer().then(m => m.keepOn(ctx.peerCtx, [id], d ? d.title : ""), () => ctx.toast("Could not open that")) }),
       // To a friend's snyvi (docs/PEER.md): offered once there is a friend.
       ctx.peerCtx && friends && { label: "Send to a friend…", run: () => ctx.peerCtx.peer().then(m => m.send(ctx.peerCtx, id, d ? d.title : ""), () => ctx.toast("Could not open Send to…")) }, RULE,
-      path && copyIt(path, "Copy path"), copyIt(`${location.origin}/d/${id}`, "Copy link"),
-      !theirs && files({ doc: id }), RULE,
+      ...fileItems(ctx, id, d, path), copyIt(`${location.origin}/d/${id}`, "Copy link"), RULE,
       // A row of the list: its project, out of Documents (2.0).
       el.closest(".lb") && d && d.project_id != null && !ctx.away.has(String(d.project_id)) && hideItem(ctx, d.project_id, d.project),
       { label: "Remove", key: "Del", danger: true, run: () => remove(ctx, id, el) },

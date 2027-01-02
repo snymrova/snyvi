@@ -21,7 +21,6 @@
     previous: boot.previous || null,
     versions: [],               // ids of every snapshot of the open document, newest first
 
-    folder: boot.folder || null,   // where "Open in file manager" would open, if anywhere
     queue: boot.queue || [],    // what arrived and has not been opened, newest first
     waiting: boot.waiting != null ? boot.waiting : (boot.queue || []).length,   // how many in all
     cache: new Map(),           // id -> {doc, html, previous}
@@ -82,7 +81,6 @@
   /** After the frame being built now is on screen: the frame callback runs
    *  before the paint, and the task it queues runs after it. */
   const afterPaint = fn => requestAnimationFrame(() => setTimeout(fn, 0));
-  const kindTag = k => ({ markdown: "md", code: "code", diff: "diff", text: "txt", image: "img", binary: "bin", table: "csv" }[k] || k);
   const fmtSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
   const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: k => { try { localStorage.removeItem(k); } catch {} } };
   /** The ids on the queue, for the rows that carry a mark. Rebuilt whenever

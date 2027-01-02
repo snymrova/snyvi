@@ -36,6 +36,9 @@ const ICO = {
   plus: '<path d="M8 3.5v9M3.5 8h9"/>',
   done: '<path d="M2.5 5l1.5 1.5L7 3.5M2.5 11l1.5 1.5L7 9.5M9.5 5h4M9.5 11h4"/>',
   pin: '<path d="M6 2.5h4l-.6 3.8 2.1 2.2h-7l2.1-2.2zM8 8.5v5"/>',
+  find: '<circle cx="7" cy="7" r="4.5"/><path d="M13.5 13.5l-3.2-3.2"/>',
+  folder: '<path d="M2 12.5v-9h4l1.5 2H14v7z"/>',
+  save: '<path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/>',
   pic: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.75" cy="6.25" r="1.1"/><path d="M2.5 11.5l3.5-3.5 2.5 2.5 2-2 3 3"/>',
 };
 const ico = k => `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
@@ -179,18 +182,7 @@ function rail() {
   const nGrid = gridPanes(d).length, nBack = d.panes.length - nGrid;
   const here = `${nGrid} of ${j.per_desk} on this desk${nBack ? `, ${nBack} in the back` : ""}`, total = `${j.panes} open on every desk`;
   const why = noNew(d);
-  const dl0 = docsAt === d.id ? docList : [];
-  // A row just removed keeps its place through a read that no longer has it.
-  const gone = docGone && docGone.at === d.id ? docGone.x : null;
-  const dl = gone && !dl0.includes(gone) ? [...dl0.slice(0, docGone.i), gone, ...dl0.slice(docGone.i)] : dl0;
-  // 1.67 (#236) took the desk's whole list to Documents, on this desk's
-  // chip, and left here only what waits to be read: a desk all read was a
-  // heading over one sentence. So the rail lists six (1.68): what waits
-  // first, then the newest read, and always the one on the page, whose row
-  // is the way back to the panels. A row just removed holds its place among
-  // the six until its Undo goes, so nothing under it moves up meanwhile.
-  const shown = [...dl.filter(x => x.unread), ...dl.filter(x => !x.unread)].filter((x, i) => i < DOCS_SHOWN || x.id === reading || x === gone);
-  const live = dl.filter(x => x !== gone), waiting = live.filter(x => x.unread).length;
+  const ds = docsOf(d), { live, waiting } = ds;
   const stopped = vs.filter(x => !x.status.running).length;
   // A new desk whose panels have never started (held): the panel's card is
   // its one thing to do, so the rail says no more than what goes where --
@@ -249,16 +241,7 @@ function rail() {
     // takes the line while it is open, so nothing is added.
     (why ? `<span id="dk-new-why" class="vh">${esc(why)}</span>` : "") +
     `<div class="dk-foot">` + (backFieldOpen(d) ? backRow(d, esc) : (stopped > 1 ? `<button type="button" class="dk-new" data-a="all" data-tip="Start all" data-tip-sub="Every stopped panel, again">Start all</button>` : "") + backRow(d, esc)) + `</div>`)),
-    // The documents, waiting ones first, and the way to the rest. The count
-    // is how many wait; the row's [n] says which panel sent it.
-    docs: () => tabbed("now", sec("docs", "rail.docs", "Documents", {
-      tip: "Documents", sub: "What this desk's panels sent, what waits to be read first; the rest is in Documents",
-      count: waiting || "", tone: waiting ? "accent" : "", countTip: waiting ? `${waiting} waiting to be read` : "",
-    },
-    (shown.length ? `<ul class="dk-docs">` + shown.map(x => docRow(x, x === gone, vs, esc)).join("") + `</ul>`
-      : docsOff === d.id ? noReach("docs") : live.length ? "" : waitingFirst(d, fresh, asked)) +
-    (live.length ? `<p class="dk-offs-line">${waiting > shown.filter(x => x.unread && x !== gone).length ? `${waiting - shown.filter(x => x.unread && x !== gone).length} more waiting · ` : ""}` +
-      `<button type="button" class="dk-link" data-a="docs-inbox" data-tip="This desk's documents" data-tip-sub="every one it sent, on this desk's chip">All ${live.length} in Documents →</button></p>` : ""))),
+    docs: () => tabbed("now", docsSec(ds, vs, () => waitingFirst(d, fresh, asked))),
     // Documents under the panels that sent them, then the notes, Points after (1.68; src/layout.rs RIGHT); routines under the notes (19-routine.js).
     notes: () => tabbed("notes", noteSec(d)) + (hasRoutines() ? tabbed("routines", routineSec(d)) : ""),
     points: () => tabbed("notes", pointSec(vs)),
@@ -384,15 +367,84 @@ function docRow(x, gone, vs, esc) {
   // The slot and not the name: a name changes with the panel's title, and
   // the rail compares what it draws.
   const on = x.id === reading, v = on && sentFrom(), to = v ? `Back to panel ${v.pane.slot}` : "Back to the panels";
-  return `<li class="dk-doc${on ? " on" : ""}${ctx.corner?.()?.rising(x.id) ? " rose" : ""}"><a href="/d/${x.id}" data-read="${x.id}" class="${x.unread ? "new" : ""}" data-tip="${on ? to : esc(x.title)}" data-tip-sub="${on ? "click again" : `from ${esc(docFrom(vs, x))} · ${ctx.fmt(x.received_at)}${x.pinned ? " · pinned" : ""}${x.unread ? " · waiting to be read" : ""}`}"${on ? ` aria-current="page"` : ""}>${ico("doc")}<span class="title">${esc(x.title)}</span><span class="age">${ctx.relShort(x.received_at)}</span></a>` +
-    // Its tools: the path to copy, where there is one; on the row of the
+  return `<li class="dk-doc${on ? " on" : ""}${ctx.corner?.()?.rising(x.id) ? " rose" : ""}"><a href="/d/${x.id}" data-read="${x.id}" class="${x.unread ? "new" : ""}" data-tip="${on ? to : esc(x.title)}" data-tip-sub="${on ? "click again" : `${Ty ? `${Ty.one(x.type)} · ` : ""}from ${esc(docFrom(vs, x))} · ${ctx.fmt(x.received_at)}${x.pinned ? " · pinned" : ""}${x.unread ? " · waiting to be read" : ""}`}"${on ? ` aria-current="page"` : ""}>${typeMark(x)}<span class="title">${esc(x.title)}</span><span class="age">${ctx.relShort(x.received_at)}</span></a>` +
+    // Its tools: the path to copy and the file in its folder, where there is
+    // one, or a copy to keep where there is not; on the row of the
     // document on the page, the way back to the panes, in view at rest; and
     // the ✕ that takes it off this list -- this list only.
     `<span class="dk-tools">` +
-    (x.local_path ? `<button type="button" data-a="copy" data-path="${esc(x.local_path)}" data-tip="Copy path" data-tip-sub="${esc(x.local_path)}" aria-label="Copy the path of ${esc(x.title)}">${ico("copy")}</button>` : "") +
+    (x.local_path ? `<button type="button" data-a="copy" data-d="${esc(x.id)}" data-path="${esc(x.local_path)}" data-tip="Copy path" data-tip-sub="${esc(x.local_path)}" aria-label="Copy the path of ${esc(x.title)}">${ico("copy")}</button>` +
+      `<button type="button" data-a="doc-show" data-d="${esc(x.id)}" data-tip="Show in files" data-tip-sub="${esc(Ty ? Ty.fileOf(x) : "")}" aria-label="Show ${esc(x.title)} in files">${ico("folder")}</button>`
+      : `<button type="button" data-a="doc-save" data-d="${esc(x.id)}" data-tip="Save a copy" data-tip-sub="sent as text, with no file" aria-label="Save a copy of ${esc(x.title)}">${ico("save")}</button>`) +
     (on ? `<button type="button" data-a="desk" data-tip="${to}" data-key="ctrl+\`" aria-label="${to}">${ico("back")}</button>` : "") +
     `<button type="button" data-a="doc-x" data-d="${esc(x.id)}" data-tip="Remove from this list" data-tip-sub="Documents keeps it" aria-label="Remove ${esc(x.title)} from this desk's list">${ico("x")}</button>` +
     `</span></li>` + errLine(`d${x.id}`, esc);
+}
+
+/** What the documents' section is drawn from: the desk's own list, what the
+ *  finder found of it, and the rows to show. */
+function docsOf(d) {
+  // What the desk sent, and what the list under the head shows of it: all
+  // of it, or what the finder was asked for. The panels' marks, the counts
+  // and the strip are always the first's.
+  const mine = docsAt === d.id ? docList : [], hunt = finding() && docsHit;
+  const dl0 = hunt ? docsHit.docs : mine;
+  // A row just removed keeps its place through a read that no longer has it.
+  const gone = docGone && docGone.at === d.id ? docGone.x : null;
+  const isGone = x => !!gone && x.id === gone.id;
+  const dl = gone && !dl0.some(isGone) ? [...dl0.slice(0, docGone.i), gone, ...dl0.slice(docGone.i)] : dl0;
+  // 1.67 (#236) took the desk's whole list to Documents, on this desk's
+  // chip, and left here only what waits to be read: a desk all read was a
+  // heading over one sentence. So the rail lists six (1.68): what waits
+  // first, then the newest read, and always the one on the page, whose row
+  // is the way back to the panels. A row just removed holds its place among
+  // the six until its Undo goes, so nothing under it moves up meanwhile.
+  // Show more (2.10.0) adds twelve to the six, here, until the desk is left.
+  const shown = [...dl.filter(x => x.unread), ...dl.filter(x => !x.unread)].filter((x, i) => i < docsN || (!hunt && x.id === reading) || isGone(x));
+  const live = mine.filter(x => !isGone(x)), unread = live.filter(x => x.unread).length;
+  // The daemon sends what waits first, so a list with a read one in it has
+  // them all; one of nothing but waiting ones is where its count is needed.
+  const waiting = unread && unread === live.length ? Math.max(unread, docsSum.waiting) : unread;
+  return { hunt, dl0, isGone, shown, live, waiting };
+}
+
+function docsSec({ hunt, dl0, isGone, shown, live, waiting }, vs, none) {
+  const { esc } = ctx;
+  // The documents, waiting ones first, and the way to the rest. The count
+  // is how many wait; the row's [n] says which panel sent it.
+  return sec("docs", "rail.docs", "Documents", {
+    tip: "Documents", sub: "What this desk's panels sent, what waits to be read first; the rest is in Documents",
+    count: waiting || "", tone: waiting ? "accent" : "", countTip: waiting ? `${waiting} waiting to be read` : "",
+    acts: live.length ? `<button type="button" data-a="docs-find" aria-expanded="${docsOpen}" data-tip="${docsOpen ? "Close the search" : "Find a document"}" data-tip-sub="by type, title or file name" aria-label="Find a document">${ico(docsOpen ? "x" : "find")}</button>` : "",
+  },
+  (docsOpen && live.length ? findBox(esc) : "") +
+  (shown.length ? `<ul class="dk-docs">` + shown.map(x => docRow(x, isGone(x), vs, esc)).join("") + `</ul>`
+    : docsOff === deskId ? noReach("docs") : hunt ? `<p class="dk-empty">Nothing here by that name${docsType && Ty ? `, in ${Ty.many(docsType)}` : ""}.</p>` : live.length ? "" : none()) +
+  (live.length ? docFoot(hunt ? docsHit : docsSum, shown.filter(x => !isGone(x)), hunt ? 0 : waiting, dl0.some(isGone)) : ""));
+}
+
+/** A document's mark: what it is (ui/types.js), or the plain page until that
+ *  is in, which `docs` waits for. */
+const typeMark = x => Ty ? Ty.mark(x.type) : ico("doc");
+
+/** The list's foot: twelve more, here, while there are more; back to six
+ *  once it is longer; and every one in Documents, narrowed as this is. */
+function docFoot(sum, rows, waiting, going) {
+  const left = sum.total - (going ? 1 : 0) - rows.length, more = waiting - rows.filter(x => x.unread).length;
+  return `<p class="dk-offs-line dk-docs-foot">${more > 0 ? `<span>${more} more waiting</span>` : ""}` +
+    (left > 0 ? `<button type="button" class="dk-link" data-a="docs-more">Show ${Math.min(left, DOCS_MORE)} more</button>` : "") +
+    (docsN > DOCS_SHOWN && rows.length > DOCS_SHOWN ? `<button type="button" class="dk-link" data-a="docs-less">Fewer</button>` : "") +
+    (sum.all ? `<button type="button" class="dk-link" data-a="docs-inbox" data-tip="This desk's documents" data-tip-sub="every one it sent, on this desk's chip">All ${sum.all} in Documents →</button>` : "") + `</p>`;
+}
+
+/** The finder: a field, and a chip for each type this desk has, with how
+ *  many. The chips are the desk's whatever is typed, so none goes from under
+ *  the pointer; a count follows the words. */
+function findBox(esc) {
+  const n = docsFind.trim() && docsHit ? docsHit.types : docsSum.types;
+  const chip = (t, name, c) => `<button type="button" data-a="docs-type" data-t="${t}" aria-pressed="${docsType === t}">${name}${c == null ? "" : ` <span>${c}</span>`}</button>`;
+  return `<input type="search" class="dk-find" placeholder="Title or file name" aria-label="Find a document" spellcheck="false" autocomplete="off" value="${esc(docsFind)}">` +
+    (Ty ? `<div class="dk-types" role="group" aria-label="Type">${chip("", "All")}${Ty.ranked(docsSum.types).map(t => chip(t, Ty.many(t), n[t] || 0)).join("")}</div>` : "");
 }
 
 /** The documents' box keeps where it was scrolled through a redraw, and
@@ -414,25 +466,31 @@ function docsScroll(top) {
 function forgetDocs() {
   clearTimeout(docTimer);
   docOff = []; offShown = false; docGone = null; docSeen = null;
-  docsFind = ""; findCaret = 0; findOn = false;
+  docsN = DOCS_SHOWN; docsSum = { total: 0, waiting: 0, all: 0, types: {} };
+  findShut();
+}
+/** The finder closed: the six are back, and what was typed is not kept. */
+function findShut() {
+  clearTimeout(findT);
+  docsOpen = false; docsType = ""; docsHit = null; docsFind = ""; findCaret = 0; findOn = false;
 }
 
 /** The documents' search field, after a redraw made it again: what was
- *  typed narrows the list as it is typed, and the focus and the caret go
- *  back where they were. */
+ *  typed is asked of the daemon as it is typed, and the focus and the caret
+ *  go back where they were. */
 function findFocus() {
   const inp = ctx.tocEl.querySelector(".dk-find");
   if (!inp) { findOn = false; return; }
   inp.addEventListener("focus", () => { findOn = true; });
   inp.addEventListener("blur", () => { if (!drawing) findOn = false; });
-  inp.addEventListener("input", () => { docsFind = inp.value; findCaret = inp.selectionStart; rail(); });
+  inp.addEventListener("input", () => { docsFind = inp.value; findCaret = inp.selectionStart; clearTimeout(findT); findT = setTimeout(docs, 120); });
   inp.addEventListener("keydown", e => {
     // The desk gives every other key to the shell in the focused panel.
     e.stopPropagation();
-    // Enter opens the first match; Escape empties the field, and leaves it
-    // when it is empty already.
+    // Enter opens the first match; Escape closes the finder, and the hand
+    // goes back to the button it came from.
     if (e.key === "Enter") { e.preventDefault(); ctx.tocEl.querySelector(".dk-docs:not(.dk-offs) a[data-read]")?.click(); }
-    else if (e.key === "Escape") { e.preventDefault(); if (docsFind) { docsFind = ""; findCaret = 0; rail(); } else inp.blur(); }
+    else if (e.key === "Escape") { e.preventDefault(); findShut(); rail(); ctx.tocEl.querySelector('[data-a="docs-find"]')?.focus(); }
   });
   if (!findOn) return;
   inp.focus();
@@ -1449,20 +1507,31 @@ async function saveNote(again) {
   }
 }
 
+/** What a document is, as a mark and a word (ui/types.js), fetched with the
+ *  desk: `docs` waits for it, so no row is drawn twice. */
+let Ty = null, docsTurn = 0;
+const marks = import(`/assets/types.js${new URL(import.meta.url).search}`).then(m => { Ty = m; }, () => {});
+
 /** The documents this desk's panes sent, for the rail. Fetched when the desk
  *  opens, and again whenever the page hears a document arrive, get opened or
  *  go; the rail draws whatever it has meanwhile. */
 export async function docs() {
   const id = deskId;
   if (id == null || !ctx) return;
-  let j;
-  try { j = await ctx.api(`/api/desks/${id}/docs`); }
+  // Twelve past what is shown, and some, so Show more has them in hand.
+  const limit = docsN + 34, at = `/api/desks/${id}/docs?limit=${limit}`, mine = ++docsTurn;
+  const hunt = finding() ? `${at}&type=${docsType}&q=${encodeURIComponent(docsFind.trim())}` : "";
+  let j, hit;
+  try { [j, hit] = await Promise.all([ctx.api(at), hunt ? ctx.api(hunt) : null, marks]); }
   catch { if (id === deskId) { docsOff = id; if (current()) rail(); } return; }
-  if (id !== deskId) return;
+  // Only the last one asked lands, as the palette's: a letter typed since
+  // has its own answer on the way.
+  if (id !== deskId || mine !== docsTurn) return;
   docList = j.docs || []; docOff = j.removed || []; docsAt = id; docsOff = null;
+  docsSum = j; docsHit = finding() ? hit || docsHit : null;
   // The row holding an Undo is the same document as the one in the list,
   // not a stale copy of it, so the draw can find it by identity.
-  if (docGone) { const x = docList.find(y => y.id === docGone.x.id); if (x) docGone.x = x; }
+  if (docGone) { const x = (docsHit?.docs || []).find(y => y.id === docGone.x.id) || docList.find(y => y.id === docGone.x.id); if (x) docGone.x = x; }
   if (current()) rail();
 }
 
@@ -1471,7 +1540,7 @@ export async function docs() {
  *  the row was here; false sends the caller to fetch, as for an arrival. */
 export function docSaved(d) {
   if (!d || docsAt == null || docsAt !== deskId) return false;
-  const x = docList.find(y => y.id === d.id);
+  const x = docHeld(d.id);
   if (!x) return false;
   Object.assign(x, d);
   if (current()) rail();
@@ -1503,7 +1572,7 @@ function sentFrom() {
   if (reading == null) return null;
   if (readFrom && views.get(readFrom)) return views.get(readFrom);
   const d = current();
-  const x = d && docList.find(y => String(y.id) === String(reading));
+  const x = d && docHeld(reading);
   const p = x && x.slot && allPanes(d).find(q => q.slot === x.slot && (q.grp || 0) === (x.grp || 0));
   return (p && views.get(p.id)) || null;
 }
@@ -1556,7 +1625,7 @@ function picked(e) {
   // Pressing the control must not take the selection it is about away.
   b.addEventListener("mousedown", ev => ev.preventDefault());
   b.addEventListener("click", () => {
-    const x = docList.find(y => String(y.id) === String(reading));
+    const x = docHeld(reading);
     const ps = points.get(v.id) || [];
     ps.push({ text, from: x ? x.local_path || x.title : "" });
     points.set(v.id, ps);

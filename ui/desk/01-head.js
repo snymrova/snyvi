@@ -49,18 +49,27 @@ let docList = [], docsAt = null;
  *  section says so, with a Retry, rather than looking empty. */
 let docsOff = null, notesOff = null;
 const noReach = w => `<p class="no-reach" role="alert">Could not reach snyvi<button type="button" data-a="reload" data-w="${w}">Retry</button></p>`;
-/** The rail shows six of those, what waits to be read first and then the
- *  newest, and names the rest: Documents lists them all, on this desk's
+/** The rail opens on six of those, what waits to be read first and then the
+ *  newest, and counts the rest: Documents lists them all, on this desk's
  *  chip (1.67, #236). No box that scrolls inside the rail: six rows is what
  *  a glance takes in, and the notes under them stay in reach. */
-const DOCS_SHOWN = 6;
-let docsAll = false;
-/** Past this many, a field at the head of the list finds one by its title,
- *  every match and not only six. What is typed, where the caret was and
- *  whether the field had the focus are kept here, so the rail's redraws --
- *  the clock, a new document -- put them all back. */
-const DOCS_FIND = 12;
-let docsFind = "", findCaret = 0, findOn = false;
+const DOCS_SHOWN = 6, DOCS_MORE = 12;
+/** How many it shows now: Show more adds twelve, in place (2.10.0), and
+ *  leaving the desk puts it back to six. */
+let docsN = DOCS_SHOWN;
+/** What the daemon counted, whatever it sent: in this desk's list, waiting
+ *  in it, with the ones taken off the list, and of each type. */
+let docsSum = { total: 0, waiting: 0, all: 0, types: {} };
+/** The finder under the head (2.10.0), its magnifier pressed: one type, or
+ *  words in the title or the file's name, and the daemon's answer, which is
+ *  kept apart from the list: the panels' own marks are read off that. What
+ *  is typed, where the caret was and whether the field had the focus are
+ *  kept here, so the rail's redraws -- the clock, a new document -- put them
+ *  all back. */
+let docsOpen = false, docsType = "", docsHit = null, docsFind = "", findCaret = 0, findOn = false, findT = 0;
+const finding = () => docsOpen && !!(docsType || docsFind.trim());
+/** A document the rail holds, in the list or among what was found. */
+const docHeld = id => docList.find(x => String(x.id) === String(id)) || docsHit?.docs.find(x => String(x.id) === String(id));
 /** The ones the reader removed from this desk's list (the daemon's
  *  `removed`), whether "N removed · Show" is open, and the row just removed
  *  -- { at: desk id, x, i } -- which keeps its place, with its Undo, for

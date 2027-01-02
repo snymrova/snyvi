@@ -2282,6 +2282,7 @@ pub(crate) fn file_name(doc: &crate::store::Doc) -> String {
     sent.unwrap_or_else(|| {
         let ext = match doc.kind {
             crate::render::Kind::Markdown => "md",
+            crate::render::Kind::Diff => "diff",
             _ => doc
                 .lang
                 .as_deref()

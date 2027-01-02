@@ -1,6 +1,6 @@
 use super::*;
 
-fn temp_store() -> (Store, tempdir::Dir) {
+pub(super) fn temp_store() -> (Store, tempdir::Dir) {
     let dir = tempdir::Dir::new("snyvi-store");
     let paths = Paths {
         data_dir: dir.path.clone(),
@@ -22,7 +22,12 @@ fn new_doc<'a>(title: &'a str, src: &'a str, wf: &'a str) -> NewDoc<'a> {
 }
 
 /// The same file, sent again: a version of the document at `path`.
-fn version_of<'a>(path: &'a str, title: &'a str, src: &'a str, wf: &'a str) -> NewDoc<'a> {
+pub(super) fn version_of<'a>(
+    path: &'a str,
+    title: &'a str,
+    src: &'a str,
+    wf: &'a str,
+) -> NewDoc<'a> {
     NewDoc {
         project_root: "/p",
         project_name: "p",
@@ -1034,10 +1039,10 @@ fn the_queue_is_what_arrived_and_was_not_opened() {
 fn replace_keeps_id_and_updates_index() {
     let (s, _d) = temp_store();
     let a = s
-        .insert(&new_id("a"), new_doc("A", "first draft", "w"))
+        .insert(&new_id("a"), version_of("/a", "A", "first draft", "w"))
         .unwrap();
     let r = s
-        .replace(&a.id, new_doc("A2", "second draft", "w"))
+        .replace(&a.id, version_of("/a", "A2", "second draft", "w"))
         .unwrap();
     assert_eq!(r.id, a.id);
     assert_eq!(r.title, "A2");

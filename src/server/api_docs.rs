@@ -3,6 +3,7 @@
 //! and the receive endpoint every transport ends in.
 
 use super::*;
+use crate::store::listing::{Ask, Tab};
 
 pub(crate) async fn tree(State(app): S) -> Response {
     match app.store.projects() {
@@ -54,6 +55,49 @@ pub(crate) async fn inbox(State(app): S, Query(q): Query<Limit>) -> Response {
     }
 }
 
+/// What Documents asks for (`listing::Ask`), as the page writes it.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(crate) struct DocsQ {
+    desk: i64,
+    project: i64,
+    #[serde(rename = "type")]
+    kind: String,
+    q: String,
+    tab: String,
+    /// Project ids, comma between.
+    away: String,
+    after: String,
+    limit: Option<usize>,
+}
+
+/// Every document, a page at a time, narrowed here rather than by the page:
+/// with the true count, so a list can say how long it is before it is all
+/// there. `/api/inbox` stays the plain newest few, for a script.
+pub(crate) async fn documents(State(app): S, Query(q): Query<DocsQ>) -> Response {
+    let ask = Ask {
+        desk: q.desk,
+        project: q.project,
+        kind: q.kind,
+        words: q.q,
+        tab: match q.tab.as_str() {
+            "waiting" => Tab::Waiting,
+            "pinned" => Tab::Pinned,
+            _ => Tab::All,
+        },
+        away: q.away.split(',').filter_map(|n| n.parse().ok()).collect(),
+        after: q
+            .after
+            .split_once('.')
+            .and_then(|(at, row)| Some((at.parse().ok()?, row.parse().ok()?))),
+        limit: q.limit.unwrap_or(100).clamp(1, 500),
+    };
+    match app.store.documents(&ask) {
+        Ok(page) => Json(page).into_response(),
+        Err(e) => err(e),
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct SearchQ {
     pub(crate) q: String,
@@ -99,7 +143,6 @@ pub(crate) async fn doc_json(State(app): S, Path(id): Path<String>) -> Response 
                 // no control, and the directory is not something the page can
                 // work out for itself -- it is a parent path on a machine whose
                 // separator the page does not know.
-                "folder": doc_folder(&app, &doc),
             }))
             .into_response()
         }
@@ -934,27 +977,21 @@ pub(crate) struct FolderBody {
     pub(crate) desk: Option<i64>,
     /// A project's root, as the sidebar's project rows know it.
     pub(crate) project: Option<i64>,
+    /// Only whether the document's file is there, and nothing opened: asked
+    /// after a path is copied.
+    #[serde(default)]
+    pub(crate) look: bool,
 }
 
-/// The directory Open in file manager opens for a document, if one exists.
+/// Show what the reader is looking at in the system's file manager: a file
+/// selected in its folder, or a folder opened. Only an id snyvi already
+/// holds comes in; the place is looked up here (`folder_of`), and
+/// `platform` does the opening.
 ///
-/// In order: the folder the file was sent from, then the project's root. The
-/// second is the case that matters. `source_path` is an `Option` and a document
-/// sent as content rather than as a path has none, so without the fallback the
-/// button would be missing from exactly the sends that come straight out of an
-/// agent.
-pub(crate) fn doc_folder(app: &App, doc: &Doc) -> Option<std::path::PathBuf> {
-    doc.local_path
-        .as_deref()
-        .and_then(|p| std::path::Path::new(p).parent().map(|d| d.to_path_buf()))
-        .into_iter()
-        .chain(app.store.project_root(doc.project_id).map(Into::into))
-        .find(|d: &std::path::PathBuf| d.is_dir())
-}
-
-/// Open the folder the reader is looking at in the system's file manager.
-/// Only an id snyvi already holds comes in; the directory is looked up here
-/// (`folder_of`), and `platform::open_folder` does the opening.
+/// A document whose file is gone, or that never had one, opens nothing and
+/// says which: a folder without the file in it is not an answer to "where
+/// is this". `gone` is the path it had, or null for one sent as text, and
+/// the page offers a copy of what snyvi kept (`save_copy`).
 pub(crate) async fn reveal(
     State(app): S,
     headers: HeaderMap,
@@ -964,6 +1001,25 @@ pub(crate) async fn reveal(
     if let Some(no) = refuse_folder(&app, &headers, &q, &b) {
         return no;
     }
+    let doc = b
+        .doc
+        .as_deref()
+        .and_then(|id| app.store.get(id).ok().flatten());
+    if let Some(d) = doc.as_ref().filter(|d| file_of(d).is_none()) {
+        return Json(json!({ "gone": d.local_path, "name": file_name(d) })).into_response();
+    }
+    if b.look {
+        return Json(json!({})).into_response();
+    }
+    let file = match &doc {
+        Some(d) => file_of(d),
+        None => b.root.as_deref().and_then(|id| {
+            app.browse
+                .resolve(id, b.path.as_deref().unwrap_or(""))
+                .ok()
+                .filter(|p| p.is_file())
+        }),
+    };
     let Some(dir) = folder_of(&app, &b) else {
         return (
             StatusCode::BAD_REQUEST,
@@ -978,14 +1034,72 @@ pub(crate) async fn reveal(
         )
             .into_response();
     }
-    if platform::open_folder(&dir) {
-        Json(json!({ "dir": dir })).into_response()
+    let shown = show(file.clone(), dir.clone()).await;
+    if shown {
+        Json(json!({ "dir": dir, "file": file })).into_response()
     } else {
         (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "error": "nothing on this machine opens folders" })),
         )
             .into_response()
+    }
+}
+
+/// The file a document was sent from, when it is still there.
+pub(crate) fn file_of(doc: &Doc) -> Option<std::path::PathBuf> {
+    doc.local_path
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())
+}
+
+/// A file selected in the file manager, or a folder opened in it. Off the
+/// runtime: on Linux the file manager is asked and answers, and one that has
+/// to start first takes its time.
+async fn show(file: Option<std::path::PathBuf>, dir: std::path::PathBuf) -> bool {
+    tokio::task::spawn_blocking(move || match file {
+        Some(f) => platform::show_file(&f),
+        None => platform::open_folder(&dir),
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// The system's Downloads. A Linux desktop without user-dirs.dirs names no
+/// such folder, and the window's engine falls back to ~/Downloads there too.
+fn downloads_dir() -> Option<std::path::PathBuf> {
+    dirs::download_dir().or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
+}
+
+/// Put snyvi's own copy of a document into Downloads, under the name its
+/// file had, and never over a file that is there (`save_new`). For the one
+/// whose file is gone, which is two in five of them, and the one sent as
+/// text. Behind the desk's gate, as every write of a file the reader asks
+/// for is; a tab saves with its browser's own download.
+pub(crate) async fn save_copy(
+    State(app): S,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if let Some(no) = refuse_desk(&app, &headers, &q) {
+        return no;
+    }
+    let Ok(Some(doc)) = app.store.get(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(dir) = downloads_dir() else {
+        return err(anyhow::anyhow!("no Downloads folder"));
+    };
+    let (src, name) = (app.store.src_path(&id), file_name(&doc));
+    match tokio::task::spawn_blocking(move || save_new(&src, &dir, &name)).await {
+        Ok(Ok(at)) => Json(
+            json!({ "path": at, "name": at.file_name().map(|n| n.to_string_lossy().into_owned()) }),
+        )
+        .into_response(),
+        Ok(Err(e)) => err(e),
+        Err(e) => err(anyhow::anyhow!(e)),
     }
 }
 
@@ -1021,7 +1135,8 @@ pub(crate) fn folder_of(app: &App, b: &FolderBody) -> Option<std::path::PathBuf>
             .get(id)
             .ok()
             .flatten()
-            .and_then(|d| doc_folder(app, &d))
+            .and_then(|d| file_of(&d))
+            .and_then(dir_of)
     } else if let Some(id) = b.desk {
         app.store.desk(id).ok().flatten().map(|d| d.root.into())
     } else {
@@ -1091,10 +1206,7 @@ pub(crate) async fn open_download(
         return no;
     }
     let no = |why: &str| (StatusCode::BAD_REQUEST, Json(json!({ "error": why }))).into_response();
-    // A Linux desktop without user-dirs.dirs names no Downloads folder, and
-    // the window's engine falls back to ~/Downloads there too.
-    let dir = dirs::download_dir().or_else(|| dirs::home_dir().map(|h| h.join("Downloads")));
-    let Some(dir) = dir.filter(|d| d.is_dir()) else {
+    let Some(dir) = downloads_dir().filter(|d| d.is_dir()) else {
         return no("no Downloads folder");
     };
     // Show in folder asks nothing of the name: the window that never said
@@ -1116,7 +1228,7 @@ pub(crate) async fn open_download(
     }
     let done = match file {
         Some(file) if !b.reveal => platform::open_file(&file),
-        _ => platform::open_folder(&dir),
+        file => show(file, dir).await,
     };
     if done {
         Json(json!({ "ok": true })).into_response()

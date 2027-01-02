@@ -178,7 +178,7 @@
     }
     if (push) leave();
     behindDesk(id, over);
-    state.view = "doc"; state.doc = j.doc; state.previous = j.previous; state.comparing = null; state.folder = j.folder; setHistory(j.history);
+    state.view = "doc"; state.doc = j.doc; state.previous = j.previous; state.comparing = null; setHistory(j.history);
     // Off the queue once the document is on screen: taking it off redraws the
     // sidebar, and the reader is waiting for the page, not the row.
     afterPaint(() => markRead(id));
@@ -339,6 +339,8 @@
     else if (w === "connect") connectClaude(b);
     // A friend's buttons in a document's head: Send to…, Keep on a desk…, Save.
     else if (w === "send") peerUse().then(m => m.head(peerCtx, b), () => toast("Could not open that"));
+    // Show in files, or Save a copy, for the document on the page (menu.js).
+    else if (w === "file") act(b.dataset.act, b.dataset.act === "reveal" ? here() : state.doc.id);
     // Approve on a plan's head (1.47): ui/plan.js, on the first press.
     else if (w === "plan") chunk("plan").then(m => m.press(b, deskApi, state.cache));
     // A song or a video is a button until it is pressed, its player waiting

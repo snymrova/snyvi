@@ -128,6 +128,86 @@ pub fn open_folder(dir: &std::path::Path) -> bool {
     }
 }
 
+/// Show a file in the desktop's file manager, selected in its folder: a
+/// folder of four hundred files opened at the top is not where a file is.
+///
+/// Linux has one way to ask for that, the FileManager1 name a file manager
+/// answers to on the session bus (Nautilus, Dolphin, Nemo, Thunar, Caja),
+/// asked here through the tools that come with the bus. Where nothing
+/// answers, the folder is opened, as before. It waits for the answer, so it
+/// is called off the runtime.
+pub fn show_file(file: &std::path::Path) -> bool {
+    let file = dunce::simplified(file);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // Explorer reads its own command line: the quotes go round the path
+        // and not round `/select,`, which is what `arg` would do. A file's
+        // name cannot hold a quote there.
+        return Command::new("explorer")
+            .raw_arg(format!("/select,\"{}\"", file.display()))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .is_ok();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return ran(Command::new("open").arg("-R").arg(file)) || open_beside(file);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        const NAME: &str = "org.freedesktop.FileManager1";
+        const PATH: &str = "/org/freedesktop/FileManager1";
+        const CALL: &str = "org.freedesktop.FileManager1.ShowItems";
+        let uri = file_uri(file);
+        ran(Command::new("gdbus")
+            .args(["call", "--session", "--timeout", "6", "--dest", NAME])
+            .args(["--object-path", PATH, "--method", CALL])
+            .arg(format!("['{uri}']"))
+            .arg("''"))
+            || ran(Command::new("dbus-send")
+                .args(["--session", "--print-reply", "--reply-timeout=6000"])
+                .arg(format!("--dest={NAME}"))
+                .args([PATH, CALL])
+                .arg(format!("array:string:{uri}"))
+                .arg("string:"))
+            || open_beside(file)
+    }
+}
+
+/// A command run to its end, and whether it said yes.
+#[cfg(not(target_os = "windows"))]
+fn ran(cmd: &mut Command) -> bool {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_beside(file: &std::path::Path) -> bool {
+    file.parent().is_some_and(open_folder)
+}
+
+/// A path as a `file://` address, everything but the plainest letters
+/// written as `%XX`: so no quote, comma or space in a name means anything to
+/// the tool that carries it.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn file_uri(file: &std::path::Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::from("file://");
+    for &b in file.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// Open a file in the desktop's own app for it (#195). The same hands as
 /// `open_folder`, for the same reason on Windows: Explorer, `xdg-open` and
 /// `open` each open a file with its default app as readily as they show a
@@ -876,6 +956,15 @@ pub fn release_freed_memory() {
 #[cfg(test)]
 mod tests {
     use super::{sound_for, Sound};
+
+    /// A name that would mean something to `gdbus` or `dbus-send` -- a quote,
+    /// a comma, a space -- means nothing once it is an address.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[test]
+    fn a_file_is_named_to_the_file_manager_plainly() {
+        let uri = super::file_uri(std::path::Path::new("/tmp/a b/it's, [1]%é.html"));
+        assert_eq!(uri, "file:///tmp/a%20b/it%27s%2C%20%5B1%5D%25%C3%A9.html");
+    }
 
     /// A burst of arrivals is one sound. Twelve files from an agent are twelve
     /// notifications, and the reader who asked for a sound asked to be told,

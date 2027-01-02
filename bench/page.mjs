@@ -428,7 +428,7 @@ export async function sidebar() {
     return false;
   };
   // 2.0: the list of every document (ui/library.js) on the Stage. It asks
-  // for the newest 500 and draws only the rows in view, and six either side.
+  // for them a page at a time, the next as the end comes near (2.10), and draws only the rows in view, and six either side.
   const list = document.querySelector("#doc");
   const rows = () => list.querySelectorAll(".k-row[data-id]");
   await until(() => rows().length > 0, 400);

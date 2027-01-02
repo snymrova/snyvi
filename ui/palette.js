@@ -15,6 +15,7 @@
  */
 
 let d = null;                       // what the page handed over, kept for the listeners
+let T = null;                       // ui/types.js: a document's mark and word
 let sel = 0, items = [], timer = null, seq = 0;
 /** A theme tried and not kept goes back to the one stored on close. */
 let previewing = false;
@@ -28,7 +29,7 @@ export function open(deps) {
   const { input, browsing, codePre, state } = d;
   input.placeholder = browsing() ? `Find a file in ${state.browseRoot.name} · :120 for a line`
     : codePre() ? "Search documents · :120 for a line"
-      : d.capability ? "Search documents and files · p:project · f:files · > commands" : "Search documents · p:project · kind:md · > commands";
+      : d.capability ? "Search documents and files · kind:html · p:project · f:files · > commands" : "Search documents · kind:html · p:project · > commands";
   // Opening is the index's cue to catch up with the disk, in the
   // background, so it is fresh by the time a word is typed (src/find.rs).
   if (d.capability && !browsing()) findApi("").catch(() => {});
@@ -261,7 +262,7 @@ const row = (it, i) => { const { esc, rel } = d; return `<li role="option" id="p
   it.t ? `<span class="t">${esc(it.t)}${it.key ? `<kbd>${esc(it.key)}</kbd>` : ""}</span><span class="s">${esc(it.s)}</span>`
     : it.file ? `<span class="t">${esc(it.file.split("/").pop())}</span><span class="s">${esc(it.file)}</span>`
       : it.found ? `<span class="t">${esc(it.found.name)}</span><span class="s">${esc([it.found.dir, it.found.under].filter(Boolean).join(" · "))}</span>`
-      : `<span class="t">${esc(it.title)}</span><span class="s">${esc(it.project)} · ${esc(it.workflow_title)} · ${rel(it.received_at)}</span>${it.snippet ? `<span class="snip">${it.snippet}</span>` : ""}`) + `</li>`; };
+      : `<span class="t">${T.mark(it.type, 13)}${esc(it.title)}</span><span class="s">${esc(it.project)} · ${esc(it.workflow_title)} · ${T.one(it.type)} · ${rel(it.received_at)}</span>${it.snippet ? `<span class="snip">${it.snippet}</span>` : ""}`) + `</li>`; };
 /** Nothing matched: said, so an empty list is not a search still running.
  *  Not a row -- there is nothing to pick -- so the arrows and Enter pass it
  *  by. A search that finds nothing is the reader's miss, not snyvi's, and
@@ -303,6 +304,7 @@ async function search(q) {
   } catch {}
   const off = !Array.isArray(found);
   found = off ? [] : browsing() ? found.map(p => ({ file: p })) : q.trim() ? found : found.map(x => ({ ...x, snippet: "" }));
+  T ||= await import(`/assets/types.js${new URL(import.meta.url).search}`);
   // Theme rows are each drawn in their theme, so the sheet has to be in.
   if (themeItems(q).length) await d.loadThemes();
   const friends = fm ? [] : await friendItems(q);
@@ -437,6 +439,7 @@ const CSS = `
 #palette-list li:hover { background: var(--rule); }
 #palette-list li.sel { background: var(--accent-bg); }
 #palette-list .t { font-weight: 500; font-size: var(--fs-body-s); }
+#palette-list .t > svg { margin-right: 6px; vertical-align: -2px; color: var(--fg-3); }
 #palette-list .s { font-size: var(--fs-small); color: var(--fg-3); }
 #palette-list .snip { font-size: var(--fs-small); color: var(--fg-2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #palette-list mark { background: var(--mark); color: inherit; border-radius: var(--r-xs); }

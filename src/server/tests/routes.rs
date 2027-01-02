@@ -57,9 +57,11 @@ pub(super) const ROUTES: &[(&str, &str, Option<&str>, Gate, bool)] = &[
     ("GET", "/api/projects/1/tree", None, Gate::Open, true),
     ("GET", "/api/workflows/1/tree", None, Gate::Open, true),
     ("GET", "/api/inbox", None, Gate::Open, true),
+    ("GET", "/api/documents?type=html", None, Gate::Open, true),
     ("GET", "/api/search?q=x", None, Gate::Open, true),
     ("POST", "/api/docs", Some("{}"), Gate::Token, true),
     ("GET", "/api/docs/nope", None, Gate::Open, true),
+    ("POST", "/api/docs/nope/copy", None, Gate::Desk, true),
     (
         "POST",
         "/api/docs/nope/pin",

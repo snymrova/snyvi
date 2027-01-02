@@ -125,7 +125,7 @@
     const place = placeOf();
     let j; try { j = await fetchDoc(id); } catch { return; }
     if (!state.doc || state.doc.id !== id) return;
-    state.doc = j.doc; state.previous = j.previous; state.folder = j.folder; setHistory(j.history);
+    state.doc = j.doc; state.previous = j.previous; setHistory(j.history);
     setPreview(j.preview, j.preview_url, `d:${id}`);
     docEl.innerHTML = j.html;
     applyPreview();

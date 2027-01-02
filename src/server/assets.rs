@@ -82,6 +82,10 @@ pub(crate) const CORNER_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/corne
 /// desk, in the corner and on Home: fetched by corner.js and desk.js.
 pub(crate) const TURN_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/turn.js"));
 
+/// What a document is, as a mark and a word (2.10.0): one table for the
+/// desk's rail, Documents and ⌘K.
+pub(crate) const TYPES_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/types.js"));
+
 /// What shuts a menu (2.8): the one rule, for every chunk that draws one.
 /// They all import it by this name, so the page holds one of it.
 pub(crate) const POP_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/pop.js"));
@@ -603,6 +607,11 @@ pub(crate) fn doc_html(doc: &Doc, body: &str, friends: usize, talk: &Talk) -> St
         doc.received_at,
         fmt_time(doc.received_at)
     ));
+    // Where its file is, or a copy of it (2.10.0): in the sub line, so it is
+    // there over a desk too, where the rail is the desk's own. Which of the
+    // two is the document's for good -- it came from a file or it did not --
+    // so the head never changes; a file since gone is said on the press.
+    sub.push_str(&file_button(doc));
     // The reader's own document: Send to…, once there is a friend to send
     // to, in the sub line, so the head is the same height with it and
     // without. The page wires the click (`ui/peer.js`).
@@ -649,6 +658,19 @@ pub(crate) fn doc_html(doc: &Doc, body: &str, friends: usize, talk: &Talk) -> St
         "<div class=\"doc-acts\" style=\"display:flex;flex-wrap:wrap;gap:2px 18px;margin:6px 0 0;font-size:var(--fs-ui);color:var(--fg-3)\">{acts}</div>"
     );
     head(doc, body, &sub, &acts, talk)
+}
+
+/// Show in files for a document that came from a file here, and Save a copy
+/// for one sent as text, or by a friend. The page wires both (`ui/menu.js`).
+fn file_button(doc: &Doc) -> String {
+    let (act, label) = if doc.local_path.is_some() {
+        ("reveal", "Show in files")
+    } else {
+        ("saveCopy", "Save a copy")
+    };
+    format!(
+        " · <button type=\"button\" class=\"uc-link\" data-w=\"file\" data-act=\"{act}\">{label}</button>"
+    )
 }
 
 /// One line back to the friend, in a box the page opens (`ui/peer.js`).
@@ -972,14 +994,13 @@ pub(crate) async fn shell_doc(State(app): S, Path(id): Path<String>) -> Response
     let tree = app.store.projects().unwrap_or_default();
     let previous = app.store.previous(&doc).ok().flatten().map(|p| p.id);
     let title = doc.title.clone();
-    let folder = doc_folder(&app, &doc);
     // The project this document is in is the one the sidebar opens on, so it
     // arrives with the page rather than a moment after it.
     let sub = subtree(&app, doc.project_id, Some(doc.workflow_id));
     // A page or a PDF is framed on a cold load as on an open from the
     // sidebar (`doc_json`): the page needs to know it is one.
     let preview = render::preview_kind(&doc_ext(&doc));
-    let boot = json!({ "view": "doc", "tree": tree, "sub": sub, "doc": doc, "previous": previous, "folder": folder, "browse": app.browse.list(), "version": VERSION,
+    let boot = json!({ "view": "doc", "tree": tree, "sub": sub, "doc": doc, "previous": previous, "browse": app.browse.list(), "version": VERSION,
         "preview": preview, "preview_url": preview.map(|_| format!("/api/docs/{id}/blob")) });
     shell(
         &app,
@@ -1053,6 +1074,7 @@ pub(crate) const ASSETS: &[(&str, &str, &str)] = &[
     ("corner.js", CORNER_JS, JS),
     ("turn.js", TURN_JS, JS),
     ("pop.js", POP_JS, JS),
+    ("types.js", TYPES_JS, JS),
     ("tip.js", TIP_JS, JS),
     ("peer.js", PEER_JS, JS),
     ("toast.js", TOAST_JS, JS),

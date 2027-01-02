@@ -37,37 +37,11 @@ async function act(b, byKey) {
     else if (a === "rename") renameDesk(d);
     else if (a === "reveal") ctx.reveal({ desk: d.id });
     else if (a === "desk") ctx.go(deskId, true);
-    else if (a === "copy") { await navigator.clipboard?.writeText(b.dataset.path); ctx.toast("Copied", b.dataset.path); }
-    else if (a === "docs-inbox") docsInbox(d);
+    else if (a === "copy") { await navigator.clipboard?.writeText(b.dataset.path); ctx.toast("Copied", b.dataset.path); if (b.dataset.d) ctx.file("gone", b.dataset.d); }
+    else if (a.startsWith("docs-")) docsAct(a, b, d, byKey);
+    else if (/^doc-(x|back|show|save)$/.test(a)) await docAct(a, b, d, byKey);
     else if (a === "notes-more" || a === "notes-done" || a === "notes-checks") { a === "notes-more" ? notesAll = !notesAll : a === "notes-done" ? notesDone = !notesDone : agedOpen = !agedOpen; rail(); }
-    // Off this desk's list, and back: the row keeps its place with an Undo,
-    // as a note's does, and the daemon is told after the rail has changed.
-    else if (a === "doc-x") {
-      const i = docList.findIndex(y => y.id === b.dataset.d), x = docList[i];
-      if (x) {
-        clearTimeout(docTimer);
-        if (docGone) { const g = docGone.x; docList = docList.filter(y => y !== g); if (!docOff.some(y => y.id === g.id)) docOff = [g, ...docOff]; }
-        docGone = { at: d.id, x, i: docList.indexOf(x) };
-        docTimer = setTimeout(() => {
-          if (docGone && docGone.x === x) { docGone = null; docList = docList.filter(y => y !== x); if (!docOff.some(y => y.id === x.id)) docOff = [x, ...docOff]; }
-          if (current()) rail();
-        }, BACK_MS);
-        rail();
-        if (byKey) ctx.tocEl.querySelector(`[data-a="doc-back"][data-d="${window.CSS.escape(x.id)}"]`)?.focus();
-        await told(b.dataset, `d${x.id}`, "Could not remove it", () => { clearTimeout(docTimer); docGone = null; },
-          () => ctx.api(`/api/desks/${d.id}/docs/${encodeURIComponent(x.id)}/remove`, {}));
-      }
-    } else if (a === "doc-back") {
-      const id = b.dataset.d, g = docGone && docGone.x.id === id ? docGone : null;
-      const x = g ? g.x : docOff.find(y => y.id === id);
-      if (x) {
-        if (g) { clearTimeout(docTimer); docGone = null; if (!docList.includes(x)) docList.splice(Math.min(g.i, docList.length), 0, x); }
-        else { docOff = docOff.filter(y => y !== x); docList = [...docList, x].sort((p, q) => q.received_at - p.received_at); }
-        rail();
-        if (await told(b.dataset, `d${id}`, "Could not put it back", () => { docList = docList.filter(y => y !== x); if (g) docGone = g; else docOff = [x, ...docOff]; },
-          () => ctx.api(`/api/desks/${d.id}/docs/${encodeURIComponent(id)}/restore`, {}))) docs();
-      }
-    } else if (a === "doc-offs") { offShown = !offShown; rail(); }
+    else if (a === "doc-offs") { offShown = !offShown; rail(); }
     else if (a === "reload") { if (b.dataset.w === "docs") { docsOff = null; docs(); } else { notesOff = null; getNotes(d.id, true); } }
     else if (a === "put" && v) put(v);
     else if (a === "again" && v) again(v);
@@ -669,7 +643,7 @@ export function open(c) {
   if (deskId !== c.id) {
     viewsReset();
     for (const v of [...views.values()]) if (v !== came) dropView(v);
-    docList = []; docsAt = null; docsAll = false; claudeAsk = null; forgetDocs(); forgetNotes(); forgetGallery(); hidePoints();
+    docList = []; docsAt = null; claudeAsk = null; forgetDocs(); forgetNotes(); forgetGallery(); hidePoints();
     focused = null; full = false; keysClose(); drawerOn = null; backField = false;
   }
   deskId = c.id; reading = null; readFrom = null;
@@ -908,11 +882,12 @@ export function actions(el) {
   }
   const doc = el.closest(".dk-doc");
   if (doc) {
-    const id = doc.querySelector("a[data-read]")?.dataset.read, x = docList.find(y => y.id === id);
+    const id = doc.querySelector("a[data-read]")?.dataset.read, x = docHeld(id);
     if (!x) return null;
     return { head: x.title, items: [
       { label: "Open", moves: 1, run: () => ctx.read(x.id) },
-      x.local_path && { label: "Copy path", run: () => { navigator.clipboard?.writeText(x.local_path); ctx.toast("Copied", x.local_path); } },
+      x.local_path && { label: "Copy path", run: () => { navigator.clipboard?.writeText(x.local_path); ctx.toast("Copied", x.local_path); ctx.file("gone", x.id); } },
+      x.local_path ? { label: "Show in files", run: () => ctx.file("reveal", { doc: x.id }) } : { label: "Save a copy…", run: () => ctx.file("saveCopy", x.id) },
       // A /d/ link opens only in this snyvi; a friend is sent the page itself.
       ctx.peer && ctx.peer.state.friends > 0 && { label: "Send to a friend…", run: () => ctx.peer.peer().then(m => m.send(ctx.peer, x.id, x.title), () => ctx.toast("Could not open Send to…")) },
       { label: "Copy link", run: () => { const u = `${location.origin}/d/${x.id}`; navigator.clipboard?.writeText(u); ctx.toast("Copied", u); } }, R,
@@ -1023,7 +998,7 @@ export function close() {
   fromBar();
   for (const v of [...views.values()]) dropView(v);
   focused = null;
-  docList = []; docsAt = null; docsAll = false;
+  docList = []; docsAt = null;
   forgetDocs(); forgetNotes(); hidePoints();
   detach();
   cardsDrop();

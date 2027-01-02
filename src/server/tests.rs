@@ -1403,6 +1403,7 @@ fn a_saved_friends_document_gets_a_plain_name() {
         sender: "Trapti".into(),
         filed: false,
         local_path: None,
+        doc_type: "markdown".into(),
     };
     assert_eq!(file_name(&d), "plan.md", "a name and no path");
     d.source_path = None;
@@ -1867,6 +1868,8 @@ async fn the_doc_event_says_a_draft_is_quiet() {
 #[cfg(unix)]
 mod accounts;
 mod desk_names;
+#[cfg(unix)]
+mod files;
 #[cfg(unix)]
 mod first_desk;
 mod friends;

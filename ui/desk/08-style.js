@@ -466,8 +466,18 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 /* The rest of the documents, as one row under the latest: the count is the
  * number the rail is not showing, so it changes as they arrive. */
 .dk-more { margin-top: 2px; font-variant-numeric: tabular-nums; }
+.dk-docs-foot { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.dk-docs-foot > [data-a="docs-inbox"] { margin-left: auto; }
+/* The finder's chips: a type each, pressed or not, in the row's own grey. */
+.dk-types { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 8px 6px; }
+.dk-types > button { padding: 1px 8px; border: 1px solid var(--rule-2); border-radius: var(--r-pill); color: var(--fg-2); font-size: var(--fs-micro); line-height: 18px; }
+.dk-types > button > span { color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.dk-types > button:hover { border-color: var(--fg-3); color: var(--fg); }
+.dk-types > button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+.dk-types > button[aria-pressed="true"] > span { color: inherit; }
 /* A long list's search, at its head: a field the width of a row. */
-.dk-find { display: block; box-sizing: border-box; width: calc(100% - 16px); margin: 2px 8px 4px; padding: 2px 6px; border: 1px solid var(--rule-2); border-radius: var(--r-sm); background: var(--bg); font: inherit; font-size: var(--fs-small); color: var(--fg); }
+.dk-find { display: block; box-sizing: border-box; width: calc(100% - 16px); margin: 4px 8px 8px; padding: 2px 6px; border: 1px solid var(--rule-2); border-radius: var(--r-sm); background: var(--bg); font: inherit; font-size: var(--fs-small); color: var(--fg); }
+.dk-find:focus-visible { outline: none; border-color: var(--accent); }
 .dk-find::placeholder { color: var(--fg-3); }
 /* A document row: a page icon at the left, in the accent while the
  * document waits to be read, then the title, the pane it came from and its
@@ -515,6 +525,9 @@ button.dk-left-b:hover { background: var(--rule); color: var(--fg); }
 .dk-link:hover { color: var(--accent); }
 .dk-doc.off a { opacity: .7; }
 .dk-doc.off .dk-undo { margin-right: 3px; }
+/* Removed, a document's row keeps the height it had: the rows under it stay
+   where they were, and Undo brings it back into the same place. */
+.dk-docs .dk-note.gone { box-sizing: border-box; height: var(--sub-row-h); padding-block: 0; }
 
 .dk-docs .k { font-family: var(--mono); font-size: 10px; color: var(--fg-3); flex: none; min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
 #toc .dk-empty { margin: 2px 8px 0; padding: 0; text-indent: 0; font-size: 12px; line-height: 1.5; color: var(--fg-3); }

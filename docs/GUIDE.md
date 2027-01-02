@@ -1564,11 +1564,23 @@ Everything your agents wrote, in one list, at `/inbox` (`i`); the Library,
 at `/library`, is this same page since 2.6. Four tabs: **All**, **Waiting**
 (not read yet), **Pinned** and **Removed**. It opens on Waiting when
 something waits and on All when nothing does. **Open the newest** and **Mark
-all read** are in its head, the project picker narrows it to one project,
-and *Find* narrows by title. The arrows (or `j` and `k`) move down the list
+all read** are in its head. *Find* narrows by title, project or file name,
+one picker to a project and the other to a type: HTML, Markdown, Picture,
+Film, Song, PDF, Diff, Table, Code or Text. The list goes on as you scroll,
+to the first document there is, and a row's mark and its second line say
+the type and the file it came from. The arrows (or `j` and `k`) move down the list
 and the Side shows the document under them; Enter opens it. A desk's Now tab
-keeps the newest that wait, and *All N in Documents* opens the list on that
-desk.
+shows six, those that wait first; **Show 12 more** goes on from there, and
+*All N in Documents* opens the list on that desk. The magnifier beside
+*Documents* finds one by title or file name, with a chip for each type the
+desk has; Esc closes it. *All N in Documents* keeps what you picked.
+
+**Show in files**, on a document's row, in its menu, in the Side and at the
+head of its page, opens the folder its file is in with the file chosen: in
+Files, Finder or Explorer. When the file is gone it says where it was and
+offers **Save a copy**, and a document sent as text has only that: snyvi's
+own copy goes to your Downloads under its own name, never over another
+file. The page sends only the document's id.
 
 A document opens where you left it, however you open it -- the tree, the
 queue, `n`, Home, ⌘K, after a restart -- and at the top once you have read
@@ -1916,7 +1928,7 @@ same two the library's own documents answer to, and worth having because
 a link into a browsed file is how one agent tells you where to look.
 
 **Open in file manager**, under the file or folder you are reading, shows
-it in Files, Finder or Explorer; a file opens the folder it sits in. It
+it in Files, Finder or Explorer; a file is chosen in the folder it sits in. It
 is in a folder's right-click menu too, and a desk's **Folder** line in
 its rail does the same for the desk's folder. The page sends only the id
 of what you are reading and the daemon works out the folder itself. For a
@@ -1984,7 +1996,10 @@ nothing moves when it arrives. One plays at a time: pressing the next
 take pauses the last. So several takes go in one document, to be
 watched and chosen from.
 
-Search understands `p:project` and `kind:md|code|diff|text` prefixes.
+Search understands `p:project` and `kind:` prefixes: `kind:html`, `md`,
+`picture`, `film`, `song`, `pdf`, `diff`, `table`, `code` or `text`. With no
+other word it lists them all, newest first. A file name finds its document,
+and one sent many times is listed once, as it is now.
 Documents from one Claude Code session share a workflow whether they
 came from the hook or from `send_document`; a SessionStart hook,
 installed by `init-claude`, records the session for the MCP server.

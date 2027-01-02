@@ -135,11 +135,72 @@ const CLOSED_CSS = `
 
 /* ---------- the desk's documents, in Documents (1.67, #236) ---------- */
 
-/** Documents, on this desk's chip: where the rail's list goes on. The chip
- *  is said once, for that screen to read as it draws (04a-library.js), and
- *  the way there is the page's own link. */
+/** What the list's own buttons do (2.10.0): twelve more in place, back to
+ *  six, the finder opened or shut, a type picked, and the way to Documents.
+ *  A redraw takes the button from under the hand, so a key's press is given
+ *  the same one again. */
+function docsAct(a, b, d, byKey) {
+  if (a === "docs-inbox") return docsInbox(d);
+  if (a === "docs-more") docsN += DOCS_MORE;
+  else if (a === "docs-less") docsN = DOCS_SHOWN;
+  else if (a === "docs-type") { docsType = b.dataset.t; docsN = DOCS_SHOWN; }
+  else if (docsOpen) { findShut(); docsN = DOCS_SHOWN; }
+  else { docsOpen = true; findOn = true; if (secFolded("docs")) ctx.fold("docs", false); }
+  rail();
+  if (a !== "docs-find" || docsOpen) docs();
+  const t = b.dataset.t, same = () => ctx.tocEl.querySelector(`[data-a="${a}"]${t == null ? "" : `[data-t="${t}"]`}`);
+  if (byKey && !(a === "docs-find" && docsOpen)) (same() || ctx.tocEl.querySelector('[data-a="docs-inbox"]'))?.focus();
+}
+
+/** What a document's row does: its file shown, a copy of it kept, and off
+ *  this desk's list and back: the row keeps its place with an Undo, as a
+ *  note's does, and the daemon is told after the rail has changed. */
+async function docAct(a, b, d, byKey) {
+  if (a === "doc-show") ctx.file("reveal", { doc: b.dataset.d });
+  else if (a === "doc-save") ctx.file("saveCopy", b.dataset.d);
+  else if (a === "doc-x") {
+    const x = docHeld(b.dataset.d), at = finding() && docsHit ? docsHit.docs : docList;
+    if (x) {
+      clearTimeout(docTimer);
+      if (docGone) docDrop(docGone.x);
+      docGone = { at: d.id, x, i: Math.max(0, at.indexOf(x)) };
+      docTimer = setTimeout(() => {
+        if (docGone && docGone.x === x) { docGone = null; docDrop(x); }
+        if (current()) rail();
+      }, BACK_MS);
+      rail();
+      if (byKey) ctx.tocEl.querySelector(`[data-a="doc-back"][data-d="${window.CSS.escape(x.id)}"]`)?.focus();
+      await told(b.dataset, `d${x.id}`, "Could not remove it", () => { clearTimeout(docTimer); docGone = null; },
+        () => ctx.api(`/api/desks/${d.id}/docs/${encodeURIComponent(x.id)}/remove`, {}));
+    }
+  } else if (a === "doc-back") {
+    const id = b.dataset.d, g = docGone && docGone.x.id === id ? docGone : null;
+    const x = g ? g.x : docOff.find(y => y.id === id);
+    if (x) {
+      if (g) { clearTimeout(docTimer); docGone = null; if (!docList.includes(x)) docList.splice(Math.min(g.i, docList.length), 0, x); }
+      else { docOff = docOff.filter(y => y !== x); docList = [...docList, x].sort((p, q) => q.received_at - p.received_at); }
+      rail();
+      if (await told(b.dataset, `d${id}`, "Could not put it back", () => { docList = docList.filter(y => y !== x); if (g) docGone = g; else docOff = [x, ...docOff]; },
+        () => ctx.api(`/api/desks/${d.id}/docs/${encodeURIComponent(id)}/restore`, {}))) docs();
+    }
+  }
+}
+
+/** A document off this desk's list for good: out of what is drawn, and the
+ *  counts with it unless the daemon's own have said so already. */
+function docDrop(x) {
+  const is = y => y.id === x.id;
+  if (docList.some(is)) docsSum.total--;
+  docList = docList.filter(y => !is(y));
+  if (docsHit?.docs.some(is)) { docsHit.total--; docsHit.docs = docsHit.docs.filter(y => !is(y)); }
+  if (!docOff.some(y => y.id === x.id)) docOff = [x, ...docOff];
+}
+
+/** Documents, on this desk's chip and narrowed as the rail is: where the
+ *  rail's list goes on. Both are said once, for that screen to read as it
+ *  draws (04a-library.js), and the way there is the page's own link. */
 function docsInbox(d) {
-  try { sessionStorage.setItem("snyvi.inbox.desk", String(d.id)); } catch {}
+  try { sessionStorage.setItem("snyvi.inbox.desk", finding() ? `${d.id} ${docsType} ${docsFind.trim()}` : `${d.id}`); } catch {}
   const a = Object.assign(document.createElement("a"), { href: "/inbox", hidden: true });
   a.dataset.nav = "inbox";
   document.body.append(a);
